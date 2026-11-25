@@ -73,6 +73,61 @@ describe("work forwarded on (m1 -> m2 -> m3)", () => {
     });
 });
 
+describe("one owner per task (T298)", () => {
+    test("a box never forwards work it handed back: its delegator alone places it again", () => {
+        const { m1, m2, m3 } = trio();
+        withProject(m1, "app");
+        m1.ok(["task", "add", "app", "parent work"]);
+        m1.ok(["delegate", "m2", "the work", "--brief", brief(m1), "--for", "T1"]);
+        m2.ok(["task", "handback", "T1", "--reason", "overloaded"]);
+        const refused = m2.toli(["delegate", "m3", "forwarded work", "--brief", brief(m2), "--for", "T1"]);
+        expect(refused.code).toBe(1);
+        expect(refused.stderr).toContain(
+            "not sent: T1 was handed back: m1 delegated it and places the work now (one owner per task)",
+        );
+        expect(tasks(m2)[0]?.status).toBe("dropped");
+        expect(m1.ok(["delegate", "m3", "the work", "--brief", brief(m1), "--for", "T1"])).toContain("m3/T1");
+        expect(tasks(m3).map((task) => task.title)).toEqual(["the work"]);
+    });
+
+    test("the delegator's re-place is refused while a forwarded copy is open, and allowed once it is handed back", () => {
+        const { m1, m2, m3 } = trio();
+        withProject(m1, "app");
+        m1.ok(["task", "add", "app", "parent work"]);
+        m1.ok(["delegate", "m2", "the work", "--brief", brief(m1), "--for", "T1"]);
+        // m2 forwards the work on and keeps its own copy open, following m3's.
+        m2.ok(["delegate", "m3", "forwarded work", "--brief", brief(m2), "--for", "T1"]);
+        expect(parent(m1).forwardedBy).toEqual({ "m3/T1": "m2/T1" });
+        const again = m1.toli(["delegate", "m2", "the work, again", "--brief", brief(m1), "--for", "T1"]);
+        expect(again.code).toBe(1);
+        expect(again.stderr).toContain("not sent: T1 is already placed: the work lives at m2/T1");
+        expect(again.stderr).toContain("m3/T1 (forwarded by m2/T1)");
+        expect(tasks(m2).map((task) => task.id)).toEqual(["T1"]);
+
+        // m3 hands back to m2, which places it (still one owner); m2 then gives it back up the chain.
+        m3.ok(["task", "handback", "T1", "--reason", "verifier only"]);
+        expect(m1.toli(["delegate", "m2", "the work, again", "--brief", brief(m1), "--for", "T1"]).code).toBe(1);
+        m2.ok(["task", "handback", "T1", "--reason", "nobody here takes it"]);
+        expect(parent(m1).status).toBe("queued");
+        expect(m1.ok(["delegate", "m2", "the work, again", "--brief", brief(m1), "--for", "T1"])).toContain("m2/T2");
+    });
+
+    test("a forwarder that dropped its copy cannot forward again once the work comes back", () => {
+        const { m1, m2, m3 } = trio();
+        withProject(m1, "app");
+        m1.ok(["task", "add", "app", "parent work"]);
+        m1.ok(["delegate", "m2", "the work", "--brief", brief(m1), "--for", "T1"]);
+        m2.ok(["delegate", "m3", "forwarded work", "--brief", brief(m2), "--for", "T1"]);
+        m2.ok(["task", "drop", "T1"]);
+        m3.ok(["task", "handback", "T1", "--reason", "verifier only"]);
+        expect(parent(m1).status).toBe("queued");
+        const refused = m2.toli(["delegate", "m3", "forwarded again", "--brief", brief(m2), "--for", "T1"]);
+        expect(refused.code).toBe(1);
+        expect(refused.stderr).toContain("not sent: T1 is dropped: m1 delegated it and places the work now");
+        expect(m1.ok(["delegate", "m3", "the work", "--brief", brief(m1), "--for", "T1"])).toContain("m3/T2");
+    });
+});
+
 describe("a slice forwarded on (T2045)", () => {
     test("reports only to the machine that forwarded it: the slice's delegator follows that machine's task", () => {
         const { m1, m2, m3 } = trio();

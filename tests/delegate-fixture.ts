@@ -6,6 +6,7 @@ import { type Sandbox, SSH_STUB_ARGS, sandbox, TOLI_BIN, withProject } from "./h
 
 export type Task = {
     id: string;
+    title: string;
     status: string;
     project: string;
     shape?: string;
@@ -20,6 +21,7 @@ export type Task = {
         refusedBy?: string[];
     };
     delegatedTo?: string[];
+    forwardedBy?: Record<string, string>;
     sending?: { machine: string; id: string }[];
     delegates?: Record<
         string,

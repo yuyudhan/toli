@@ -105,6 +105,7 @@ function mirror(local: Task, id: string, update: DelegationUpdate): boolean {
         const onward = slice ? [] : (update.forwardedTo ?? []).filter((entry) => entry !== id);
         for (const entry of onward.filter((fid) => !task.delegatedTo?.includes(fid))) {
             task.delegatedTo = [...(task.delegatedTo ?? []), entry];
+            task.forwardedBy = { ...task.forwardedBy, [entry]: id };
             task.notes.push(`${id} forwarded the work to ${entry}`);
             workOnBy(task, entry);
         }

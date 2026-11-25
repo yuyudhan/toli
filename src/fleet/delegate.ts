@@ -25,6 +25,7 @@ import {
     recordDelegation,
 } from "../records/delegation-sync.ts";
 import { addInboxItem } from "../records/inbox.ts";
+import { placementRefusal } from "../records/placement.ts";
 import { parseShape } from "../records/task-shape.ts";
 import { DEFAULT_PROJECT, type Delegation, delegationKey, parseDelegation } from "./delegation-receive.ts";
 import { probeMachine } from "./fleet-probe.ts";
@@ -174,6 +175,8 @@ export async function delegateCommand(argv: string[]): Promise<number> {
     const forEntry = forTask === undefined ? undefined : loadBacklog().tasks.find((task) => task.id === forTask);
     if (forTask !== undefined && forEntry === undefined)
         throw new ToliError(`unknown task "${forTask}" (--for names this machine's own task)`);
+    const refusal = forEntry === undefined ? null : placementRefusal(forEntry);
+    if (refusal !== null) throw new ToliError(`not sent: ${refusal}`);
     const upstream = forwardChain(forEntry);
     const slice = delegatesSlice(forEntry);
     const verify = args.bool("verify") || forEntry?.verify === true;

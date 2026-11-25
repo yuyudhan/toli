@@ -312,8 +312,9 @@ above records `<owner>/T<n> handed the work back: <why>` and works through the f
 receiving (or refusing) a handback for a delegation it did not make. When the forwarder had dropped its own task, the
 originator's task is queued again instead, not dropped by that earlier drop. `task drop` means the work itself is
 given up, and drops the `--for` task once every delegation of it is dropped. Delegating or linking for a done or
-dropped task reopens it (`reopened (was dropped)` in its notes); a dropped delegation never keeps the `--for` task
-from being done by the others.
+dropped task reopens it (`reopened (was dropped)` in its notes), but `delegate --for` refuses delegated work this
+machine dropped or handed back: its delegator alone places that again ("One owner per task" below). A dropped
+delegation never keeps the `--for` task from being done by the others.
 
 **Forwarding work on.** A lead that hands delegated work on to a third Sardar, rather than giving it back, delegates
 it with `--for` its own task (or links it with `task link`): `bin/toli delegate <machine> "<title>" --brief <file>
@@ -329,6 +330,25 @@ delegator follows the slice's task, never the machine it forwarded to. A machine
 delegation to the new task refuses its report (`no delegation of T<n> to <owner>/T<n> is recorded here`); the first
 such refusal stops that task's reports to it (`refusedBy`, and a note `... no longer reports to <machine>`) with one
 "not sent" inbox item, and later status changes send it nothing.
+
+**One owner per task.** Delegated work has exactly one live copy across the fleet, so it has one placer at a time:
+the machine that holds it. While a box holds the work (its copy is open, or a copy it forwarded on is), that box
+places it; once it gives the work up (`task handback`, or `task drop` after forwarding it), its delegator alone places
+it again. toli refuses the second placement before anything is sent, with `not sent: ...` and exit 1:
+
+- A box never forwards work another machine delegated to it once its own copy is dropped or handed back. There,
+  `delegate --for T<n>` reads `T<n> was handed back: <delegator> delegated it and places the work now` and ends
+  `(one owner per task); never forward it from here` (`is dropped` for a drop). The handback queued the delegator's
+  `--for` task again, and that lead re-places it.
+- The delegator's re-place is refused while a copy forwarded on is open. Its `--for` task records each delegation
+  that reached it by forwarding (`forwardedBy`, fleet id -> the delegation that forwarded it), and its
+  `delegate --for T<n>` reads `T<n> is already placed: the work lives at <forwarder>/T<n> (it forwarded the work on)`,
+  with `<owner>/T<n> (forwarded by <forwarder>/T<n>)` for each copy below and `(one owner per task)` after them,
+  until every such copy is done, dropped or handed back. A handback below the forwarder goes to the forwarder, which
+  places the work again or hands it back up in turn.
+
+A delegator's own fan-out (other work for the same `--for` task, sent directly while nothing of it was forwarded on)
+is not a re-place and still goes; the same work sent twice to one machine is one task there (`delegationKey`).
 
 ### Holds on a worker reach the coordinator
 

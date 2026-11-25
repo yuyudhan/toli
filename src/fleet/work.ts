@@ -7,7 +7,7 @@ import { isJsonObject, now, out, printJson, waited } from "../core/util.ts";
 import type { JawanRun } from "../jawans/runs.ts";
 import { AGENT_REPORT_TIMEOUT_MS } from "../records/agents.ts";
 import type { Task } from "../records/backlog.ts";
-import { liveDelegations } from "../records/delegation-report.ts";
+import { liveDelegations } from "../records/placement.ts";
 import { DEFAULT_STALE_TASK_MINUTES } from "../records/stale.ts";
 import { type Clone, clonesScript, parseClones } from "./clones.ts";
 import { LEAD_PANES_SH, runOnFleet, type ScriptOutcome, type Section, section } from "./machine-script.ts";

@@ -17,7 +17,7 @@ import { hasMachine, loadFleet, loadMachine } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
 import { isJsonObject, isValidName, pidAlive, readJson, writeJsonAtomic } from "../core/util.ts";
 import type { Task } from "./backlog.ts";
-import { liveDelegations } from "./delegation-report.ts";
+import { liveDelegations } from "./placement.ts";
 
 /** How often the omp extension reports the subagents its session runs (the watch's beat). */
 export const AGENT_REPORT_EVERY_MS = 60_000;

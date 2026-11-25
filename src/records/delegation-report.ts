@@ -14,6 +14,7 @@ import { queuedItems } from "../jobs/outbox-queue.ts";
 import { fitTitle } from "../peer/envelope.ts";
 import type { Status, Task } from "./backlog.ts";
 import type { HoldOption } from "./hold-options.ts";
+import { liveDelegations } from "./placement.ts";
 import { fitUpdate } from "./update-fit.ts";
 
 /** A delegating machine's task that a delegated task works for: `<machine>/<task>`. */
@@ -77,6 +78,12 @@ export type DelegationFields = {
      * and report, and a wake, but never changes this task's status (src/records/delegation-sync.ts).
      */
     slices?: string[];
+    /**
+     * Delegations this task follows because work it delegated was forwarded on (fleet id -> the delegation that
+     * forwarded it): while one is open, the forwarder places the work and this task's `delegate --for` is refused
+     * (src/records/placement.ts placementRefusal).
+     */
+    forwardedBy?: Record<string, string>;
     /**
      * Delegations sent from this task (`delegate --for`) whose receipt, with the task's fleet id, has not landed yet
      * (queued, pulled, or still crossing): `id` is the delegation's id. The owner's report can arrive first (it handed
@@ -181,17 +188,6 @@ function reportTargets(task: Task, by: DelegatedBy): Array<{ machine: string; ta
         ...(task.handedBack === undefined ? (by.upstream ?? []) : []),
     ];
     return targets.filter((target) => !(by.refusedBy ?? []).includes(target.machine));
-}
-
-/**
- * The fleet ids `task` was delegated as that still carry its work (not dropped, not handed back). On a delegated
- * task these are where it was forwarded: its own drop then means "forwarded", not "given up".
- */
-export function liveDelegations(task: Task): string[] {
-    return (task.delegatedTo ?? []).filter((id) => {
-        const state = task.delegates?.[id];
-        return state === undefined || (state.status !== "dropped" && state.handedBack === undefined);
-    });
 }
 
 /** The `upstream` chain a delegation or link carries (`what` names it in errors); absent is an empty chain. */

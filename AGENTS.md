@@ -143,7 +143,9 @@ the owner, whose Sardar resumes at once); only one that needs the user goes to t
 you cannot take goes back with `bin/toli task handback T<n> --reason "<why>"` (the delegator's task is queued again),
 never `task drop`. Work you pass on to a third Sardar is forwarded, not handed back: `bin/toli delegate <machine> ...
 --for T<n>` keeps the chain, so the originator's task follows the new owner, and your copy may then be dropped (it
-reads "forwarded", never "dropped", up the chain). Message another Sardar with `bin/toli talk <machine> "<words>"`.
+reads "forwarded", never "dropped", up the chain). Forward or hand back, never both: work you handed back or dropped is
+its delegator's alone to place again, and your own `delegate --for` is refused while a copy of it forwarded on is open
+(one owner per task, docs/sardars.md). Message another Sardar with `bin/toli talk <machine> "<words>"`.
 `bin/toli task list --fleet` is the shared list of every machine's tasks. Machines are chosen by queue, never by CPU:
 `bin/toli fleet queues` and `bin/toli pick --project <p>` rank by queued tasks plus running jawans per jawan slot.
 When your queue is much longer than another's, delegate queued tasks to the shortest queue; a Sardar with an empty
