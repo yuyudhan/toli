@@ -20,6 +20,7 @@ import {
     parseOption,
 } from "./hold-options.ts";
 import { pinTaskCommand } from "./pin.ts";
+import { raiseHoldsNowIfUnattended } from "./raise-holds.ts";
 import { briefPath } from "./stale.ts";
 import { isClosed, runTaskEnd } from "./task-end.ts";
 import { holderName, ownTask, requireOwnReport } from "./task-guard.ts";
@@ -288,6 +289,7 @@ function hold(argv: string[]): void {
     });
     out(describeTask(task));
     if (reopened !== undefined) out(`${task.id}: ${reopened}; the question is in bin/toli needs`);
+    for (const line of raiseHoldsNowIfUnattended()) out(line);
 }
 
 /**

@@ -169,6 +169,12 @@ export type Machine = {
      */
     inbound?: boolean;
     /**
+     * false: nobody sits at this worker, so no question is ever asked in its own sessions (docs/sardars.md "Machines
+     * nobody sits at"): each hold goes to the coordinator at once and its user answers there. Set by `bin/toli init
+     * --attended off`; absent (the default) means someone may answer here.
+     */
+    attended?: boolean;
+    /**
      * The browsers toli's harness sessions start (src/jawans/env.ts `fakeMediaEnv`, docs/harnesses.md "Browsers use
      * fake media"): `fakeVideoFile` is a `.y4m` or `.mjpeg` file Chrome's fake camera plays (absolute, or relative to
      * the toli root; default none: Chrome's built-in test pattern). `TOLI_FAKE_VIDEO_FILE` in the environment wins.
@@ -259,6 +265,16 @@ export function coordinatorName(machine: Machine = loadMachine()): string | null
         machines.find((entry) => entry.name === coordinator.ssh) ??
         (rooted.length === 1 ? rooted[0] : undefined);
     return found?.name ?? null;
+}
+
+/**
+ * The coordinator an unattended worker (`attended: false`) sends every question to, by its fleet name; null when this
+ * machine may have someone at it, has no config yet, or its coordinator is not in the fleet list.
+ */
+export function questionsGoTo(): string | null {
+    if (!hasMachine()) return null;
+    const machine = loadMachine();
+    return machine.attended === false ? coordinatorName(machine) : null;
 }
 
 /** Whether a fleet machine takes no inbound ssh (`inbound: false`): nothing ssh-es into it, it pulls instead. */

@@ -4,6 +4,17 @@ Every toli release is an annotated git tag `vX.Y.Z` (semver) with a section here
 from the commits since the previous tag; `bin/toli upgrade` prints the sections between your version and the new
 one. See docs/releasing.md.
 
+## v0.7.6 - unreleased
+
+### Added
+
+- A worker nobody sits at never asks questions in its own session: mark it with `bin/toli init ... --attended off`
+  (`attended: false` in config/machine.json; the default is unchanged). Each `task hold` or `task escalate` there
+  goes to the coordinator at once, held there with its options, recommendation and what it blocks, and the answer
+  (`task answer <worker>/T<n>`) resumes the task on the worker. Its lead guidance, `needs`, digest and wake tell its
+  Sardar to decide what it can and send the rest to the coordinator (docs/sardars.md "Machines nobody sits at",
+  T2880).
+
 ## v0.7.5 - 2026-11-25
 
 ### Fixed

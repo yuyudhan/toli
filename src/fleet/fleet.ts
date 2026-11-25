@@ -21,7 +21,9 @@ import { activeRuntime, syncRuntime } from "../release/runtime.ts";
 import { upgradeCommand } from "../release/upgrade.ts";
 
 export function initCommand(argv: string[]): void {
-    const args = new Args(argv, { values: ["name", "role", "coordinator-ssh", "coordinator-root", "inbound"] });
+    const args = new Args(argv, {
+        values: ["name", "role", "coordinator-ssh", "coordinator-root", "inbound", "attended"],
+    });
     args.maxPositional(0);
     const name = requireName("machine", args.str("name"));
     const role = args.str("role");
@@ -31,6 +33,13 @@ export function initCommand(argv: string[]): void {
     const inbound = args.str("inbound");
     if (inbound !== undefined && inbound !== "on" && inbound !== "off")
         throw new ToliError("--inbound must be on or off");
+    const attended = args.str("attended");
+    if (attended !== undefined && attended !== "on" && attended !== "off")
+        throw new ToliError("--attended must be on or off");
+    if (attended === "off" && role !== "worker")
+        throw new ToliError(
+            "--attended off applies to workers only: the coordinator is the machine the user talks to, where every question goes",
+        );
     // Re-running init (e.g. setup resuming half-done) keeps every other setting: capacity, harness, retention.
     const machine: Machine = { ...machineSettings(), name, role };
     delete machine.coordinator;
@@ -44,13 +53,17 @@ export function initCommand(argv: string[]): void {
     // off: no other machine can ssh in, so this one pulls its messages (src/jobs/pull.ts); on: the default.
     if (inbound === "off") machine.inbound = false;
     else if (inbound === "on") delete machine.inbound;
+    // off: nobody sits at this worker, so its questions go to the coordinator (docs/sardars.md "Machines nobody sits
+    // at"); on: the default. A coordinator never keeps the flag, as its questions have nowhere else to go.
+    if (attended === "off") machine.attended = false;
+    else if (attended === "on" || role !== "worker") delete machine.attended;
     for (const dir of ["config", "data", "state", "logs", "projects"])
         mkdirSync(join(paths.root(), dir), { recursive: true });
     writeJsonAtomic(paths.machine(), machine);
     if (!existsSync(paths.fleet())) writeJsonAtomic(paths.fleet(), { machines: [] });
     seedLocal();
     out(
-        `initialized ${name} as ${role}${machine.coordinator ? ` (coordinator ${machine.coordinator.ssh}:${machine.coordinator.root})` : ""}${machine.inbound === false ? "; takes no inbound ssh, pulls its messages" : ""}`,
+        `initialized ${name} as ${role}${machine.coordinator ? ` (coordinator ${machine.coordinator.ssh}:${machine.coordinator.root})` : ""}${machine.inbound === false ? "; takes no inbound ssh, pulls its messages" : ""}${machine.attended === false ? "; nobody sits at it, its questions go to the coordinator" : ""}`,
     );
     runHook("post-init");
 }

@@ -348,6 +348,31 @@ coordinator, and his answer goes down the chain. A hold whose question came from
 coordinator task) is not sent back to it, and a delegated task's question for its delegating Sardar, not for the user,
 never reaches him.
 
+### Machines nobody sits at
+
+A worker with nobody at its desk (a server, a build box) has no one to answer a question asked in its own terminal.
+Mark it so when it is set up, or later, by re-running init with the flag (every other setting is kept):
+
+    bin/toli init --name <machine> --role worker --coordinator-ssh <host> --coordinator-root <path> --attended off
+
+which writes `attended: false` to its config/machine.json (`--attended on` removes it; absent, the default, means
+someone may answer there). The coordinator refuses the flag: it is the machine the user talks to. On a worker marked
+so:
+
+- `bin/toli task hold` (and `task escalate`) sends the hold to the coordinator as it is made, not at the next tick,
+  the same way as above: there it is held as `<worker>/T<n> asks: <question>` with its options, recommendation and
+  what it blocks, and the coordinator's Sardar decides it or puts it to the user. His answer there (`task answer`
+  with the worker's fleet id, or with the coordinator's copy's id) releases the worker's task and wakes its lead,
+  which resumes the work. Holds made any other way (a peer message asking for the user's word) go at the tick.
+- Its lead guidance (every turn, session start included) tells its Sardar that nobody sits there: decide what it
+  can, hold the rest so it goes to the coordinator, and never ask in its own session.
+- `bin/toli needs` and the digest's Needs-you block say the questions were sent to the coordinator (`forwardedTo`
+  in `--json`), with no reply hints, and the digest's Next block says they went there instead of asking the user.
+  The `[toli wake]` header tells its lead the same in place of relaying `[needs you]` lines to the user.
+
+A worker whose coordinator is not in its fleet list has nowhere to send them, so it behaves as attended until the
+list names it.
+
 ## The shared task list
 
     bin/toli task list --fleet [--json] [--cached] [--status <s>] [--project <p>]

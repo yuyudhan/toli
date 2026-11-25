@@ -39,6 +39,7 @@ import {
     type Upstream,
 } from "./delegation-report.ts";
 import { addInboxItem } from "./inbox.ts";
+import { raiseHoldsNowIfUnattended } from "./raise-holds.ts";
 import { delegateWait, rewait, sliceOpen } from "./slice-wait.ts";
 import { waitsForSlot } from "./slot-wait.ts";
 
@@ -241,6 +242,7 @@ function escalate(argv: string[]): void {
     out(
         `in the Needs-you queue; the user's answer (bin/toli task answer ${task.id} "<answer>") goes to ${machine} too`,
     );
+    for (const line of raiseHoldsNowIfUnattended()) out(line);
 }
 
 /**

@@ -46,7 +46,13 @@ export function nextActions(input: NextInput): NextAction[] {
     }));
     const items = input.needs.groups.flatMap((group) => group.items);
     const asked = items.filter((item) => item.question !== null);
-    if (asked.length > 0)
+    const to = input.needs.forwardedTo;
+    if (asked.length > 0 && to !== undefined)
+        actions.push({
+            action: `${asked.length} question${asked.length === 1 ? "" : "s"} (${asked.map((item) => item.id).join(", ")}) went to ${to}, where the user answers; nobody sits here, so never ask them in this session`,
+            command: `decide what you can yourself; each answer from ${to} releases its task and wakes you to resume it`,
+        });
+    else if (asked.length > 0)
         actions.push({
             action:
                 asked.length === 1

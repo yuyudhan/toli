@@ -6,7 +6,7 @@
 // Once the task is no longer held with that question (answered on either machine, dropped, re-held with another), the
 // next tick sends the task as it is, which closes the coordinator's copy. A delegated task is left out (its delegator
 // gets its hold, and raises it on when it is a worker itself), and so is a hold carrying the coordinator's own question.
-import { coordinatorName, fleetMachine, loadMachine } from "../core/config.ts";
+import { coordinatorName, fleetMachine, loadMachine, questionsGoTo } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
 import { now, readJson, stamp, withLock, writeJsonAtomic } from "../core/util.ts";
 import { queuedText, sendNow } from "../jobs/outbox.ts";
@@ -66,4 +66,13 @@ export function raiseHolds(): string[] {
         writeJsonAtomic(paths.raisedHolds(), raised);
         return lines;
     });
+}
+
+/**
+ * On a worker nobody sits at (`attended: false`, docs/sardars.md "Machines nobody sits at"), a new hold goes to the
+ * coordinator as soon as it is made, not at the next tick, as no one here would answer it meanwhile. Returns the lines
+ * raiseHolds sent; nothing on any other machine, whose tick raises its holds as before.
+ */
+export function raiseHoldsNowIfUnattended(): string[] {
+    return questionsGoTo() === null ? [] : raiseHolds();
 }

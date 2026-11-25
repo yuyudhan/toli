@@ -36,7 +36,7 @@ import { ackCommand } from "./acks.ts";
 import { loadBacklog, type Task } from "./backlog.ts";
 import { fleetDigests } from "./fleet-digest.ts";
 import { type InboxItem, listInbox } from "./inbox.ts";
-import { type Needs, needsQueue, renderNeeds, takeStaleHolds } from "./needs.ts";
+import { type Needs, needsQueue, renderNeeds, takeStaleHolds, withForwarding } from "./needs.ts";
 import { type NextAction, nextActions } from "./next.ts";
 import { type PushRecord, pushLine, recentPushes } from "./push-log.ts";
 import { findStaleTasks } from "./stale.ts";
@@ -159,7 +159,7 @@ export function buildDigest(setupItems: SetupItem[] = setupChecklist()): Digest 
     const runs = activeRuns();
     const allRuns = listRuns();
     const subagents = subagentJawans(tasks, allRuns);
-    const needs = needsQueue(tasks);
+    const needs = withForwarding(needsQueue(tasks));
     const stale = findStaleTasks(tasks);
     const idleSession = sessionPresence()?.idle ?? null;
     return {

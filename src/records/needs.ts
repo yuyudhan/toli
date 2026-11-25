@@ -3,7 +3,7 @@
 // flags holds with no question text (a bug: jawans must hold with a question), and re-surfaces a hold unanswered
 // for `needs.staleDays` (config/machine.json, default 7) once, with the option to drop it.
 import { Args } from "../core/args.ts";
-import { machineSettings } from "../core/config.ts";
+import { machineSettings, questionsGoTo } from "../core/config.ts";
 import { now, out, printJson } from "../core/util.ts";
 import { loadBacklog, type Task, updateBacklog } from "./backlog.ts";
 import { type HoldOption, matchOption } from "./hold-options.ts";
@@ -34,7 +34,11 @@ export type NeedItem = {
 
 export type NeedsGroup = { project: string; items: NeedItem[] };
 
-export type Needs = { total: number; staleDays: number; groups: NeedsGroup[] };
+/**
+ * `forwardedTo`: on a worker nobody sits at (docs/sardars.md "Machines nobody sits at"), the coordinator these
+ * questions went to; its user answers them there and the answers come back. Absent on any other machine.
+ */
+export type Needs = { total: number; staleDays: number; groups: NeedsGroup[]; forwardedTo?: string };
 
 /** `needs.staleDays` from config/machine.json; a missing or invalid value falls back to the default. */
 export function staleDays(): number {
@@ -94,6 +98,12 @@ export function needsQueue(tasks: Task[], at: Date = now(), days: number = stale
     return { total: items.length, staleDays: days, groups };
 }
 
+/** `needs` with `forwardedTo` set when this machine sends its questions to the coordinator (`attended: false`). */
+export function withForwarding(needs: Needs): Needs {
+    const to = questionsGoTo();
+    return to === null ? needs : { ...needs, forwardedTo: to };
+}
+
 /**
  * Mark stale holds the digest has not yet re-surfaced and return their ids, so each stale hold is raised once.
  * Re-holding a task clears the mark.
@@ -114,7 +124,7 @@ export function takeStaleHolds(needs: Needs): Set<string> {
     return due;
 }
 
-function itemLines(item: NeedItem, resurface: ReadonlySet<string>): string[] {
+function itemLines(item: NeedItem, resurface: ReadonlySet<string>, forwarded: boolean): string[] {
     const facts = [`held ${item.ageDays}d`];
     if (item.blocks !== null) facts.push(`blocks: ${item.blocks}`);
     if (item.reversible) facts.push("reversible: the recommendation applies if it stays unanswered");
@@ -129,23 +139,32 @@ function itemLines(item: NeedItem, resurface: ReadonlySet<string>): string[] {
         lines.push(`      ${index + 1}. ${option.choice} => ${option.outcome}${mark}`);
     });
     if (item.options.length === 0 && item.recommend !== null) lines.push(`      recommended: ${item.recommend}`);
-    if (resurface.has(item.id))
+    if (resurface.has(item.id) && !forwarded)
         lines.push(
             `      STALE: unanswered ${item.ageDays}d; ask once more, or drop it: bin/toli task drop ${item.id}`,
         );
-    lines.push(`      reply ${item.reply}`);
+    if (!forwarded) lines.push(`      reply ${item.reply}`);
     return lines;
 }
 
 /** `Needs you (N):` and its lines, as `bin/toli needs` and the top of the digest print them. */
 export function renderNeeds(needs: Needs, resurface: ReadonlySet<string> = new Set()): string[] {
     if (needs.total === 0) return ["Needs you (0):", "  nothing is waiting on the user"];
-    const lines = [`Needs you (${needs.total}):`];
+    const to = needs.forwardedTo;
+    const lines = [
+        to === undefined
+            ? `Needs you (${needs.total}):`
+            : `Needs you (${needs.total}), sent to ${to}: nobody sits at this machine, so never ask these here`,
+    ];
     for (const group of needs.groups) {
         lines.push(`  ${group.project}:`);
-        for (const item of group.items) lines.push(...itemLines(item, resurface));
+        for (const item of group.items) lines.push(...itemLines(item, resurface, to !== undefined));
     }
-    lines.push(`  record each reply verbatim: bin/toli task answer T<n> "<the user's words>", then dispatch it`);
+    lines.push(
+        to === undefined
+            ? `  record each reply verbatim: bin/toli task answer T<n> "<the user's words>", then dispatch it`
+            : `  the user answers each at ${to}; the answer releases the task here and wakes this lead to resume it`,
+    );
     return lines;
 }
 
@@ -153,7 +172,7 @@ export function renderNeeds(needs: Needs, resurface: ReadonlySet<string> = new S
 export function needsCommand(argv: string[]): void {
     const args = new Args(argv, { booleans: ["json"] });
     args.maxPositional(0);
-    const needs = needsQueue(loadBacklog().tasks);
+    const needs = withForwarding(needsQueue(loadBacklog().tasks));
     if (args.bool("json")) {
         printJson(needs);
         return;

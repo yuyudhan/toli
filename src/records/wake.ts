@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { relative } from "node:path";
 import { Args } from "../core/args.ts";
-import { machineSettings } from "../core/config.ts";
+import { machineSettings, questionsGoTo } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
 import { persona, userNames } from "../core/persona.ts";
 import { out, printJson, ToliError, withLock } from "../core/util.ts";
@@ -10,7 +10,7 @@ import { listResults } from "../jobs/results.ts";
 import { receivingNow } from "../peer/receiving.ts";
 import { type AckStream, ackCommand, ackedThrough, ackThrough, markShown, type ResultStream } from "./acks.ts";
 import { listInbox } from "./inbox.ts";
-import { compactWakeMessage } from "./wake-compact.ts";
+import { compactWakeMessage, unattendedWakeRule } from "./wake-compact.ts";
 
 /** One result that arrived since the last wake: an inbox message or a job result recorded on this machine. */
 export type WakeItem = { kind: "inbox" | "job"; stamp: string; title: string; path: string; body: string };
@@ -121,8 +121,11 @@ export function fenceFromPeer(body: string): string {
     ].join("\n");
 }
 
-/** How the wake is written: compact or full, and the user's names for `[needs you]` marks. */
-export type WakeFormat = { hide: boolean; user: string; aliases: string[] };
+/**
+ * How the wake is written: compact or full, the user's names for `[needs you]` marks, and `forwardTo`, the coordinator
+ * a machine nobody sits at sends its questions to (null elsewhere).
+ */
+export type WakeFormat = { hide: boolean; user: string; aliases: string[]; forwardTo: string | null };
 
 /**
  * Every setting the wake reads, validated: `lead.hideSardarChatter` in config/machine.json (docs/sardars.md "Hide
@@ -136,14 +139,16 @@ export function wakeFormat(): WakeFormat {
         throw new ToliError("config/machine.json lead.hideSardarChatter must be true or false");
     const names = persona();
     const [user = names.user, ...aliases] = userNames(names);
-    return { hide: raw ?? true, user, aliases };
+    return { hide: raw ?? true, user, aliases, forwardTo: questionsGoTo() };
 }
 
 /** Every body shown with its item, the first `MAX_FULL_ITEMS` in full and the rest by path. */
-function fullWakeMessage(items: WakeItem[]): string {
+function fullWakeMessage(items: WakeItem[], forwardTo: string | null): string {
     const lines = [
         `[toli wake] ${items.length} new result${items.length === 1 ? "" : "s"} arrived.`,
-        "Relay each outcome and any decision it needs to the user in plain words, then end the turn.",
+        forwardTo === null
+            ? "Relay each outcome and any decision it needs to the user in plain words, then end the turn."
+            : unattendedWakeRule(forwardTo),
         "Follow-up work goes to a jawan (dispatch it); do not do it here. After relaying, run the ack commands at the",
         "end of this message: they cover exactly what it shows, and anything newer stays unread and wakes you again.",
     ];
@@ -163,7 +168,7 @@ function fullWakeMessage(items: WakeItem[]): string {
  */
 export function wakeMessage(items: WakeItem[], format: WakeFormat): string {
     if (items.length === 0) return "";
-    if (!format.hide) return fullWakeMessage(items);
+    if (!format.hide) return fullWakeMessage(items, format.forwardTo);
     const whole = items.map((item) =>
         existsSync(item.path) ? { ...item, body: readFileSync(item.path, "utf8") } : item,
     );
@@ -172,6 +177,7 @@ export function wakeMessage(items: WakeItem[], format: WakeFormat): string {
         user: format.user,
         aliases: format.aliases,
         ackCommands: ackCommands(items),
+        forwardTo: format.forwardTo,
     });
 }
 

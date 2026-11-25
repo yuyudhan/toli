@@ -49,7 +49,7 @@ import { setupCommand } from "./setup/setup.ts";
 
 const USAGE = `usage: bin/toli <command> [args]
 
-  init --name <machine> --role coordinator|worker [--coordinator-ssh <host> --coordinator-root <path>] [--inbound on|off]
+  init --name <machine> --role coordinator|worker [--coordinator-ssh <host> --coordinator-root <path>] [--inbound on|off] [--attended on|off]
   setup status [--json] | notice [--json] | snooze | seed-local
   doctor [--json]
   digest [--json] [--fleet]

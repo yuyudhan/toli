@@ -34,7 +34,7 @@ the reason on stderr, 2 an unknown command or, for `pick`, no machine reachable 
 
 ### Setup and status
 
-    init --name <machine> --role coordinator|worker [--coordinator-ssh <host> --coordinator-root <path>] [--inbound on|off]
+    init --name <machine> --role coordinator|worker [--coordinator-ssh <host> --coordinator-root <path>] [--inbound on|off] [--attended on|off]
     setup status [--json] | notice [--json] | snooze | seed-local
     doctor [--json]
     digest [--json] [--fleet]
@@ -43,6 +43,8 @@ the reason on stderr, 2 an unknown command or, for `pick`, no machine reachable 
     update check [--due] [--json] | status [--json] | snooze <vX.Y.Z> | off | on
 
 - `init`: write this machine's `config/machine.json` and seed `local/`; re-running keeps the other settings.
+  `--attended off` marks a worker nobody sits at: its questions go to the coordinator
+  ([sardars.md](sardars.md#machines-nobody-sits-at)).
 - `setup`: the first-run checklist, the told-once notice, snoozing it, and seeding `local/` ([setup.md](setup.md)).
 - `doctor`: check tools, harnesses, forge auth, config, clones (and the git hooks each declares but has not
   installed), fleet, scheduler, and memory budget.

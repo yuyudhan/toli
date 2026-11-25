@@ -18,7 +18,17 @@ export type CompactOptions = {
     aliases: string[];
     /** The ack commands covering exactly `items`, printed last. */
     ackCommands: string[];
+    /**
+     * The coordinator this machine sends its questions to when nobody sits at it (`attended: false`, docs/sardars.md
+     * "Machines nobody sits at"): the header then tells the lead never to ask here. Absent or null on any other machine.
+     */
+    forwardTo?: string | null;
 };
+
+/** What a wake tells the lead of a machine nobody sits at instead of relaying to the user (docs/sardars.md). */
+export function unattendedWakeRule(coordinator: string): string {
+    return `Nobody sits at this machine: never ask anything in this session. Decide what you can yourself; hold the rest (\`bin/toli task hold\`), which sends it to ${coordinator}, where the user answers, and his answer resumes the task here.`;
+}
 
 type Parsed = {
     item: WakeItem;
@@ -258,7 +268,9 @@ export function compactWakeMessage(items: WakeItem[], options: CompactOptions): 
     );
     return [
         `[toli wake] ${count}${flagged}. One line each; read an item's file only when you act on it.`,
-        `Relay outcomes and every [needs you] line to ${options.user}, dispatch follow-ups to jawans, then ack.${peer}`,
+        options.forwardTo
+            ? `${unattendedWakeRule(options.forwardTo)} Dispatch follow-ups to jawans, then ack.${peer}`
+            : `Relay outcomes and every [needs you] line to ${options.user}, dispatch follow-ups to jawans, then ack.${peer}`,
         "",
         ...rendered,
         "",

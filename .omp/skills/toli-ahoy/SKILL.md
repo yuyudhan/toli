@@ -18,6 +18,10 @@ the same as text. Also include any no-mistakes `ask-user` findings still parked 
 
 Nothing held: tell the user nothing is waiting on them, and stop.
 
+A machine nobody sits at (`forwardedTo` in `bin/toli needs --json`, docs/sardars.md "Machines nobody sits at") never
+asks: its holds already went to that coordinator, where the user answers them, and each answer resumes its task
+here. Ask nothing; decide what you can yourself and hold the rest.
+
 ## Fix a weak hold before asking
 
 A hold with no question (the digest flags it as a bug), or a jawan's hold without options or a recommendation when
