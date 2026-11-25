@@ -30,6 +30,10 @@ one. See docs/releasing.md.
   re-place is refused while a copy forwarded on is still open. Both are refused before anything is sent
   (`not sent: ...`), ending the duplicate copies of a readiness reshuffle (docs/sardars.md "One owner per task",
   T2878).
+- A gate doing a heavy step its recent passes skipped is no longer stopped as `runaway`: the runaway estimate is the
+  longest of the recipe's last 10 passes, not the median of its last 5, so a run is measured against a recent pass
+  that did the same heavy work (docs/delivery.md "Gates: long checks run once per tree", T2910; originally a Linux
+  worker's saved patch, reviewed and landed by another worker as T146).
 
 ## v0.7.5 - 2026-11-25
 
