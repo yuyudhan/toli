@@ -14,6 +14,10 @@ one. See docs/releasing.md.
   (`task answer <worker>/T<n>`) resumes the task on the worker. Its lead guidance, `needs`, digest and wake tell its
   Sardar to decide what it can and send the rest to the coordinator (docs/sardars.md "Machines nobody sits at",
   T2880).
+- `bin/toli workspace prepare T<n> --rebase-to <branch> --new-branch` rebuilds a finished task's own commits onto
+  another base (a new nightly the old branch cannot catch up with) on a fresh `<task branch>-r<n>` branch, without a
+  new task. The old branch is never moved, deleted or force-pushed; a conflict stops before anything changes, naming
+  the commit and the conflicting paths (docs/projects.md "Workspace strategy", T2887).
 
 ## v0.7.5 - 2026-11-25
 
