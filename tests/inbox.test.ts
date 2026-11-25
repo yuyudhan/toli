@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { type Sandbox, sandbox } from "./helpers.ts";
 
 type Item = { from: string; title: string; unseen: boolean; path: string; stamp: string };
@@ -70,6 +71,28 @@ describe("inbox", () => {
         const bad = box.toli(["inbox", "ack", "--through", "yesterday"]);
         expect(bad.code).toBe(1);
         expect(bad.stderr).toContain("--through takes an item stamp");
+    });
+
+    test("an item written into data/inbox without a stamp in its name takes its file time and can be acked", () => {
+        const box = sandbox();
+        deliver(box, "m2", "stamped", "2026-03-04T10:00:00Z");
+        const handWritten = join(box.root, "data", "inbox", "ayush-retest-ask.md");
+        writeFileSync(handWritten, "# retest ask\n\nplease retest\n");
+        const written = new Date("2026-03-04T10:01:00Z");
+        utimesSync(handWritten, written, written);
+        deliver(box, "m2", "later", "2026-03-04T10:02:00Z");
+        const listed = items(box);
+        expect(listed.map((item) => [item.from, item.title, item.stamp])).toEqual([
+            ["m2", "stamped", "2026-03-04T10-00-00-000Z"],
+            ["unknown", "retest ask", "2026-03-04T10-01-00-000Z"],
+            ["m2", "later", "2026-03-04T10-02-00-000Z"],
+        ]);
+        expect(box.ok(["inbox", "ack", "--through", "2026-03-04T10-01-00-000Z"])).toBe(
+            "acknowledged 2 inbox items; 1 newer inbox item not shown yet, still unread",
+        );
+        expect(items(box, "--unseen").map((item) => item.title)).toEqual(["later"]);
+        expect(box.ok(["inbox", "ack"])).toBe("acknowledged 1 inbox item");
+        expect(items(box, "--unseen")).toEqual([]);
     });
 
     test("two deliveries in the same millisecond from one sender both survive", () => {

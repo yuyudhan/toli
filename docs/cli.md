@@ -290,7 +290,9 @@ Details: [harnesses.md](harnesses.md).
   else crontab).
 - `inbox` holds messages from jawans and other machines; `wake` takes everything new once, for the chat. It takes
   nothing while a headless lead turn holds the inbox, and with `--pid` (the omp extension's own) nothing for an omp
-  other than the registered interactive session ([sardars.md](sardars.md#the-lead-on-each-machine)).
+  other than the registered interactive session ([sardars.md](sardars.md#the-lead-on-each-machine)). `inbox add`
+  names each item `<stamp>-<from>.md`; a file written into `data/inbox/` by hand under another name is listed from
+  `unknown` with its modification time as its stamp, so it wakes once and `ack --through` that stamp covers it.
 - `outbox pull` is what the minute tick runs on a machine that takes no inbound ssh (`inbound: false`): it fetches
   what every other machine queued for it (`outbox pending` there), applies it here and acknowledges it (`outbox ack`
   there), so each item is applied once ([fleet.md](fleet.md#machines-that-take-no-inbound-ssh)). Run by hand, it also

@@ -1,16 +1,31 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { Args } from "../core/args.ts";
 import { loadMachine } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
 import { now, out, printJson, readStdin, requireName, stamp, ToliError, warn, writeTextAtomic } from "../core/util.ts";
 import { deliverRunReply } from "../jawans/replies.ts";
-import { ackedThrough, acknowledge, markShown } from "./acks.ts";
+import { ackedThrough, acknowledge, isStamp, markShown } from "./acks.ts";
 import { holdPeerMessage } from "./word-holds.ts";
 
 export type InboxItem = { file: string; path: string; stamp: string; from: string; title: string; unseen: boolean };
 
 const STAMP_LENGTH = stamp(new Date(0)).length;
+
+/** The sender a file written into data/inbox/ by hand (not `<stamp>-<from>.md`, as `inbox add` names it) shows. */
+const UNKNOWN_SENDER = "unknown";
+
+/**
+ * The stamp and sender of inbox file `file`. A file that was not named `<stamp>-<from>.md` (written into data/inbox/
+ * by hand rather than by `inbox add`) takes its modification time as its stamp, so it orders, wakes and acknowledges
+ * like any other item instead of sorting after every stamp and staying unread forever.
+ */
+function itemIdentity(dir: string, file: string): { stamp: string; from: string } {
+    const named = file.slice(0, STAMP_LENGTH);
+    if (isStamp(named) && file.charAt(STAMP_LENGTH) === "-")
+        return { stamp: named, from: file.slice(STAMP_LENGTH + 1, -".md".length) };
+    return { stamp: stamp(new Date(statSync(join(dir, file)).mtimeMs)), from: UNKNOWN_SENDER };
+}
 
 export function listInbox(): InboxItem[] {
     const dir = paths.inboxDir();
@@ -18,10 +33,8 @@ export function listInbox(): InboxItem[] {
     const acked = ackedThrough("inbox");
     return readdirSync(dir)
         .filter((file) => file.endsWith(".md"))
-        .sort()
         .map((file) => {
-            const itemStamp = file.slice(0, STAMP_LENGTH);
-            const from = file.slice(STAMP_LENGTH + 1, -".md".length);
+            const { stamp: itemStamp, from } = itemIdentity(dir, file);
             const path = join(dir, file);
             const firstLine = readFileSync(path, "utf8").split("\n", 1)[0] ?? "";
             return {
@@ -32,7 +45,8 @@ export function listInbox(): InboxItem[] {
                 title: firstLine.replace(/^#\s*/, ""),
                 unseen: itemStamp > acked,
             };
-        });
+        })
+        .sort((a, b) => a.stamp.localeCompare(b.stamp) || a.file.localeCompare(b.file));
 }
 
 /**

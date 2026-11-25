@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Sandbox, sandbox } from "./helpers.ts";
 
@@ -85,6 +85,34 @@ describe("wake", () => {
         const unseen = JSON.parse(box.ok(["inbox", "list", "--unseen", "--json"])) as { title: string }[];
         expect(unseen.map((item) => item.title)).toEqual(["B"]);
         expect(wake(box).items.map((item) => item.title)).toEqual(["m2: B"]);
+    });
+
+    test("an inbox file without a stamp in its name wakes once, acks, and never hides later items", () => {
+        const box = coordinator();
+        const handWritten = join(box.root, "data", "inbox", "ayush-retest-ask.md");
+        mkdirSync(join(box.root, "data", "inbox"), { recursive: true });
+        writeFileSync(handWritten, "# retest ask\n\nplease retest\n");
+        const written = new Date("2026-03-04T10:00:00Z");
+        utimesSync(handWritten, written, written);
+        expect(wake(box).items.map((item) => item.title)).toEqual(["unknown: retest ask"]);
+        expect(wake(box).items).toEqual([]);
+        deliver(box, "later", "2026-03-04T10:01:00Z");
+        expect(wake(box).items.map((item) => item.title)).toEqual(["m2: later"]);
+        expect(box.ok(["inbox", "ack"])).toBe("acknowledged 2 inbox items");
+        expect(box.ok(["inbox", "list", "--unseen"])).toBe("inbox: nothing unseen");
+    });
+
+    test("a watermark that is not a stamp (left by an unstamped inbox file) is ignored, not trusted", () => {
+        const box = coordinator();
+        const poisoned = "ayush-retest-ask.md";
+        writeFileSync(
+            join(box.root, "state", "acks.json"),
+            JSON.stringify({ inbox: poisoned, inboxShown: poisoned, inboxDelivered: poisoned }),
+        );
+        deliver(box, "after", "2026-03-04T10:00:00Z");
+        expect(wake(box).items.map((item) => item.title)).toEqual(["m2: after"]);
+        expect(box.ok(["inbox", "ack"])).toBe("acknowledged 1 inbox item");
+        expect(box.ok(["inbox", "list", "--unseen"])).toBe("inbox: nothing unseen");
     });
 
     test("job ack covers only what the wake showed: a result finishing after it stays unread and wakes next", () => {

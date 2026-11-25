@@ -30,14 +30,30 @@ const SHOWN: Record<ResultStream, AckStream> = { inbox: "inboxShown", jobs: "job
 /** A file stamp as `stamp()` writes it: 2026-10-29T13-27-00-189Z. */
 const STAMP_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/;
 
-export function ackedThrough(stream: AckStream): string {
-    return readJson<Acks>(paths.acks(), {})[stream] ?? "";
+export function isStamp(value: string): boolean {
+    return STAMP_PATTERN.test(value);
 }
 
+/**
+ * `stream`'s watermark in `acks`. A value that is not a stamp counts as none: an inbox file without a stamp in its
+ * name once recorded its file name here (e.g. "ayush-retest-ask.md"), which sorts above every stamp and would hide
+ * every later item, so such a mark is dropped and the next real stamp replaces it.
+ */
+function mark(acks: Acks, stream: AckStream): string {
+    const value = acks[stream] ?? "";
+    return isStamp(value) ? value : "";
+}
+
+export function ackedThrough(stream: AckStream): string {
+    return mark(readJson<Acks>(paths.acks(), {}), stream);
+}
+
+/** Raise `stream`'s watermark to `stampValue`; a value that is not a stamp is never recorded (see `mark`). */
 export function ackThrough(stream: AckStream, stampValue: string): void {
+    if (!isStamp(stampValue)) return;
     withLock(paths.lock("acks"), () => {
         const acks = readJson<Acks>(paths.acks(), {});
-        if ((acks[stream] ?? "") < stampValue) acks[stream] = stampValue;
+        if (mark(acks, stream) < stampValue) acks[stream] = stampValue;
         writeJsonAtomic(paths.acks(), acks);
     });
 }
@@ -61,7 +77,7 @@ export function acknowledge(stream: ResultStream, argv: string[], stamps: string
     const args = new Args(argv, { values: ["through"] });
     args.maxPositional(0);
     const given = args.str("through");
-    if (given !== undefined && !STAMP_PATTERN.test(given))
+    if (given !== undefined && !isStamp(given))
         throw new ToliError(`--through takes an item stamp like 2026-10-29T13-27-00-189Z, not "${given}"`);
     const through = given ?? ackedThrough(SHOWN[stream]);
     const before = ackedThrough(stream);
