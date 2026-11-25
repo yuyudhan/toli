@@ -325,8 +325,12 @@ takes one slot, not two. A process is inside a slot when its `TOLI_BUILD_SLOT` n
 counts), or when a busy slot's holder (the pid in its lock file, or a cargo holding one through the rustc wrapper
 below) is that process or one of its ancestors (so a layer that dropped the variables, such as `env -u` or a script
 that rebuilds its environment, changes nothing). The cargo shim and the rustc wrapper ask the same question through
-`build-slot`. A slot is busy only while its holder holds its lock, so a `TOLI_BUILD_SLOT` left by a holder that died
-never skips the line, whether it names a slot nobody holds now or one another build has taken since (T2276).
+`build-slot`, and so does a detached holder (`build-slot --hold <pid>`, below) about the process it would hold a slot
+for: one already inside a slot holds nothing and returns at once instead of queueing behind its own ancestor's slot.
+`--hold`, `--cargo` and `--runner` hold a slot for a process already running and take no command; one given after
+`--` is refused with a usage error, never silently dropped. A slot is busy only while its holder holds its lock, so a
+`TOLI_BUILD_SLOT` left by a holder that died never skips the line, whether it names a slot nobody holds now or one
+another build has taken since (T2276).
 
 A gate's runner is detached from the `gate run` that starts it, and a `gate run` (or `push --gate`) on a tree whose
 gate already runs attaches to that runner instead of starting one. Each caller records the slot it runs in, if any
@@ -485,10 +489,14 @@ runner then goes on outside any slot); the runner exports the slot as
 `TOLI_BUILD_SLOT`, so its workers and any cargo it starts run in it. Inside a slot already it goes straight on. The
 holder leaves the dev and live stacks running, since the tests may talk to them. Watch and UI modes never end, so
 they never take a slot: Vitest's `watch`, `dev`, `--watch`, `--ui` (and its default watch in an interactive non-CI
-shell without `run`), Jest's `--watch`/`--watchAll`. `playwright test` never takes one (T2635: an e2e run against a
-stack already up sat over two hours waiting for a slot behind other projects' cargo builds, then gave up): it drives
-browsers at a running stack and compiles nothing, and a stack build its config starts (a cargo through the shim or
-the rustc wrapper) takes a slot of its own. Every other Node process returns at once.
+shell without `run`), Jest's `--watch`/`--watchAll`. A Node script of its own that starts a runner through its API
+(it loads `vitest/node`, `jest`, `jest-cli` or `@jest/core`) takes a slot the same way, as that API first resolves,
+through a synchronous module hook (`module.registerHooks`, Node 22.15+ and 23.5+; older Node only catches the CLIs).
+Its watch mode cannot be told apart that early, so such a script's slot is given back by the idle window instead.
+`playwright test` never takes one (T2635: an e2e run against a stack already up sat over two hours waiting for a slot
+behind other projects' cargo builds, then gave up): it drives browsers at a running stack and compiles nothing, and a
+stack build its config starts (a cargo through the shim or the rustc wrapper) takes a slot of its own. Every other
+Node process returns at once.
 A live-stack project's jawans run without the shim and the preload. The lead's native subagents inherit both with
 the rest of the build variables (above).
 

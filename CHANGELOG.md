@@ -56,6 +56,14 @@ one. See docs/releasing.md.
   still holds it and runs above the caller, so a copied marker never skips the line. A build waiting for a slot now
   names the builds holding them (`waiting for a heavy-build slot (1 busy), held by slot 1 (pid P in /dir)`), so a
   waiter behind a long check is not taken for a deadlock (docs/fleet.md "Heavy-build slots", T2948).
+- A heavy-build slot holder (`bin/toli build-slot --hold <pid>`) for a process already inside a slot no longer queues
+  behind the slot its own ancestor holds, which on a one-slot machine never ended: it holds nothing and returns at
+  once, the process running in the slot it is in. `build-slot --hold`, `--cargo` and `--runner` given a command after
+  `--` are refused with a usage error instead of exiting 0 without running it (docs/fleet.md "Heavy-build slots",
+  T558; originally a Linux worker's saved patch, landed here).
+- A Node script that starts Vitest or Jest through their APIs (`vitest/node`, `jest`, `jest-cli`, `@jest/core`) now
+  takes a heavy-build slot like the runners' CLIs, instead of running its suite beside the busy slots: toli's Node
+  preload takes the slot as the API first loads, on Node 22.15+ and 23.5+ (docs/fleet.md "Heavy-build slots", T558).
 
 ## v0.7.5 - 2026-11-25
 

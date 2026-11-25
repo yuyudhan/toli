@@ -143,11 +143,14 @@ function sweepHolderFiles(lock: Flock): void {
  * live stacks as every compile does; a test runner's (`keepStacks`) leaves them running, since its tests may talk to
  * them (a paused backend accepts a request and never answers it). A test runner's slot is also freed once the runner
  * and everything below it have run nothing for the idle window (T2668: a Vitest run sat on its slot 13 minutes running
- * nothing); the runner then goes on outside any slot, and a build it starts later takes a slot of its own.
+ * nothing); the runner then goes on outside any slot, and a build it starts later takes a slot of its own. A process
+ * already inside a slot (`enclosingSlot` of that process) runs in that slot: its holder takes nothing and returns at
+ * once, never queueing behind the slot its own ancestor holds.
  */
 export async function holdForCargo(cargoPid: number, cwd: string, keepStacks = false): Promise<number> {
     const lock = flock();
     if (lock === null) return 1;
+    if (enclosingSlot(cargoPid) !== null) return 0;
     mkdirSync(paths.buildSlotsDir(), { recursive: true });
     const claimFd = openSync(claimFile(cargoPid), "a");
     if (lock(claimFd, LOCK_EX | LOCK_NB) !== 0) {

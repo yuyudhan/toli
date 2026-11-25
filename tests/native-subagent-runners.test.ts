@@ -60,6 +60,38 @@ describe("a Node test runner takes a heavy-build slot through toli's Node preloa
         expect(lines(ran)).toEqual(["jest 1", "jest none"]);
     }, 60_000);
 
+    // A Node script of its own that starts Vitest or Jest through their APIs ran beside the busy slots, since
+    // only a runner's CLI as the entry script took one. Loading the runner's API now takes a slot first.
+    test("a script that starts Vitest or Jest through their APIs waits for the busy slot and runs in it", async () => {
+        const { box, log } = slotBox(1, 3);
+        const ran = join(box.root, ".runner-runs");
+        const env = { NODE_OPTIONS: nodePreloadOptions({}) };
+        const vitestApi = join(box.root, "node_modules", "vitest");
+        mkdirSync(vitestApi, { recursive: true });
+        writeFileSync(
+            join(vitestApi, "package.json"),
+            JSON.stringify({ name: "vitest", exports: { "./node": "./node.mjs" } }),
+        );
+        writeFileSync(join(vitestApi, "node.mjs"), "export const startVitest = () => {};\n");
+        fakeRunner(box.root, "jest/index.js", "jest-api", join(box.root, ".unused"));
+        const record = (label: string): string =>
+            `process.getBuiltinModule("node:fs").appendFileSync(${JSON.stringify(ran)}, "${label} " + (process.env.TOLI_BUILD_SLOT || "none") + "\\n");\n`;
+        const viaVitest = join(box.root, "run-vitest.mjs");
+        writeFileSync(viaVitest, `import "vitest/node";\n${record("vitest-api")}`);
+        const viaJest = join(box.root, "run-jest.cjs");
+        writeFileSync(viaJest, `require("jest");\n${record("jest-api")}`);
+        const holder = await holdSlot(box, log);
+        const scripts = [start(box, [NODE, viaVitest], env), start(box, [NODE, viaJest], env)];
+        await until("both scripts waiting", () =>
+            scripts.every((script) => script.stderr.join("").includes("waiting for a heavy-build slot")),
+        );
+        expect(lines(ran)).toEqual([]);
+        writeFileSync(`${log}.done-a`, "");
+        const done = await Promise.all([holder.done, ...scripts.map((script) => script.done)]);
+        expect(done.map((result) => result.code)).toEqual([0, 0, 0]);
+        expect(lines(ran).sort()).toEqual(["jest-api 1", "vitest-api 1"]);
+    }, 60_000);
+
     // T2635: an e2e run against a stack already up sat 2h+ waiting for a heavy-build slot behind other projects'
     // cargo builds. `playwright test` drives browsers at a running stack and compiles nothing, so it never queues as
     // heavy; a stack build its config starts (a cargo through the shim) still takes a slot of its own.

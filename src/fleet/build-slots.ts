@@ -351,11 +351,18 @@ function pidFlag(value: string, flag: string): number {
  * rule 5), then run the command in a heavy-build slot (`withBuildSlot`), in its own memory-capped systemd scope where
  * the host has one; a nested one stays in its parent's scope. `--cargo <pid>` and `--hold <pid> [--keep-stacks]` are
  * toli's rustc wrapper's (`slotForCargo`, `holdForCargo`); `--runner <pid>` is toli's Node preload's, for a test
- * runner (`slotForRunner`).
+ * runner (`slotForRunner`). Those three hold a slot for a process already running and take no command: one given
+ * after `--` is refused, never silently dropped.
  */
 export async function buildSlotCommand(argv: string[]): Promise<number> {
     const args = new Args(argv, { values: ["cargo", "hold", "cwd", "runner"], booleans: ["keep-stacks"] });
     args.maxPositional(0);
+    const command = args.rest;
+    const holding = ["cargo", "runner", "hold"].find((flag) => args.str(flag) !== undefined);
+    if (holding !== undefined && command.length > 0)
+        throw new ToliError(
+            `usage: bin/toli build-slot --${holding} <pid> takes no command (build-slot -- <command...>)`,
+        );
     const cargo = args.str("cargo");
     if (cargo !== undefined) return await slotForCargo(pidFlag(cargo, "--cargo"));
     const runner = args.str("runner");
@@ -363,7 +370,6 @@ export async function buildSlotCommand(argv: string[]): Promise<number> {
     const hold = args.str("hold");
     if (hold !== undefined)
         return await holdForCargo(pidFlag(hold, "--hold"), args.str("cwd") ?? process.cwd(), args.bool("keep-stacks"));
-    const command = args.rest;
     if (command.length === 0) throw new ToliError("usage: bin/toli build-slot -- <command...>");
     checkBuildPlace(process.cwd(), command);
     const stackUser = stackUserOf(process.cwd(), command);
