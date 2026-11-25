@@ -45,6 +45,11 @@ one. See docs/releasing.md.
   `BITBUCKET_API_TOKEN` (environment, else `.env`) through a credential helper scoped to bitbucket.org for that one
   `git clone`, never in argv, the URL, the clone's config or a credential store. ssh URLs and other hosts are
   unchanged (docs/delivery.md, T2889).
+- A peer Sardar's instruction or status question ending `Reply 1 line` (`Reply 2 lines`, `1-line`, `1 word`,
+  `1 sentence`, `1 paragraph`) is no longer filed as a Needs-you hold "<peer> asks for the user's word": it asks for a
+  short answer, not a pick of option 1, so the receiving lead acts on it or answers with `talk`. `Reply 2`,
+  `Reply 1 to release, 2 to wait`, `Reply yes` and `<name>'s word needed` still hold (docs/sardars.md "Questions for
+  the user", T2928; originally a Linux worker's saved patch, landed here).
 
 ## v0.7.5 - 2026-11-25
 
