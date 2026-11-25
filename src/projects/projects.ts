@@ -4,6 +4,7 @@ import { Args } from "../core/args.ts";
 import { git, gitOk, isGitRepo, unpushedBranches } from "../core/git.ts";
 import { paths } from "../core/paths.ts";
 import { now, out, readJson, requireName, run, ToliError, withLock, writeJsonAtomic } from "../core/util.ts";
+import { bitbucketCloneAuth } from "../forge/bitbucket.ts";
 import { ensureHooks } from "./hooks.ts";
 import { isLinked, projectLinkCommand } from "./link.ts";
 import { projectListCommand } from "./list.ts";
@@ -213,10 +214,13 @@ export function noMistakesReadiness(dir: string): string {
         : "no-mistakes: not initialized (run `no-mistakes init` in the project when a branch/PR flow is wanted)";
 }
 
+/** Clone `url` into projects/<name>; https bitbucket.org with no git login uses the API token (bitbucketCloneAuth). */
 function cloneInto(name: string, url: string): string {
     const dir = paths.projectDir(name);
-    const clone = run(["git", "clone", url, dir]);
-    if (clone.code !== 0) throw new ToliError(`git clone failed: ${(clone.stderr || clone.stdout).trim()}`);
+    const auth = bitbucketCloneAuth(url);
+    const clone = run(["git", "clone", url, dir], auth ? { env: auth.env } : {});
+    const using = auth ? ` (authenticated with BITBUCKET_API_TOKEN from ${auth.source})` : "";
+    if (clone.code !== 0) throw new ToliError(`git clone failed${using}: ${(clone.stderr || clone.stdout).trim()}`);
     return dir;
 }
 

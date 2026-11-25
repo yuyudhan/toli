@@ -36,24 +36,30 @@ function dotenvValues(): Record<string, string> {
     return existsSync(dotenvPath) ? parseDotenv(readFileSync(dotenvPath, "utf8")) : {};
 }
 
-/**
- * `git credential fill` for https://bitbucket.org, never prompting. Git logs in with the Bitbucket username, which
- * the REST API rejects for API tokens, so the stored username is used only when it is an email; otherwise `email`.
- */
-function fromGitCredential(email: string | undefined): BitbucketCredentials | null {
+/** `git credential fill` for https://bitbucket.org, never prompting: the helper's fields, or null when none answers. */
+function gitCredentialFill(): Record<string, string> | null {
     const result = run(["git", "credential", "fill"], {
         stdin: "protocol=https\nhost=bitbucket.org\n\n",
         timeoutMs: 15_000,
         env: { GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "", SSH_ASKPASS: "" },
     });
     if (result.code !== 0) return null;
-    const fields = Object.fromEntries(
+    return Object.fromEntries(
         result.stdout
             .split("\n")
             .map((line) => line.split("="))
             .filter((parts) => parts.length >= 2)
             .map(([key, ...rest]) => [key, rest.join("=")]),
     );
+}
+
+/**
+ * The git credential helper's bitbucket.org login. Git logs in with the Bitbucket username, which the REST API
+ * rejects for API tokens, so the stored username is used only when it is an email; otherwise `email`.
+ */
+function fromGitCredential(email: string | undefined): BitbucketCredentials | null {
+    const fields = gitCredentialFill();
+    if (!fields) return null;
     const stored = fields.username?.includes("@") ? fields.username : undefined;
     return fromPair(email || stored, fields.password, "git credential helper (bitbucket.org)");
 }
@@ -73,6 +79,46 @@ export function bitbucketCredentials(): BitbucketCredentials | null {
     const fromEnv = [Boolean(envEmail), Boolean(envToken)];
     const source = fromEnv.every(Boolean) ? "environment" : fromEnv.some(Boolean) ? "environment and .env" : ".env";
     return { email, token, source };
+}
+
+/** The git username Bitbucket takes with an API token over HTTPS. */
+const API_TOKEN_GIT_USER = "x-bitbucket-api-token-auth";
+
+/** Where the clone's credential helper reads the token, so it never appears in argv, the URL or git config. */
+const CLONE_TOKEN_ENV = "TOLI_BITBUCKET_CLONE_TOKEN";
+
+/**
+ * Authentication for `git clone <url>`: when `url` is https://bitbucket.org and git's credential helpers hold no
+ * bitbucket.org login, the clone uses the API token the Bitbucket client uses (`BITBUCKET_API_TOKEN`, from the
+ * environment, else the repo-root `.env`). Git gets it from a credential helper scoped to https://bitbucket.org and
+ * set through GIT_CONFIG_COUNT for this one command: the token stays out of argv, the remote URL and the clone's
+ * config, and the user's own helpers are cleared for it so none stores the token. Null when git already has a login,
+ * no token is set, or the URL is not https bitbucket.org; `source` names where the token came from.
+ */
+export function bitbucketCloneAuth(url: string): { env: Record<string, string>; source: string } | null {
+    if (!/^https:\/\/(?:[^@/]*@)?bitbucket\.org(?::443)?\//i.test(url.trim())) return null;
+    const envToken = process.env.BITBUCKET_API_TOKEN;
+    const token = envToken || dotenvValues().BITBUCKET_API_TOKEN;
+    if (!token || gitCredentialFill()?.password) return null;
+    const count = Number.parseInt(process.env.GIT_CONFIG_COUNT ?? "", 10);
+    const first = Number.isNaN(count) ? 0 : count;
+    const helper =
+        `!f() { if [ "$1" = get ]; then printf 'username=%s\\npassword=%s\\n' ${API_TOKEN_GIT_USER} ` +
+        `"$${CLONE_TOKEN_ENV}"; fi; }; f`;
+    const entries: [string, string][] = [
+        ["credential.helper", ""],
+        ["credential.https://bitbucket.org.helper", helper],
+    ];
+    const env: Record<string, string> = {
+        GIT_CONFIG_COUNT: String(first + entries.length),
+        GIT_TERMINAL_PROMPT: "0",
+        [CLONE_TOKEN_ENV]: token,
+    };
+    entries.forEach(([key, value], offset) => {
+        env[`GIT_CONFIG_KEY_${first + offset}`] = key;
+        env[`GIT_CONFIG_VALUE_${first + offset}`] = value;
+    });
+    return { env, source: envToken ? "environment" : ".env" };
 }
 
 const BITBUCKET_SETUP =

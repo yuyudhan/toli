@@ -66,7 +66,9 @@ API token with Bitbucket scopes), each from the environment or else the gitignor
 `BITBUCKET_API_TOKEN`, the token may be the bitbucket.org password in the git credential helper; the REST API still
 needs `BITBUCKET_EMAIL` unless the helper's username is the email. `BITBUCKET_USERNAME` is not used. A 401 from
 Bitbucket prints where the credentials came from and what to set. `bin/toli doctor` and `bin/toli forge <p>` check
-them.
+them. `bin/toli project add` and `project ensure` clone an https://bitbucket.org URL with `BITBUCKET_API_TOKEN` (as
+git user `x-bitbucket-api-token-auth`) when the git credential helper has no bitbucket.org login; the token goes to
+that one `git clone` through a scoped credential helper, never into the URL, the clone's config or a credential store.
 
     bin/toli forge <project> [--json]                  # forge, host, repo path, CLI/credential readiness
     bin/toli branch <project> <branch>                 # create a new work branch in the clone and switch to it
