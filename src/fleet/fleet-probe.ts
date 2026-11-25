@@ -22,6 +22,7 @@ import { httpPeer } from "../peer/transport.ts";
 import type { Full } from "./full.ts";
 import { type Netbird, netbirdOnce, type ProbeFailure, unreachableReason } from "./netbird-reach.ts";
 import type { Queue } from "./queue.ts";
+import type { Rail } from "./rail.ts";
 import { type FleetEntry, localResources, type Resources } from "./resources.ts";
 
 /** state/fleet-seen.json: per machine, the last `resources` snapshot a probe got from it. */
@@ -176,6 +177,16 @@ export function parseResources(text: string): Resources {
                 return name;
             });
         }
+        const rawRail: unknown = parts.get("rail");
+        let rail: Rail | undefined;
+        if (rawRail === true) rail = true;
+        else if (rawRail !== undefined) {
+            if (!Array.isArray(rawRail)) throw new Error("field queue.rail is not true or a string list");
+            rail = rawRail.map((name: unknown) => {
+                if (typeof name !== "string") throw new Error("field queue.rail is not true or a string list");
+                return name;
+            });
+        }
         queue = {
             queued: count("queued"),
             // A peer on an older toli publishes no slotWaits: its depth stands as it reported it.
@@ -187,6 +198,7 @@ export function parseResources(text: string): Resources {
             depth: count("depth"),
             ...(full === undefined ? {} : { full }),
             ...(declines === undefined ? {} : { declines }),
+            ...(rail === undefined ? {} : { rail }),
         };
     }
     const verifyOnly = fields.get("verifyOnly") === undefined ? undefined : strings("verifyOnly");

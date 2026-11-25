@@ -31,6 +31,7 @@ import {
 } from "./lead-state.ts";
 import { type Claim, logLine, machineName, runTurn } from "./lead-turn.ts";
 import { balancePass } from "./queues.ts";
+import { railCommand } from "./rail.ts";
 
 /** How often the service makes a pass; `TOLI_LEAD_POLL_MS` overrides for tests. */
 const POLL_MS = 15_000;
@@ -275,7 +276,7 @@ export async function attachLead(): Promise<number> {
 
 const USAGE =
     "usage: toli lead install|uninstall|status [--json]|run [--once]|attach|full [--reason ...] [--until 2h] [--clear|--status]" +
-    "|decline [<project> [--clear]] [--json]";
+    "|decline [<project> [--clear]] [--json]|rail [on|off] [--project <p>]... [--json]";
 
 export async function leadCommand(argv: string[]): Promise<number> {
     const [sub, ...rest] = argv;
@@ -285,6 +286,10 @@ export async function leadCommand(argv: string[]): Promise<number> {
     }
     if (sub === "decline") {
         declineCommand(rest);
+        return 0;
+    }
+    if (sub === "rail") {
+        railCommand(rest);
         return 0;
     }
     const args = new Args(rest, { booleans: ["json", "once"] });

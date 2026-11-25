@@ -18,6 +18,11 @@ one. See docs/releasing.md.
   another base (a new nightly the old branch cannot catch up with) on a fresh `<task branch>-r<n>` branch, without a
   new task. The old branch is never moved, deleted or force-pushed; a conflict stops before anything changes, naming
   the commit and the conflicting paths (docs/projects.md "Workspace strategy", T2887).
+- A machine can be marked a release rail: `bin/toli lead rail on [--project <p>]...` (`off` ends it), kept as
+  `lead.rail` in `config/machine.json` and shown by `resources`, `fleet status`, `fleet queues` and `peer status`.
+  `pick`, the queue balancer's offers and asks, and `delegate`'s next-machine hint give a rail no builds or
+  verifies of its projects; an explicit `bin/toli delegate <rail>` still sends the work with a warning naming the
+  next machine, which `--rail-ok` skips. Scout work and talk still reach it (docs/fleet.md "Release rails", T2976).
 
 ### Fixed
 

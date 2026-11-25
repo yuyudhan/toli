@@ -8,6 +8,7 @@ import { waitsForSlot } from "../records/slot-wait.ts";
 import { staleTaskMinutes } from "../records/stale.ts";
 import { declinedProjects } from "./declines.ts";
 import { currentFull, type Full } from "./full.ts";
+import { type Rail, railSetting, railText } from "./rail.ts";
 
 /**
  * The machine's work queue: its own backlog's queued, active and held tasks, and its jawans. `depth` is the work
@@ -18,6 +19,8 @@ import { currentFull, type Full } from "./full.ts";
  * anything but a slot here).
  * Machines rank by `depth` per jawan slot (src/fleet/pick.ts). `full`: its lead takes no more work. `declines`: the
  * projects its lead takes no work of at all (`lead decline`, src/fleet/declines.ts), present only when there are any.
+ * `rail`: it is a release rail (`lead rail`, src/fleet/rail.ts) and takes no builds or verifies, of every project
+ * (true) or the listed ones; absent when it is none.
  */
 export type Queue = {
     queued: number;
@@ -32,6 +35,7 @@ export type Queue = {
     depth: number;
     full?: Full;
     declines?: string[];
+    rail?: Rail;
 };
 
 /** The ids of the tasks a run of this machine works on, running or waiting for a slot. */
@@ -103,6 +107,7 @@ export function localQueue(): Queue {
     const jawansQueued = runs.filter((entry) => entry.status === "queued").length;
     const full = currentFull();
     const declines = declinedProjects();
+    const rail = railSetting();
     return {
         queued,
         slotWaits,
@@ -114,6 +119,7 @@ export function localQueue(): Queue {
         depth: waiting.length + jawansRunning + jawansQueued,
         ...(full === null ? {} : { full }),
         ...(declines.length === 0 ? {} : { declines }),
+        ...(rail === null ? {} : { rail }),
     };
 }
 
@@ -131,7 +137,8 @@ export function queueText(queue: Queue | null): string {
     const slotWaits = queue.slotWaits ?? 0;
     const waits = slotWaits === 0 ? "" : ` + ${slotWaits} waiting for a slot`;
     const text = `queue ${queue.depth} (${queue.queued} queued${waits}, ${queue.jawansRunning} running + ${queue.jawansQueued} waiting; ${queue.active} active, ${queue.held} held)`;
-    return queue.full === undefined ? text : `full: ${queue.full.reason}; ${text}`;
+    const railed = queue.rail === undefined ? text : `${railText(queue.rail)}; ${text}`;
+    return queue.full === undefined ? railed : `full: ${queue.full.reason}; ${railed}`;
 }
 
 /**

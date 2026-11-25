@@ -30,6 +30,7 @@ import { parseShape } from "../records/task-shape.ts";
 import { DEFAULT_PROJECT, type Delegation, delegationKey, parseDelegation } from "./delegation-receive.ts";
 import { probeMachine } from "./fleet-probe.ts";
 import { pickMachine, refusesShip } from "./pick.ts";
+import { railCovers, railReason } from "./rail.ts";
 
 const ACCEPTED = /^delegation-accepted (\S+) (created|existing)$/m;
 /** The receiver's line when it handed a new task back at once (a ship task for a project it marked verify-only). */
@@ -81,35 +82,49 @@ export function onOutboxDelivered({ item, stdout }: Delivered): void {
 }
 
 /**
- * The verify-only check of `target` for ship work on `project`. `refusal`: why the work must not go there (it marked
- * the project verify-only, its `resources`), with the machine `pick` would choose instead; null when it takes the
- * work, or cannot be asked now (its own `delegation receive` then hands the work back). The check and the send share
- * one wait of QUICK_MS: `unanswered` says why the target did not answer in all of it, and the send then only queues.
+ * The checks of `target` before ship work on `project` goes to it, sharing one probe. `refusal` (when `verifyOnly`):
+ * why the work must not go there (it marked the project verify-only, its `resources`), with the machine `pick` would
+ * choose instead. `railWarning` (when `rail`): it is a release rail for the project (`lead rail`), so the work goes
+ * with a warning naming that machine. Both null when it takes the work, or cannot be asked now (its own `delegation
+ * receive` then hands verify-only work back). The checks and the send share one wait of QUICK_MS: `unanswered` says
+ * why the target did not answer in all of it, and the send then only queues.
  */
-async function verifyOnlyCheck(
+async function targetCheck(
     target: FleetMachine,
     project: string,
-): Promise<{ refusal: string | null; unanswered?: string }> {
+    checks: { verifyOnly: boolean; rail: boolean },
+): Promise<{ refusal: string | null; railWarning: string | null; unanswered?: string }> {
     const deadline = performance.now() + QUICK_MS;
     const entry = await probeMachine(target, QUICK_MS);
     if (entry.resources === null) {
-        if (performance.now() < deadline) return { refusal: null };
+        if (performance.now() < deadline) return { refusal: null, railWarning: null };
         return {
             refusal: null,
+            railWarning: null,
             unanswered: `${target.name} gave no answer within ${QUICK_MS / 1000} s (${entry.reasons.join("; ")})`,
         };
     }
-    if (!refusesShip(entry.resources, project)) return { refusal: null };
-    const pick = await pickMachine(project, "ship");
-    const next =
-        pick.machine === null
-            ? "no other machine qualifies"
-            : `next by queue: ${pick.machine}${pick.local ? ", this machine" : ""}`;
+    const nextByQueue = async (): Promise<string> => {
+        const pick = await pickMachine(project, "ship");
+        const next =
+            pick.machine === null
+                ? "no other machine qualifies"
+                : `next by queue: ${pick.machine}${pick.local ? ", this machine" : ""}`;
+        return `${next} (bin/toli pick --project ${project})`;
+    };
+    if (checks.verifyOnly && refusesShip(entry.resources, project))
+        return {
+            refusal: [
+                `not sent: ${target.name} is verify-only for ${project} (it takes no ship work for it);`,
+                `${await nextByQueue()}; verify work goes with --verify; --force sends it anyway`,
+            ].join(" "),
+            railWarning: null,
+        };
+    const rail = entry.resources.queue?.rail;
+    if (!checks.rail || rail === undefined || !railCovers(rail, project)) return { refusal: null, railWarning: null };
     return {
-        refusal: [
-            `not sent: ${target.name} is verify-only for ${project} (it takes no ship work for it);`,
-            `${next} (bin/toli pick --project ${project}); verify work goes with --verify; --force sends it anyway`,
-        ].join(" "),
+        refusal: null,
+        railWarning: `${target.name} is a ${railReason(rail, project)}; ${await nextByQueue()}; --rail-ok sends it without this warning`,
     };
 }
 
@@ -139,16 +154,17 @@ function queuedCopy(target: string, key: string): { delegation: Delegation; send
 
 /**
  * `delegate <machine> "<title>" --brief <file> [--project p] [--note "..."] [--for T<n>] [--shape s] [--verify]
- * [--tier t] [--force]`. Prints the fleet id, or that the delegation is queued for the tick while the target is
- * unreachable. Ship work (the default shape, or the `--for` task's) for a project the target marked verify-only is
- * refused naming the next machine, unless `--force`; verify work (`--verify`, or a `--for` task that is verify work)
- * goes to it. A `--for` task records the delegation as `sending` until its receipt lands, so the owner's report
- * (a hand-back on arrival) is taken for it even when it comes first.
+ * [--tier t] [--force] [--rail-ok]`. Prints the fleet id, or that the delegation is queued for the tick while the
+ * target is unreachable. Ship work (the default shape, or the `--for` task's) for a project the target marked
+ * verify-only is refused naming the next machine, unless `--force`; verify work (`--verify`, or a `--for` task that is
+ * verify work) goes to it. Ship work, verify work included, to a release rail for the project (`lead rail`) goes with
+ * a warning naming the next machine, unless `--rail-ok`. A `--for` task records the delegation as `sending` until its
+ * receipt lands, so the owner's report (a hand-back on arrival) is taken for it even when it comes first.
  */
 export async function delegateCommand(argv: string[]): Promise<number> {
     const args = new Args(argv, {
         values: ["brief", "project", "note", "for", "shape", "tier"],
-        booleans: ["force", "verify"],
+        booleans: ["force", "verify", "rail-ok"],
     });
     args.maxPositional(2);
     const targetName = requireName("machine", args.pos(0, "machine"));
@@ -210,9 +226,14 @@ export async function delegateCommand(argv: string[]): Promise<number> {
             `the delegation is ${size} bytes; a delegation takes at most ${bodyLimit("delegation")} (the receiver refuses larger ones): shorten the brief`,
         );
     let unanswered: string | undefined;
-    if (shape === "ship" && !verify && !force) {
-        const check = await verifyOnlyCheck(target, project ?? DEFAULT_PROJECT);
+    const checks = {
+        verifyOnly: shape === "ship" && !verify && !force,
+        rail: shape === "ship" && !args.bool("rail-ok"),
+    };
+    if (checks.verifyOnly || checks.rail) {
+        const check = await targetCheck(target, project ?? DEFAULT_PROJECT, checks);
         if (check.refusal !== null) throw new ToliError(check.refusal);
+        if (check.railWarning !== null) warn(check.railWarning);
         unanswered = check.unanswered;
     }
     const earlier = queuedCopy(target.name, delegationKey(delegation));

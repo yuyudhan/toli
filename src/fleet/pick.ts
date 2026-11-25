@@ -7,6 +7,7 @@ import { fleetStatus } from "./fleet-probe.ts";
 import { fullText } from "./full.ts";
 import { outsideBuildText } from "./outside-builds.ts";
 import { perSlot, queueText, slotText } from "./queue.ts";
+import { railCovers, railReason } from "./rail.ts";
 import type { FleetEntry, Resources } from "./resources.ts";
 
 /** One snapshot's figures, as `availabilityLine` lists them. */
@@ -87,7 +88,8 @@ export function declines(resources: Resources, project: string): boolean {
  * never pass a machine over: a machine busy with builds but with an empty queue gets work first. Rejected: an
  * unreachable machine, one whose lead said it is full (`lead full`), and with a project, one that declined it (`lead
  * decline`, whatever the shape), one without the clone when the project's URL is not known here, or (for ship work,
- * the default shape) one that marked it verify-only.
+ * the default shape) one that marked it verify-only. Ship work (builds and verifies) also passes over a release rail
+ * (`lead rail`): one for every project always, one for some projects when the work is of one of them.
  */
 export function rankMachines(entries: FleetEntry[], project?: Work): PickResult {
     const candidates: Candidate[] = [];
@@ -109,11 +111,13 @@ export function rankMachines(entries: FleetEntry[], project?: Work): PickResult 
             rejected.push({ machine: entry.machine, reasons: [declinesText(project.name)] });
             continue;
         }
-        if (
-            project !== undefined &&
-            (project.shape ?? "ship") === "ship" &&
-            refusesShip(entry.resources, project.name)
-        ) {
+        const ship = (project?.shape ?? "ship") === "ship";
+        const rail = entry.resources.queue?.rail;
+        if (ship && rail !== undefined && railCovers(rail, project?.name)) {
+            rejected.push({ machine: entry.machine, reasons: [railReason(rail, project?.name)] });
+            continue;
+        }
+        if (project !== undefined && ship && refusesShip(entry.resources, project.name)) {
             rejected.push({ machine: entry.machine, reasons: [verifyOnlyText(project.name)] });
             continue;
         }

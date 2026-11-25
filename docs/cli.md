@@ -106,13 +106,13 @@ the reason on stderr, 2 an unknown command or, for `pick`, no machine reachable 
     task hold <id> --question "..." --option "<choice> => <what happens then>" (2-4 times) [--recommend <n|choice>] [--blocks "..."] [--reversible]
     task answer <id|machine/T<n>> "<answer>" [--from <machine>] | drop <id>
     task link <id> <machine>/T<n> | escalate <machine>/T<n> | handback <id> --reason "..." [--full]
-    delegate <machine> "<title>" --brief <file> [--project <p>] [--note "..."] [--for T<n>] [--shape ship|scout] [--verify] [--tier <t>] [--force]
+    delegate <machine> "<title>" --brief <file> [--project <p>] [--note "..."] [--for T<n>] [--shape ship|scout] [--verify] [--tier <t>] [--force] [--rail-ok]
     delegation receive|update|link [--from <machine>] (JSON on stdin)
     talk <machine> [--run <id>] ["<words>"]
     share "<learning>" [--to <machine>]... [--all] [--project <p>] [--source "..."] [--from-user] | share --list [--json]
     share answer <id> adopt|adapt|decline [--into learnings|preferences|notes] [--text "..."] [--note "..."]
     share receive (JSON on stdin)
-    lead install|uninstall | status [--json] | run [--once] | attach | full [--reason "..."] [--until 30m|2h|<time>] | full --clear|--status | decline [<project> [--clear]] [--json]
+    lead install|uninstall | status [--json] | run [--once] | attach | full [--reason "..."] [--until 30m|2h|<time>] | full --clear|--status | decline [<project> [--clear]] [--json] | rail [on|off] [--project <p>]... [--json]
     needs [--json]
 
 Every request becomes a task (`data/backlog.json`). `start` records which jawan carries it; it refuses a done or
@@ -146,7 +146,10 @@ attaches to a machine's lead conversation, or sends it words. `share` sends a le
 adapt or decline it (the answer comes back; `share --list` shows them). `lead` manages this machine's lead service,
 which serves wakes in headless turns when no lead session is open ([sardars.md](sardars.md)); with `lead.dispatch:
 "subagents"` (`config/machine.json`, default `"spawn"`) those turns start no jawan and leave that work unread for
-the interactive Sardar's subagents.
+the interactive Sardar's subagents. `lead rail on [--project <p>]...` marks this machine a release rail (for every
+project, or the named ones; `off` ends it): `pick` and the other leads' balancing offers give it no builds or
+verifies of them, and `delegate` to it warns, naming the next machine by queue, unless `--rail-ok`
+([fleet.md](fleet.md#release-rails)).
 
 ### Landing work
 

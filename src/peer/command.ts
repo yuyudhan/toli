@@ -3,6 +3,7 @@
 import { Args } from "../core/args.ts";
 import { hasMachine, loadMachine } from "../core/config.ts";
 import { isJsonObject, out, printJson, readStdin, ToliError } from "../core/util.ts";
+import { railSetting } from "../fleet/rail.ts";
 import { scanCommand } from "./discover.ts";
 import { applyBatch } from "./envelope.ts";
 import { hasIdentity, initIdentity, loadIdentity, spokenFingerprint } from "./identity.ts";
@@ -181,6 +182,7 @@ function status(argv: string[]): void {
     }
     const identity = loadIdentity();
     const peers = loadPeers();
+    const rail = railSetting();
     if (args.bool("json")) {
         printJson({
             identity: true,
@@ -192,6 +194,7 @@ function status(argv: string[]): void {
             certSig: identity.certSig,
             settings,
             peers: peers.length,
+            rail,
         });
         return;
     }
@@ -204,6 +207,7 @@ function status(argv: string[]): void {
     );
     out(`ssh fallback for paired peers: ${settings.sshFallback ? "on" : "off"}`);
     out(`peers: ${peers.filter((peer) => peer.status === "active").length} active, ${peers.length} recorded`);
+    out(`release rail: ${rail === null ? "no" : `yes, for ${rail === true ? "every project" : rail.join(", ")}`}`);
 }
 
 /**

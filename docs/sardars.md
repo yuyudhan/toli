@@ -473,13 +473,20 @@ back on arrival with the reason, and the originator's task is queued again. Deta
 [projects.md](projects.md#verify-only-machines).
 
 **A machine that declines a project.** A lead whose machine takes no work of a project at all (the user keeps it for
-other work, such as a release rail, whether or not it has the clone) says so on that machine: `bin/toli lead decline
+other work, whether or not it has the clone) says so on that machine: `bin/toli lead decline
 <p>` (`bin/toli lead decline <p> --clear` undoes it; `bin/toli lead decline` lists them). Each lead sets only its own
 machine's list, kept as `lead.declines` in its `config/machine.json` and published with its queue (`queue.declines`
 in `resources --json`, beside `full`). `pick --project <p>` then passes it over for every shape (ship, scout and
 verify work alike), the other leads' balancing offers never list a task of that project for it (an offer goes to
 the next machine that takes it, or none is posted), `fleet queues` shows `declines <p>`, and its own ask for work
 names the projects it declines. Unlike verify-only, this needs no registered project there.
+
+**A release rail.** A machine that cuts and ships releases and takes no builds or verifies is marked on that machine
+with `bin/toli lead rail on` (every project) or `bin/toli lead rail on --project <p>` (only those; `off` ends it),
+not with `lead decline`, which would also keep the release work sent to it away. `pick` and the balancing offers then
+pass it over for builds and verifies of those projects, an explicit `bin/toli delegate <rail>` warns naming the next
+machine unless `--rail-ok`, and scout work, release work and talk still reach it. Details:
+[fleet.md](fleet.md#release-rails).
 
 Balancing between leads: every `lead.balanceMinutes` the lead service compares queue depths. When this machine's
 depth is at least `lead.balanceGap` (default 3) above the shortest queue, it wakes its own lead with an offer

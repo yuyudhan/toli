@@ -141,6 +141,9 @@ export type Machine = {
      * `hideSardarChatter` (default true, src/records/wake.ts, docs/sardars.md "Hide Sardar chatter"): the `[toli wake]`
      * shows one line per new item instead of every body; false shows the bodies. `declines` (src/fleet/declines.ts,
      * `bin/toli lead decline <p>`): the projects this machine takes no work of; pick and offers pass it over for them.
+     * `rail` (src/fleet/rail.ts, `bin/toli lead rail on [--project <p>]...`): this machine is a release rail, for every
+     * project (true) or the listed ones; pick, the balancing offers and delegate's next-machine hint give it no builds
+     * or verifies of them.
      */
     lead?: {
         balanceMinutes?: number;
@@ -151,6 +154,7 @@ export type Machine = {
         sessionMemoryGB?: number;
         hideSardarChatter?: boolean;
         declines?: string[];
+        rail?: boolean | string[];
     };
     /**
      * Peer messaging over HTTPS (src/peer/, docs/peers.md): the listener's `port` (default 47123), `bind` ("private",

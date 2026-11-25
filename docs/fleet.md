@@ -187,7 +187,8 @@ over `capacity.maxRuns` (active tasks with no jawan here, such as a lead's bookk
 wait on anything but a slot here, and held tasks are not queue). Lightest first;
 on equal load a machine with the project's clone wins, then this machine, then name
 order. Left out: an unreachable machine, one whose lead said it is full (`bin/toli lead full`), one whose lead
-declines the project (`bin/toli lead decline <p>`), or one without the
+declines the project (`bin/toli lead decline <p>`), for ship work (builds and verifies) a release rail for the
+project ([below](#release-rails)), or one without the
 project's clone when its URL is unknown here; when none is left, `pick` exits 2. Every `lead.balanceMinutes` the
 lead service compares the queues and wakes its lead with an offer or an ask for work
 ([sardars.md](sardars.md#queues-decide-where-work-goes)).
@@ -209,6 +210,32 @@ running, a new spawn (or an automatic continuation) is queued and starts when on
 used an explicit `--max-time` without a report is resumed in the same session
 ([harnesses.md](harnesses.md#jawans-on-any-harness-bintoli-spawn)). Apart from that spawn queue and the build slots
 below, nothing is locked or refused because a machine is busy.
+
+### Release rails
+
+    bin/toli lead rail [--json]                      # this machine's mark
+    bin/toli lead rail on [--project <p>]...         # a release rail: for every project, or for the named ones
+    bin/toli lead rail off [--project <p>]...        # no longer a rail, or no longer for the named projects
+
+A machine that cuts and ships releases and takes no builds or verifies is a release rail. Its lead marks it with
+`bin/toli lead rail on` (every project) or `on --project <p>` (repeatable: only those projects); `off` ends the
+mark, `off --project <p>` drops projects from it. The mark is `lead.rail` in its `config/machine.json` (`true` or the
+project names) and travels with its queue (`queue.rail` in `resources --json`); `resources`, `fleet status` and
+`fleet queues` show `release rail` or `release rail for <p>, <q>`, and `peer status` prints `release rail:`.
+
+For ship work (builds, and verify work, which is ship work's check) of a project it is a rail for:
+
+- `pick` passes it over, with the reason `release rail: it takes no builds or verifies` (or `... of <p>`). A rail for
+  every project is passed over by `pick` without `--project` too; a rail for some projects only for work of those.
+- The balancing between leads never offers it such a task: a rail for every project gets no offer at all and no
+  `fleet queues` suggestion, and asks no one for work when its queue is empty; a rail for some projects is offered
+  only other projects' work and scout work, and its own ask names the projects it takes no builds or verifies of.
+- `delegate`'s next-machine hint (the verify-only refusal's `next by queue`) never names it.
+- An explicit `bin/toli delegate <rail> ...` still sends the work, and prints a warning naming the next machine by
+  queue; `--rail-ok` sends it without the warning (release work handed to the rail on purpose).
+
+Scout work, release work sent with `--rail-ok`, and `talk` still reach a rail. Unlike `lead full`, explicit work and
+`pick --shape scout` still go to it; unlike `lead decline`, it leaves scout work of the project to it.
 
 ### Fleet health and work
 

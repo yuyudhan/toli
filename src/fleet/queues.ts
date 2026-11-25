@@ -22,6 +22,7 @@ import { briefPath } from "../records/stale.ts";
 import { fleetStatus } from "./fleet-probe.ts";
 import { declines, declinesText, rankMachines, refusesShip, verifyOnlyText } from "./pick.ts";
 import { perSlot, type Queue, queueText, slotText, waitingTasks } from "./queue.ts";
+import { type Rail, railCovers, railReason } from "./rail.ts";
 import type { FleetEntry } from "./resources.ts";
 
 const DEFAULT_BALANCE_MINUTES = 30;
@@ -93,12 +94,13 @@ function queueRows(entries: FleetEntry[]): QueueRow[] {
 }
 
 /**
- * The rows whose queue is known, still lightest first. A full machine (`lead full`) is left out, so no offer goes to
- * it and no work is asked of it; this machine stays in even when full (it may still offer its work away).
+ * The rows whose queue is known, still lightest first. A full machine (`lead full`) and a release rail for every
+ * project (`lead rail on`) are left out, so no offer goes to them and no work is asked of them; this machine stays in
+ * either way (it may still offer its work away).
  */
 function knownQueues(rows: QueueRow[]): Known[] {
     return rows.flatMap((row) =>
-        row.queue === null || (row.queue.full !== undefined && !row.local)
+        row.queue === null || ((row.queue.full !== undefined || row.queue.rail === true) && !row.local)
             ? []
             : [{ machine: row.machine, local: row.local, queue: row.queue }],
     );
@@ -112,9 +114,20 @@ function deepestQueue(rows: Known[]): Known | undefined {
     );
 }
 
-/** `; <machine> takes no ship work for <p>, <q>` when it marked projects verify-only, else nothing. */
-function noShipText(machine: string, verifyOnly: string[]): string {
-    return verifyOnly.length === 0 ? "" : `; ${machine} takes no ship work for ${verifyOnly.join(", ")} (verify-only)`;
+/**
+ * `; <machine> takes no ship work for <p>, <q>` when it marked projects verify-only, and `; <machine> takes no builds
+ * or verifies of <p>` when it is a release rail for some projects; else nothing.
+ */
+function noShipText(machine: string, verifyOnly: string[], rail: Rail | undefined): string {
+    const parts = [
+        ...(verifyOnly.length === 0
+            ? []
+            : [`; ${machine} takes no ship work for ${verifyOnly.join(", ")} (verify-only)`]),
+        ...(Array.isArray(rail)
+            ? [`; ${machine} takes no builds or verifies of ${rail.join(", ")} (release rail)`]
+            : []),
+    ];
+    return parts.join("");
 }
 
 /** The delegation `fleet queues` suggests when the longest known queue is at least `gap` deeper than the shortest. */
@@ -129,7 +142,7 @@ function queueSuggestion(rows: QueueRow[], gap: number): string | null {
     return [
         `suggestion: ${longest.machine}'s queue (${longest.queue.depth}) is ${difference} deeper than`,
         `${shortest.machine}'s (${shortest.queue.depth}); on ${longest.machine}, hand queued work over with`,
-        `bin/toli delegate ${shortest.machine} "<title>" --brief <file> [--project <p>]${noShipText(shortest.machine, verifyOnly)}`,
+        `bin/toli delegate ${shortest.machine} "<title>" --brief <file> [--project <p>]${noShipText(shortest.machine, verifyOnly, shortest.queue.rail)}`,
     ].join(" ");
 }
 
@@ -213,10 +226,11 @@ type OfferLine = { id: string; line: string };
  * or delegated on by the balancer; this covers verify work `target` itself delegated), pinned here (`task pin`), of a
  * project `target` has no clone of (its published `projects`: a machine that registered only some projects takes
  * only those, and an unsolicited offer never asks it to clone one), of a project `target` declined (`lead decline`:
- * no work of it at all, whatever the shape), or ship work of a project `target` marked verify-only (verify work goes,
- * with `--verify`). A scout task's command keeps its shape. Each command ends in
- * `--for T<n>`, so taking the offer records the delegation on the local task: it leaves this machine's queue (and
- * `fleet check`'s waiting work) as delegated away, instead of being counted here and there.
+ * no work of it at all, whatever the shape), ship work of a project `target` marked verify-only (verify work goes,
+ * with `--verify`), or ship work, verify work included, of a project `target` is a release rail for (`lead rail on
+ * --project <p>`; a rail for every project gets no offer at all). A scout task's command keeps its shape. Each
+ * command ends in `--for T<n>`, so taking the offer records the delegation on the local task: it leaves this
+ * machine's queue (and `fleet check`'s waiting work) as delegated away, instead of being counted here and there.
  */
 function delegateLines(target: FleetEntry): OfferLine[] {
     const cloned = new Set(target.resources?.projects ?? []);
@@ -232,7 +246,8 @@ function delegateLines(target: FleetEntry): OfferLine[] {
                     task.verify !== true &&
                     target.resources !== null &&
                     refusesShip(target.resources, task.project)
-                ),
+                ) &&
+                !(task.shape === "ship" && railCovers(target.resources?.queue?.rail, task.project)),
         )
         .map((task) => {
             const brief = briefPath(task.project, task.id);
@@ -272,7 +287,8 @@ function offerTarget(
  * first, still at least the gap below it that can take some of it: an offer in its own inbox (waking its lead) with a
  * `bin/toli delegate` command per such task, posted once per change (the same task set offered to the same machine
  * last time is not posted again). When its queue is empty and another machine's is at least the gap deep, it asks
- * that machine's lead for work. Returns the line to log.
+ * that machine's lead for work, unless this machine is full or a release rail for every project. Returns the line to
+ * log.
  */
 export async function balancePass(): Promise<string | null> {
     const machine = loadMachine();
@@ -288,7 +304,7 @@ export async function balancePass(): Promise<string | null> {
     const deepest = deepestQueue(others);
     if (self === undefined || shortest === undefined || deepest === undefined) return null;
     const depth = self.queue.depth;
-    if (depth === 0 && self.queue.full !== undefined) return null;
+    if (depth === 0 && (self.queue.full !== undefined || self.queue.rail === true)) return null;
     if (depth >= shortest.queue.depth + gap) {
         const offer = offerTarget(others, entries, depth, gap);
         if (offer === undefined) return null;
@@ -307,6 +323,7 @@ export async function balancePass(): Promise<string | null> {
     }
     if (depth !== 0 || deepest.queue.depth < gap) return null;
     const verifyOnly = entries.find((entry) => entry.local)?.resources?.verifyOnly ?? [];
+    const rail = self.queue.rail;
     const body = [
         `${machine.name}'s queue is empty; ${deepest.machine}'s is ${deepest.queue.depth} deep (lead.balanceGap ${gap}).`,
         `Hand queued work over with: bin/toli delegate ${machine.name} "<title>" --brief <file> [--project <p>]`,
@@ -314,6 +331,12 @@ export async function balancePass(): Promise<string | null> {
         ...(self.queue.declines ?? []).map(
             (project) => `No work of ${project}: ${machine.name} ${declinesText(project)}.`,
         ),
+        ...(Array.isArray(rail)
+            ? rail.map(
+                  (project) =>
+                      `No builds or verifies of ${project}: ${machine.name} is a ${railReason(rail, project)}.`,
+              )
+            : []),
         `Reply with: bin/toli talk ${machine.name} "<reply>"`,
     ];
     const sent = sendToMachine(
