@@ -10,9 +10,22 @@ import {
     withLaunchctl,
     withSystemd,
 } from "./helpers.ts";
-import { deliver, lead, once } from "./lead-stub.ts";
+import { calls, deliver, lead, once } from "./lead-stub.ts";
 
 const linux = { TOLI_PLATFORM: "linux", TOLI_DRY_RUN: "0" };
+
+/** A headless lead turn in progress: this test process, as the turn record's pid. Returns the record's path. */
+function liveTurn(box: Sandbox): string {
+    mkdirSync(join(box.root, "state", "lead"), { recursive: true });
+    const state = join(box.root, "state", "lead", "state.json");
+    writeFileSync(state, JSON.stringify({ turns: 3, pid: process.pid, ompPid: null }));
+    return state;
+}
+
+function restartRequest(box: Sandbox): unknown {
+    const file = join(box.root, "state", "lead", "restart.json");
+    return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null;
+}
 
 describe("lead install", () => {
     test("launchd (dry run): a kept-alive agent running `lead run`, touching nothing", () => {
@@ -77,6 +90,19 @@ describe("lead install", () => {
         expect(calls).toContain("--user daemon-reload");
         expect(calls).toContain("--user enable toli-lead.service");
         expect(calls).not.toContain("--user restart toli-lead.service");
+    });
+
+    test("systemd: a running headless turn is drained, never killed: the restart waits for the loop to exit after it", () => {
+        const box = sandbox();
+        const systemd = withSystemd(box);
+        liveTurn(box);
+        const output = box.ok(["lead", "install"], { env: systemd.env });
+        expect(output).toContain(`a headless lead turn (pid ${process.pid}) is running`);
+        expect(output).toContain("restarts on the reloaded unit once that turn ends");
+        const calls = systemd.calls();
+        expect(calls).toContain("--user daemon-reload");
+        expect(calls).not.toContain("--user restart toli-lead.service");
+        expect(restartRequest(box)).toMatchObject({ exit: true, reason: "bin/toli lead install" });
     });
 
     test("crontab fallback: one tagged per-minute `lead run --once` line, kept once across reinstalls", () => {
@@ -146,6 +172,23 @@ describe("lead install under launchd (a launchctl stub)", () => {
         expect(launchctl.loaded(label)).toBe(true);
     });
 
+    test("a running headless turn is waited out, never booted out or kicked, and a turn that outlasts the wait refuses", () => {
+        const { box, env, launchctl } = installed({}, "previous plist\n");
+        const state = liveTurn(box);
+        const result = box.toli(["lead", "install"], { env: { ...env, TOLI_LEAD_DRAIN_MS: "300" } });
+        expect(result.code).toBe(1);
+        expect(result.stdout).toContain(`waiting for the headless lead turn (pid ${process.pid}) to end`);
+        expect(result.stderr).toContain("was not restarted (that would kill it and its native jawans)");
+        expect(booted(launchctl.calls())).toEqual([]);
+        expect(launchctl.calls().some((call) => call.startsWith("kickstart"))).toBe(false);
+        // The hold on new turns ends with the install.
+        expect(restartRequest(box)).toBeNull();
+
+        writeFileSync(state, JSON.stringify({ turns: 4, pid: null, ompPid: null }));
+        expect(box.ok(["lead", "install"], { env })).toContain("installed and loaded");
+        expect(booted(launchctl.calls()).map((call) => call.split(" ")[0])).toEqual(["bootout", "bootstrap"]);
+    });
+
     test("a failed bootstrap of the new plist puts the previous agent back and reports the failure", () => {
         const { box, env, plist, launchctl } = installed({ rejects: "KeepAlive" }, "previous plist\n");
         const result = box.toli(["lead", "install"], { env });
@@ -171,6 +214,33 @@ describe("lead install under launchd (a launchctl stub)", () => {
         expect(readFileSync(plist, "utf8")).toBe("previous KeepAlive plist\n");
         expect(launchctl.loaded(label)).toBe(false);
     });
+});
+
+describe("lead run drains for a restart", () => {
+    test("a standing restart request starts no new turn, and the loop exits so its manager restarts it", () => {
+        const setup = lead();
+        const { box } = setup;
+        deliver(box, "message from m2", "hello");
+        // Asked after this service starts (`lead install` while the service ran a turn).
+        mkdirSync(join(box.root, "state", "lead"), { recursive: true });
+        const request = {
+            requestedAt: "2999-01-01T00:00:00.000Z",
+            reason: "bin/toli lead install",
+            exit: true,
+            until: null,
+        };
+        writeFileSync(join(box.root, "state", "lead", "restart.json"), JSON.stringify(request));
+        const result = box.toli(["lead", "run"], { env: { TOLI_LEAD_POLL_MS: "100" }, timeoutMs: 20_000 });
+        expect(result.code).toBe(0);
+        expect(calls(setup)).toHaveLength(0);
+        expect(readFileSync(join(box.root, "logs", "lead.log"), "utf8")).toContain(
+            "a restart was asked for (bin/toli lead install): exiting after the turn so the service restarts",
+        );
+        expect(restartRequest(box)).toBeNull();
+        // The service its manager starts next is that restart: it takes the wake.
+        once(box);
+        expect(calls(setup)).toHaveLength(1);
+    }, 30_000);
 });
 
 describe("lead status and attach", () => {

@@ -24,7 +24,7 @@ import { baseBranch, baseRef, refExists } from "./base-branch.ts";
 import { excludeFromIndexing } from "./indexing.ts";
 import { findProject, type Project, projectCloneDir } from "./projects.ts";
 import { perTask } from "./strategy.ts";
-import { followRename, taskBranch } from "./task-branch.ts";
+import { followMovedWorktree, followRename, namesTask, taskBranch } from "./task-branch.ts";
 import { LIVE, refuseWhileToggled } from "./workspace-toggle.ts";
 
 /** `git status --porcelain` of a checkout: "" when clean. */
@@ -107,11 +107,9 @@ function prepareWorktree(project: Project, task: Task, clone: string): TaskWorks
             throw new ToliError(
                 `${path} exists but is not a worktree of projects/${project.name}; move it aside first`,
             );
-        if (registered.branch !== branch)
-            throw new ToliError(
-                `${path} is on ${registered.branch ?? "a detached HEAD"}, not ${branch}; ask what to do`,
-            );
-        return workspace;
+        return registered.branch === branch
+            ? workspace
+            : followMovedWorktree(path, registered.branch, workspace, task.id);
     }
     mkdirSync(dirname(path), { recursive: true });
     // The folder holding the project's worktrees sits outside every checkout, so marking it keeps git status clean.
@@ -122,11 +120,6 @@ function prepareWorktree(project: Project, task: Task, clone: string): TaskWorks
     if (result.code !== 0)
         throw new ToliError(`git worktree add ${path} failed: ${(result.stderr || result.stdout).trim()}`);
     return workspace;
-}
-
-/** Whether `branch` names task `id` as a whole token (`shop/m1/T375-e2e`, `t375`, never `T3750`). */
-function namesTask(branch: string, id: string): boolean {
-    return new RegExp(`(^|[^a-z0-9])${id}($|[^0-9])`, "i").test(branch);
 }
 
 /** The per-task branch recorded on `task`, after followRename; a followed rename is recorded on the task. */

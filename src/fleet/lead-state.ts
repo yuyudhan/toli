@@ -1,6 +1,7 @@
 // The lead's records (docs/sardars.md): the turn record in state/lead/state.json, the `lead attach` marker, and the
 // lock both are read and written under. Shared by the service loop (lead.ts) and its status (lead-service.ts).
 import { existsSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { ancestry } from "../core/ancestry.ts";
 import { paths } from "../core/paths.ts";
 import { recordedPidRuns } from "../core/pid-lock.ts";
@@ -64,6 +65,44 @@ export function clearDeadTurnLocked(): string | null {
 
 export function leadLock(): string {
     return paths.lock("lead");
+}
+
+/**
+ * A restart of the lead service asked for while it may run a headless turn (`lead install`, src/fleet/lead-service.ts):
+ * the turn's omp and the native jawans it runs live in the service's cgroup (or launchd job) and die with a restart,
+ * so the service drains first. No new turn is claimed while one stands. `exit`: the service loop exits once the
+ * running turn ends and its manager starts it again (on the reloaded unit); otherwise it stands until `until` while
+ * `lead install` waits the turn out itself. A service started after `requestedAt` is that restart: it clears the record.
+ */
+export type LeadRestart = { requestedAt: string; reason: string; exit: boolean; until: string | null };
+
+function restartPath(): string {
+    return join(paths.leadDir(), "restart.json");
+}
+
+export function readLeadRestart(): LeadRestart | null {
+    return readJson<LeadRestart | null>(restartPath(), null);
+}
+
+/** The restart request that keeps the service from claiming a turn at `at`, or null when none stands. */
+export function standingRestart(at: Date): LeadRestart | null {
+    const request = readLeadRestart();
+    if (request === null) return null;
+    if (request.exit || (request.until !== null && Date.parse(request.until) > at.getTime())) return request;
+    return null;
+}
+
+/** Record a restart request; the caller holds the lead lock. */
+export function writeLeadRestartLocked(request: LeadRestart): void {
+    writeJsonAtomic(restartPath(), request);
+}
+
+/** Remove the restart request, or only `request` when given (a newer one stays). The caller holds the lead lock. */
+export function clearLeadRestartLocked(request?: LeadRestart): void {
+    const current = readLeadRestart();
+    if (current === null) return;
+    if (request !== undefined && current.requestedAt !== request.requestedAt) return;
+    rmSync(restartPath(), { force: true });
 }
 
 /** The attach marker's pid when that process is alive; a dead marker is removed. The caller holds the lead lock. */

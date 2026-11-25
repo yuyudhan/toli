@@ -1,11 +1,12 @@
 // A task's own branch under a per-task workspace strategy (src/projects/workspace.ts): its name, derived from the
 // project's `--task-branch` pattern, and a rename of it in the task's workspace (`git branch -m`, to the project's own
-// naming), which toli follows so that `bin/toli commit|push|pr --task` act on one branch and refuse any other.
+// naming), which toli follows so that `bin/toli commit|push|pr --task` act on one branch and refuse any other; and a
+// task worktree a dead jawan left off that branch, which a new dispatch of the task follows or puts back (T684).
 import { loadMachine } from "../core/config.ts";
-import { currentBranch, git } from "../core/git.ts";
+import { currentBranch, git, gitOk } from "../core/git.ts";
 import { addressName } from "../core/persona.ts";
 import { run, ToliError } from "../core/util.ts";
-import type { Task } from "../records/backlog.ts";
+import type { Task, TaskWorkspace } from "../records/backlog.ts";
 import { refExists } from "./base-branch.ts";
 import type { Project } from "./projects.ts";
 import { DEFAULT_TASK_BRANCH } from "./strategy.ts";
@@ -43,6 +44,50 @@ export function followRename(dir: string, recorded: string): string {
     const log = git(dir, ["reflog", "show", "--format=%gs", `refs/heads/${head}`]);
     const renamed = `Branch: renamed refs/heads/${recorded} to refs/heads/`;
     return log.code === 0 && log.stdout.split("\n").some((line) => line.startsWith(renamed)) ? head : recorded;
+}
+
+/** Whether `branch` names task `id` as a whole token (`shop/m1/T375-e2e`, `t375`, never `T3750`). */
+export function namesTask(branch: string, id: string): boolean {
+    return new RegExp(`(^|[^a-z0-9])${id}($|[^0-9])`, "i").test(branch);
+}
+
+/**
+ * The workspace of task `id`'s worktree at `path`, registered on `on` (null: a detached HEAD) instead of the task's
+ * branch `workspace.branch` (its jawan moved it, then died, and the task is dispatched again): a branch naming the task
+ * (a jawan's `<branch>-r2` for a second round) is the task's work now, so it becomes the task's branch; a clean
+ * detached HEAD whose commit a branch or remote holds (a verifier checking out the commit it verifies) is switched
+ * back to the task's branch. Anything else (another task's branch, uncommitted changes, commits only HEAD holds) is
+ * refused, so no work is lost.
+ */
+export function followMovedWorktree(
+    path: string,
+    on: string | null,
+    workspace: TaskWorkspace,
+    id: string,
+): TaskWorkspace {
+    if (on !== null && namesTask(on, id)) return { ...workspace, branch: on };
+    const branch = workspace.branch ?? "";
+    const refuse = (why: string): never => {
+        throw new ToliError(`${path} is on ${on ?? "a detached HEAD"}, not ${branch}${why}; ask what to do`);
+    };
+    if (on !== null) return refuse("");
+    const changes = gitOk(path, ["status", "--porcelain"]);
+    if (changes !== "") return refuse(`, with uncommitted changes:\n${changes}\n`);
+    const holders = gitOk(path, [
+        "for-each-ref",
+        "--contains",
+        "HEAD",
+        "--count=1",
+        "--format=%(refname)",
+        "refs/heads",
+        "refs/remotes",
+    ]);
+    if (holders === "") return refuse(", and no branch or remote holds its commit");
+    if (!refExists(path, `refs/heads/${branch}`)) return refuse(`, and ${branch} no longer exists`);
+    const result = git(path, ["switch", branch]);
+    if (result.code !== 0)
+        throw new ToliError(`git switch ${branch} failed in ${path}: ${(result.stderr || result.stdout).trim()}`);
+    return workspace;
 }
 
 /**

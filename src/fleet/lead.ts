@@ -19,11 +19,14 @@ import { installLeadService, leadStatus, printStatus, uninstallLeadService } fro
 import {
     attachPidLocked,
     clearDeadTurnLocked,
+    clearLeadRestartLocked,
     inboxHolderLocked,
     type LeadAttach,
     type LeadState,
     leadLock,
+    readLeadRestart,
     readLeadState,
+    standingRestart,
     turnPid,
 } from "./lead-state.ts";
 import { type Claim, logLine, machineName, runTurn } from "./lead-turn.ts";
@@ -54,6 +57,8 @@ function claimTurn(): Claim | null {
         const cleared = clearDeadTurnLocked();
         if (cleared !== null) logLine(cleared);
         if (inboxHolderLocked() !== null) return null;
+        // A restart is draining the service (`lead install`): no new turn, so none is killed mid-way.
+        if (standingRestart(now()) !== null) return null;
         // A peer's batch is being applied: wait until it is all in, so it wakes this lead once.
         if (receivingNow()) return null;
         const state = readLeadState();
@@ -156,12 +161,36 @@ async function superviseListener(interval: number): Promise<() => void> {
 }
 
 /**
+ * A restart request that asks this service (started at `startedAt`) to exit, as a log line; null when there is none.
+ * The request is cleared, so the service its manager starts next claims turns again.
+ */
+function restartDue(startedAt: number): string | null {
+    return withLock(leadLock(), () => {
+        const request = readLeadRestart();
+        if (request === null || !request.exit || Date.parse(request.requestedAt) < startedAt) return null;
+        clearLeadRestartLocked(request);
+        return `a restart was asked for (${request.reason}): exiting after the turn so the service restarts`;
+    });
+}
+
+/** At start: a restart request made before this service started was for its predecessor, and this is that restart. */
+function clearServedRestart(startedAt: number): void {
+    withLock(leadLock(), () => {
+        const request = readLeadRestart();
+        if (request !== null && Date.parse(request.requestedAt) < startedAt) clearLeadRestartLocked(request);
+    });
+}
+
+/**
  * `lead run [--once]`: the service loop, one pass every poll interval; `--once` makes one pass (the crontab form).
  * The loop imported its code once, so after a pass that saw `self sync` install a newer runtime it exits cleanly and
- * the service manager (launchd KeepAlive, systemd Restart=always) starts it again on that runtime. The long-running
- * form keeps the peer listener up on its own timer, between and during passes.
+ * the service manager (launchd KeepAlive, systemd Restart=always) starts it again on that runtime. It exits the same
+ * way after a pass when `lead install` asked for a restart while a turn ran (drained: the turn and its native jawans
+ * finished first). The long-running form keeps the peer listener up on its own timer, between and during passes.
  */
 async function serve(once: boolean): Promise<number> {
+    const startedAt = Date.now();
+    clearServedRestart(startedAt);
     const interval = intervalMs("TOLI_LEAD_POLL_MS", POLL_MS);
     if (once) {
         await leadPass();
@@ -175,6 +204,11 @@ async function serve(once: boolean): Promise<number> {
             await leadPass();
             if (runtimeSuperseded()) {
                 logLine("a newer runtime is installed: exiting so the service restarts on it");
+                return 0;
+            }
+            const restart = restartDue(startedAt);
+            if (restart !== null) {
+                logLine(restart);
                 return 0;
             }
             await Bun.sleep(interval);

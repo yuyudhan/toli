@@ -1,9 +1,9 @@
 // The lead service in the OS scheduler (docs/sardars.md): a launchd agent (or a LaunchDaemon already installed), a
 // systemd user service or a per-minute crontab line running `bin/toli lead run`, and `lead status`.
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { paths } from "../core/paths.ts";
-import { out, run, shellQuote, writeTextAtomic } from "../core/util.ts";
+import { now, out, run, shellQuote, ToliError, withLock, writeTextAtomic } from "../core/util.ts";
 import { sessionFile } from "../jawans/launch.ts";
 import {
     launchctlLoaded,
@@ -33,13 +33,27 @@ import {
 } from "../jobs/os-scheduler.ts";
 import { LEAD_TURN_ENV } from "./full.ts";
 import { type SilentSession, silentSession, silentSessionText } from "./idle-session.ts";
-import { interactiveLeadPid, readLeadState, turnPid } from "./lead-state.ts";
+import {
+    clearLeadRestartLocked,
+    interactiveLeadPid,
+    type LeadRestart,
+    leadLock,
+    readLeadState,
+    turnPid,
+    writeLeadRestartLocked,
+} from "./lead-state.ts";
 import { silentAlertFor } from "./silent-alert.ts";
 
 export const LEAD_LABEL = "com.toli.lead";
 export const LEAD_CRON_TAG = "# toli lead";
 /** The lead's systemd user service: `toli-lead.service`. */
 export const LEAD_UNIT = "toli-lead.service";
+/** How long `lead install` under launchd waits out a running headless turn; `TOLI_LEAD_DRAIN_MS` overrides. */
+const DRAIN_WAIT_MS = 30 * 60_000;
+const DRAIN_POLL_MS = 2_000;
+/** A waiting install's hold outlives its wait by this much, so a killed install never holds turns for long. */
+const HOLD_MARGIN_MS = 60_000;
+const RESTART_REASON = "bin/toli lead install";
 
 export function leadPlistPath(): string {
     return launchdPlistPath(LEAD_LABEL);
@@ -115,6 +129,72 @@ function lingerHint(): void {
     out(`note: the lead service stops at logout until lingering is on: loginctl enable-linger ${user}`.trimEnd());
 }
 
+/**
+ * Ask the service to drain before a restart (LeadRestart): no new turn is claimed while the request stands. Returns
+ * the request and the pid of the headless turn running now, or null. Under the lead lock, so no turn is claimed
+ * between this look and the restart.
+ */
+function requestRestart(exit: boolean, until: Date | null): { request: LeadRestart; turn: number | null } {
+    return withLock(leadLock(), () => {
+        const request: LeadRestart = {
+            requestedAt: now().toISOString(),
+            reason: RESTART_REASON,
+            exit,
+            until: until === null ? null : until.toISOString(),
+        };
+        writeLeadRestartLocked(request);
+        return { request, turn: turnPid(readLeadState()) };
+    });
+}
+
+function drainWaitMs(): number {
+    const raw = process.env.TOLI_LEAD_DRAIN_MS;
+    if (raw === undefined || raw === "") return DRAIN_WAIT_MS;
+    const value = Number(raw);
+    if (!Number.isInteger(value) || value <= 0)
+        throw new ToliError(`TOLI_LEAD_DRAIN_MS must be a positive integer (got "${raw}")`);
+    return value;
+}
+
+/**
+ * launchd: (re)load the lead agent once no headless turn runs, since a bootout or `kickstart -k` kills the turn's omp
+ * and the native jawans it runs. A running turn is waited out (at most drainWaitMs, no new turn starting meanwhile);
+ * one still running then is left alone and the install refused. Inside the service's own headless turn nothing can be
+ * waited for: an unchanged loaded plist restarts after the turn, a changed one is left for an install outside it.
+ */
+function loadLeadAgent(plist: string): "loaded" | "restarted" | "deferred" {
+    const target = leadPlistPath();
+    if (process.env[LEAD_TURN_ENV] === "headless") {
+        const unchanged = existsSync(target) && readFileSync(target, "utf8") === plist && launchctlLoaded(LEAD_LABEL);
+        if (!unchanged)
+            throw new ToliError(
+                `${target} changed, and reloading it inside the lead's own headless turn would kill that turn and the native jawans it runs: run bin/toli lead install outside a headless turn`,
+            );
+        requestRestart(true, null);
+        return "deferred";
+    }
+    const wait = drainWaitMs();
+    const deadline = Date.now() + wait;
+    const { request, turn } = requestRestart(false, new Date(deadline + HOLD_MARGIN_MS));
+    try {
+        if (turn !== null) {
+            out(
+                `waiting for the headless lead turn (pid ${turn}) to end: a restart now kills it and its native jawans`,
+            );
+            while (turnPid(readLeadState()) !== null) {
+                if (Date.now() >= deadline)
+                    throw new ToliError(
+                        `the headless lead turn (pid ${turn}) still runs after ${Math.round(wait / 1000)} s, so ${LEAD_LABEL} was not restarted (that would kill it and its native jawans): run bin/toli lead install again once it ends`,
+                    );
+                Bun.sleepSync(Math.min(DRAIN_POLL_MS, Math.max(1, deadline - Date.now())));
+            }
+        }
+        return loadLaunchdJob(LEAD_LABEL, plist, { restartUnchanged: true });
+    } finally {
+        withLock(leadLock(), () => clearLeadRestartLocked(request));
+    }
+}
+
 export function installLeadService(): void {
     mkdirSync(paths.logsDir(), { recursive: true });
     const scheduler = osScheduler();
@@ -128,11 +208,13 @@ export function installLeadService(): void {
             return;
         }
         const when = launchdDomain(LEAD_LABEL) === "system" ? "at every boot" : "at every login";
-        const action = loadLaunchdJob(LEAD_LABEL, plist, { restartUnchanged: true });
+        const action = loadLeadAgent(plist);
         out(
-            action === "restarted"
-                ? `${target} is unchanged and ${LEAD_LABEL} is loaded: restarted it in place (launchctl kickstart -k)`
-                : `installed and loaded ${target}: the lead service runs now and ${when}`,
+            action === "deferred"
+                ? `${target} is unchanged and ${LEAD_LABEL} is loaded: it restarts once this headless turn ends (a headless turn never restarts its own service)`
+                : action === "restarted"
+                  ? `${target} is unchanged and ${LEAD_LABEL} is loaded: restarted it in place (launchctl kickstart -k)`
+                  : `installed and loaded ${target}: the lead service runs now and ${when}`,
         );
         return;
     }
@@ -159,7 +241,15 @@ export function installLeadService(): void {
             );
             return;
         }
-        // restart, not start: a reinstall must pick up the rewritten unit.
+        // restart, not start: a reinstall must pick up the rewritten unit. A running headless turn (its omp and the
+        // native jawans it runs live in the unit's cgroup) is drained instead: the loop exits once it ends.
+        const { turn } = requestRestart(true, null);
+        if (turn !== null) {
+            out(
+                `installed ${target}: a headless lead turn (pid ${turn}) is running, and a restart now would kill it and its native jawans; the service restarts on the reloaded unit once that turn ends`,
+            );
+            return;
+        }
         mustRun(systemctl("restart", LEAD_UNIT));
         out(`installed and started ${target}: the lead service runs now and at every login`);
         lingerHint();

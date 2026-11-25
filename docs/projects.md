@@ -61,6 +61,13 @@ it, in one step or several) and records the new name, so `bin/toli commit|push|p
 `workspace prepare` all act on that one branch. On any other branch (a new one, not a rename) commit, push and pr
 create all refuse, so a push never sends a branch the task's commits are not on.
 
+A task worktree its jawan left off the task's branch, when the task is dispatched again (`bin/toli spawn --task`, the
+tick's re-dispatch of a dead jawan): a branch naming the task (a jawan's `<branch>-r2` for a second round) becomes the
+task's branch and is recorded; a clean detached HEAD whose commit a branch or remote holds (a verifier that checked
+out the commit it verified) is switched back to the task's branch. Another task's branch, uncommitted changes on a
+detached HEAD, or commits only that HEAD holds are refused (`... is on ..., not ...; ask what to do`), so no work is
+lost.
+
 Under `--mode pr` or `no-mistakes` a per-task strategy lands each task branch through a PR/MR. Under `--mode commit`
 the task branch is committed and pushed (on the user's word or a standing push grant) for the machine that cuts the
 project's releases to merge, with no PR/MR; setting a strategy never changes the mode.

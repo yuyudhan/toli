@@ -33,6 +33,16 @@ one it would write and the agent is loaded, it restarts the agent in place (`lau
 boots the agent out and bootstraps the new plist; when that bootstrap fails it writes the previous plist back and loads
 it again, and reports both errors if that fails too. The tick and helper installs share the probe and the restore.
 
+A restart never kills a headless turn mid-way: the turn's omp, and the native jawans (subagents) it runs, live in the
+service's cgroup or launchd job and would die with it. `lead install` first records a restart request
+(`state/lead/restart.json`) under the lead lock, so the service claims no new turn, then looks for a turn in progress.
+Under systemd the unit is still rewritten, reloaded and enabled, but with a turn running it is not restarted: the loop
+exits once that turn ends and systemd starts it on the reloaded unit. Under launchd `lead install` waits the turn out
+(polling, at most 30 minutes, `TOLI_LEAD_DRAIN_MS` in tests) before it boots out or kicks the agent; a turn still
+running then is left alone and the install fails, saying to run it again. Inside the service's own headless turn an
+unchanged loaded agent restarts after the turn, and a changed plist is refused until an install outside it. The
+service started after a request is that restart and clears it.
+
 Every 15 seconds the service makes one pass:
 
 1. One claim on the inbox at a time, so two Sardars never act on the same items: a headless turn in progress (its
@@ -518,7 +528,8 @@ systemd-run or a user manager both start as before, in the lead service's cgroup
 make (no user session bus over ssh) starts the harness without one. The unit is `KillMode=control-group`: stopping it
 (`systemctl --user stop toli-lead.service`, `lead uninstall`) ends `lead run` and everything left in its cgroup (a
 headless turn's omp and what it started, the peer listener), so a stopped lead never wakes again to start work.
-A restart (`lead install`, the loop exiting for a newer runtime) ends the same; a turn it ends leaves its wake in
+A restart (the loop exiting for a newer runtime) ends the same, between turns; `lead install` drains a turn in progress
+first (above), and a turn ended anyway (a crash, a manual `systemctl restart`) leaves its wake in
 `state/lead/pending.md` for the next pass. `lead install` run inside a headless turn (`bin/toli upgrade` from the
 lead) only reloads the unit and never restarts its own service; the loop exits after that turn on the newer runtime,
 and systemd starts it on the new unit. On macOS the
