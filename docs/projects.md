@@ -97,6 +97,15 @@ toli itself never uses worktrees.
   when it was recorded under another one; it refuses while the recorded task branch holds commits its base lacks or
   uncommitted changes, leaves the clone's files as they are, and removes a recorded worktree only when git finds it
   clean.
+  `bin/toli workspace prepare T<n> --rebase-to <branch> --new-branch` rebuilds a task's work onto another base
+  (a new nightly the old branch cannot catch up with) without a new task: it replays the task branch's commits its
+  recorded base lacks onto `<branch>` (fetched from origin first) in git's object store, keeping authors and
+  messages and dropping commits `<branch>` already holds, then makes `<task branch>-r<n>` (the first free `n` from 2,
+  locally and on origin; an `-r<n>` suffix is replaced, not stacked) at the result, switches the task's worktree or
+  clone to it and records it with `<branch>` as the task's base. The old branch stays exactly where it was: never
+  reset, deleted or force-pushed. It refuses, changing nothing, on a conflict (naming the commit and its conflicting
+  paths), on uncommitted changes in the workspace, on merge commits in the task branch, and for a task with no task
+  branch of its own.
 - `branch-per-task` refuses to switch the clone while another active or held task of the project uses it on a
   different branch, or while the clone has uncommitted changes; use `same-branch` for parallel tasks.
 - On macOS, preparing a worktree excludes `projects/.worktrees/<project>/` from Spotlight (a `.metadata_never_index`

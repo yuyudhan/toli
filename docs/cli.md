@@ -154,7 +154,7 @@ the interactive Sardar's subagents.
       (--resolved -- [<conflicted paths>] [<merged paths you fix>]: fixes land in the merge, as Merge-amended: trailers; a clean merge too)
     branch <project> <branch>
     catch-up scan [<project>] [--no-fetch] | merge <project> --tag <vX.Y.Z> [--task T<n>] [--json] | undo <project> --branch <b> --merge <sha>
-    workspace prepare T<n> [--reset | --same-branch] [--json] | list [--project <p>] [--json] | prune [--project <p>] [--json]
+    workspace prepare T<n> [--reset | --same-branch | --rebase-to <branch> --new-branch] [--json] | list [--project <p>] [--json] | prune [--project <p>] [--json]
     forge <project> [--json]
     push <project> [--task T<n>] [--branch <b>] [--tag <name> | --gate "<recipe>" [--gate-wait <minutes>]] [--by <machine>] [--for T<n>] [--word "<owner's word>"] [--no-hooks-ok] [--release-train]
     gate run <project> [--task T<n>] --recipe "<shell command>" [--stall <minutes>] [--json]
@@ -172,6 +172,12 @@ the interactive Sardar's subagents.
   `toli` as the project commits toli itself on `develop`
   ([development.md](development.md#working-on-toli-itself-in-place-landed-with-bintoli-commit)).
 - `branch` creates a new branch in the clone and switches to it.
+- `workspace prepare T<n> --rebase-to <branch> --new-branch` rebuilds a per-task task's own commits (those its
+  recorded base lacks) onto `<branch>` (fetched from origin first; a new nightly, say) on a fresh
+  `<task branch>-r<n>` branch, switches the task's workspace there and records the new branch and base. The old
+  branch is never moved, deleted or pushed. A conflict stops before any branch or checkout changes, naming the
+  commit and the conflicting paths; so do uncommitted changes in the workspace and merge commits on the task
+  branch. The two flags go together ([projects.md](projects.md#workspace-strategy)).
 - `catch-up scan` fetches each project's main and tags and, for a new `vX.Y.Z` release, starts one catch-up jawan for
   the project's working branch (`--branch`) when it is behind (the tick runs it every 10 minutes; run it by hand on a
   release notice); any other checked-out branch, a task's fix or PR branch included, is skipped with one log line.

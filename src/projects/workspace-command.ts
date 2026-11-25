@@ -6,9 +6,10 @@ import { Args } from "../core/args.ts";
 import { git, isGitRepo } from "../core/git.ts";
 import { paths } from "../core/paths.ts";
 import { out, printJson, run, ToliError } from "../core/util.ts";
-import { loadBacklog, type Task } from "../records/backlog.ts";
+import { loadBacklog, type Task, type TaskWorkspace } from "../records/backlog.ts";
 import { findProject, loadProjects } from "./projects.ts";
 import { gitWorktrees, prepareWorkspace, unmergedCount } from "./workspace.ts";
+import { rebuildWorkspace } from "./workspace-rebase.ts";
 
 const FETCH_TIMEOUT_MS = 60_000;
 
@@ -196,31 +197,52 @@ function pruneCommand(argv: string[]): void {
     else out(results.length === 0 ? "no task worktrees" : results.map((result) => result.text).join("\n"));
 }
 
-function prepareCommand(argv: string[]): void {
-    const args = new Args(argv, { booleans: ["json", "reset", "same-branch"] });
-    args.maxPositional(1);
-    const workspace = prepareWorkspace(args.pos(0, "task id"), {
-        reset: args.bool("reset"),
-        sameBranch: args.bool("same-branch"),
-    });
-    if (args.bool("json")) printJson(workspace);
+function workspaceLine(workspace: TaskWorkspace): string {
+    return `${workspace.strategy}: ${workspace.path} on ${workspace.branch ?? "(detached)"}${workspace.base === null ? "" : ` from ${workspace.base}`}${workspace.pinned === true ? " (pinned)" : ""}`;
+}
+
+/** `--rebase-to <branch> --new-branch`: rebuild the task's commits onto `branch` on a fresh branch (T299). */
+function rebuildCommand(args: Args, taskId: string, onto: string | undefined): void {
+    if (onto === undefined || !args.bool("new-branch"))
+        throw new ToliError(
+            "--rebase-to <branch> and --new-branch go together: the rebuild goes to a fresh branch and never rewrites the old one",
+        );
+    if (args.bool("reset") || args.bool("same-branch"))
+        throw new ToliError("--rebase-to goes without --reset and --same-branch");
+    const rebuilt = rebuildWorkspace(taskId, onto);
+    if (args.bool("json")) printJson(rebuilt);
     else
         out(
-            `${workspace.strategy}: ${workspace.path} on ${workspace.branch ?? "(detached)"}${workspace.base === null ? "" : ` from ${workspace.base}`}${workspace.pinned === true ? " (pinned)" : ""}`,
+            `${workspaceLine(rebuilt.workspace)}\nrebuilt ${plural(rebuilt.commits, "commit")} of ${rebuilt.from} onto ${onto}; ${rebuilt.from} is untouched`,
         );
 }
 
+function prepareCommand(argv: string[]): void {
+    const args = new Args(argv, { booleans: ["json", "reset", "same-branch", "new-branch"], values: ["rebase-to"] });
+    args.maxPositional(1);
+    const taskId = args.pos(0, "task id");
+    const onto = args.str("rebase-to");
+    if (onto !== undefined || args.bool("new-branch")) {
+        rebuildCommand(args, taskId, onto);
+        return;
+    }
+    const workspace = prepareWorkspace(taskId, { reset: args.bool("reset"), sameBranch: args.bool("same-branch") });
+    if (args.bool("json")) printJson(workspace);
+    else out(workspaceLine(workspace));
+}
+
+const USAGE =
+    "usage: toli workspace prepare <T-id> [--reset | --same-branch | --rebase-to <branch> --new-branch] | " +
+    "list [--project p] | prune [--project p]";
+
 /**
- * `toli workspace prepare <T-id> [--reset | --same-branch] [--json]` | `list [--project p] [--json]` |
- * `prune [--project p] [--json]`.
+ * `toli workspace prepare <T-id> [--reset | --same-branch | --rebase-to <branch> --new-branch] [--json]` |
+ * `list [--project p] [--json]` | `prune [--project p] [--json]`.
  */
 export function workspaceCommand(argv: string[]): void {
     const [sub, ...rest] = argv;
     if (sub === "prepare") prepareCommand(rest);
     else if (sub === "list") listCommand(rest);
     else if (sub === "prune") pruneCommand(rest);
-    else
-        throw new ToliError(
-            "usage: toli workspace prepare <T-id> [--reset | --same-branch] | list [--project p] | prune [--project p]",
-        );
+    else throw new ToliError(USAGE);
 }
