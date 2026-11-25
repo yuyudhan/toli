@@ -34,6 +34,12 @@ one. See docs/releasing.md.
   longest of the recipe's last 10 passes, not the median of its last 5, so a run is measured against a recent pass
   that did the same heavy work (docs/delivery.md "Gates: long checks run once per tree", T2910; originally a Linux
   worker's saved patch, reviewed and landed by another worker as T146).
+- A lead service restart (`bin/toli lead install`, so `bin/toli upgrade`) no longer kills a headless turn mid-way and
+  the native jawans it runs: the install records a restart request so no new turn starts, then under systemd the loop
+  exits after the running turn and under launchd the install waits the turn out (at most 30 minutes) before reloading.
+  Re-dispatching a task whose worktree its jawan left on a branch naming the task (`<branch>-r2`) records that branch,
+  and a clean detached HEAD a ref holds is switched back, instead of "re-dispatch impossible" (docs/sardars.md,
+  docs/projects.md, T2909).
 
 ## v0.7.5 - 2026-11-25
 
