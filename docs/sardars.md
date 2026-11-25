@@ -356,8 +356,8 @@ Mark it so when it is set up, or later, by re-running init with the flag (every 
     bin/toli init --name <machine> --role worker --coordinator-ssh <host> --coordinator-root <path> --attended off
 
 which writes `attended: false` to its config/machine.json (`--attended on` removes it; absent, the default, means
-someone may answer there). The coordinator refuses the flag: it is the machine the user talks to. On a worker marked
-so:
+someone may answer there). The coordinator refuses `--attended off`: it is the machine the user talks to. On a worker
+marked so:
 
 - `bin/toli task hold` (and `task escalate`) sends the hold to the coordinator as it is made, not at the next tick,
   the same way as above: there it is held as `<worker>/T<n> asks: <question>` with its options, recommendation and
