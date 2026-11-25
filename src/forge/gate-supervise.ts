@@ -161,7 +161,7 @@ export async function superviseRecipe(
                 : ` (not counting ${minutesText(slotWaitMs, minuteMs)} waiting for a heavy-build slot)`;
         runaway(
             `ran ${minutesText(ranMs, minuteMs)}${queued}, over ${RUNAWAY_FACTOR} times its estimate of ` +
-                `${minutesText(estimateMs, minuteMs)} (the median of its recent passes), with no new output for ` +
+                `${minutesText(estimateMs, minuteMs)} (the longest of its recent passes), with no new output for ` +
                 `${RUNAWAY_QUIET_MINUTES} minutes; stopped it`,
         );
     };

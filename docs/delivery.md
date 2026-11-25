@@ -129,14 +129,16 @@ on it any more: ... is gone`), and a `callers-gone` line goes to `logs/gates.log
 - A runaway gate is stopped the same way and recorded `runaway`, with the reason, instead of being left to finish. Both
   decisions are `runaway` lines in `logs/gates.log`, and neither counts time waiting for a heavy-build slot: not the
   wait before the recipe starts, nor, in a project set `--slot-at-heavy-step yes`, the time its first heavy step waits
-  in line partway through (the record's `slotWaitMs`; `recipeMs`, which the estimate is the median of, leaves it out).
+  in line partway through (the record's `slotWaitMs`; `recipeMs`, which the estimate is taken from, leaves it out).
 - Runaway on time: the recipe has run over 3 times its estimate and then printed nothing for 5 minutes. The estimate is
-  the median time of the recipe's last 5 passes in that project (`estimateMs` in the record; at least one minute; a
-  recipe that never passed has no estimate). A recipe that grew past 3 times but keeps printing is never stopped on
-  time: it passes, and its time joins the median, so the estimate catches up within a few passes. To start the
-  estimate afresh at once, remove the recipe's passed records (`state/gates/<project>/*-<recipe hash>.json`, the hash
-  being the last part of the id `gate status` shows; it costs only the cached passes of other trees) or change the
-  recipe's text, which makes it a new recipe without passes.
+  the longest of the recipe's last 10 passes in that project (`estimateMs` in the record; at least one minute; a
+  recipe that never passed has no estimate). The longest, not a typical pass: one recipe's passes differ by which of
+  its steps had work to do (a change that skips a heavy build passes in a fraction of the time of one that runs it),
+  so a run that does the heavy work is measured against a recent pass that did too. A recipe that grew past 3 times
+  but keeps printing is never stopped on time: it passes, and its time becomes the estimate. To start the estimate
+  afresh at once, remove the recipe's passed records (`state/gates/<project>/*-<recipe hash>.json`, the hash being the
+  last part of the id `gate status` shows; it costs only the cached passes of other trees) or change the recipe's
+  text, which makes it a new recipe without passes.
 - Runaway on failures: the gate has printed failure lines for 30 minutes, none more than 10 minutes apart. A failure
   line is one a test runner or compiler prints, anchored where it prints it: a per-test failure (Vitest/Jest
   `FAIL <file>` or `× <test>`, nextest `FAIL [<time>] <test>`, cargo `test <name> ... FAILED`, pytest

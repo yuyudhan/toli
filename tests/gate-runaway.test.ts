@@ -47,7 +47,7 @@ describe("runaway gates", () => {
         expect(slow?.recipeMs).toBeLessThan(3 * minuteMs);
     });
 
-    test("a gate over 3 times the median of its passes that has gone quiet is stopped and recorded runaway", () => {
+    test("a gate over 3 times the longest of its passes that has gone quiet is stopped and recorded runaway", () => {
         const { box, dir } = setup();
         // A one-second minute: a quick pass gives a one-second limit, and five quiet minutes are five seconds.
         const minutes = { TOLI_RUN_MINUTE_MS: "1000" };
@@ -90,11 +90,40 @@ describe("runaway gates", () => {
         expect(grown.map((entry) => entry.status)).toEqual(["passed", "passed"]);
         const slow = grown.find((entry) => entry.estimateMs !== undefined);
         expect(slow?.recipeMs).toBeGreaterThan(3 * (slow?.estimateMs ?? 0));
-        // The next run's estimate is the median of both passes, so it has moved toward the grown recipe.
+        // The next run's estimate is the longest of both passes: the grown recipe's.
         commitFile(box, dir, "b.txt");
         box.ok(["gate", "run", "app", "--recipe", verify, "--stall", "30"], { env: minutes });
         const next = (records(box) as { estimateMs?: number }[]).map((entry) => entry.estimateMs ?? 0);
         expect(Math.max(...next)).toBeGreaterThan(1000);
+    });
+
+    test("a run doing the heavy step its last passes skipped is no runaway: the longest recent pass is the estimate", () => {
+        const { box, dir } = setup();
+        // A one-second minute: five quiet minutes are five seconds.
+        const minutes = { TOLI_RUN_MINUTE_MS: "1000" };
+        // A heavy step that sits silent for 7 seconds (a silent build), past the 5-second quiet limit.
+        const heavy = "echo build; sleep 7; echo built\n";
+        const verify = recipe(box, "verify", heavy);
+        box.ok(["gate", "run", "app", "--recipe", verify, "--stall", "30"], { env: minutes });
+        // Three changes that skip the heavy step pass in a moment: most recent passes are quick.
+        writeFileSync(join(box.root, "verify.sh"), "echo skipped\n");
+        for (const name of ["a.txt", "b.txt", "c.txt"]) {
+            commitFile(box, dir, name);
+            box.ok(["gate", "run", "app", "--recipe", verify, "--stall", "30"], { env: minutes });
+        }
+        // A change that runs the heavy step again is measured against the pass that ran it, not the quick ones.
+        writeFileSync(join(box.root, "verify.sh"), heavy);
+        commitFile(box, dir, "d.txt");
+        const result = box.toli(["gate", "run", "app", "--recipe", verify, "--stall", "30"], { env: minutes });
+        const all = records(box) as { status: string; recipeMs?: number; estimateMs?: number }[];
+        expect({ code: result.code, statuses: all.map((entry) => entry.status) }).toEqual({
+            code: 0,
+            statuses: ["passed", "passed", "passed", "passed", "passed"],
+        });
+        const heavyPasses = all.filter((entry) => (entry.recipeMs ?? 0) >= 7000);
+        expect(heavyPasses).toHaveLength(2);
+        const second = heavyPasses.find((entry) => entry.estimateMs !== undefined);
+        expect(second?.estimateMs).toBeGreaterThanOrEqual(7000);
     });
 
     test("a gate printing failures for 30 minutes is stopped and recorded runaway, not left to finish", () => {

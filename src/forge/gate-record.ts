@@ -65,7 +65,10 @@ export type GateRecord = {
     exitCode: number | null;
     log: string;
     stallMinutes: number;
-    /** How long the recipe should take (ms): the median of its recent passes' recipeMs; absent without passes. */
+    /**
+     * How long the recipe may take (ms): the longest of its recent passes' recipeMs (recipeEstimateMs); absent without
+     * passes.
+     */
     estimateMs?: number;
     /**
      * How long the recipe itself ran (ms), set when it ends: without the wait for a build slot before it started or,
@@ -213,12 +216,14 @@ export function runningGates(): GateRecord[] {
         );
 }
 
-/** How many of a recipe's latest passes its estimate takes the median of. */
-const ESTIMATE_PASSES = 5;
+/** How many of a recipe's latest passes its estimate takes the longest of. */
+const ESTIMATE_PASSES = 10;
 
 /**
- * How long `recipe` should take in `project` (ms): the median of the recipe's latest proven passes on any tree, each
- * its recipeMs (or, recorded before that, its whole time from start to end); undefined when it never passed here.
+ * How long `recipe` may take in `project` (ms): the longest of the recipe's latest proven passes on any tree, each its
+ * recipeMs (or, recorded before that, its whole time from start to end); undefined when it never passed here. The
+ * longest, not a typical one: one recipe's passes differ by which of its steps had work to do (a change that skips a
+ * heavy build passes in a fraction of the time of one that runs it), and a run that does the heavy work is no runaway.
  */
 export function recipeEstimateMs(project: string, recipe: string): number | undefined {
     const dir = paths.gatesDir(project);
@@ -236,12 +241,8 @@ export function recipeEstimateMs(project: string, recipe: string): number | unde
         .sort((a, b) => (b.endedAt ?? "").localeCompare(a.endedAt ?? ""))
         .slice(0, ESTIMATE_PASSES)
         .map((record) => record.recipeMs ?? Date.parse(record.endedAt ?? "") - Date.parse(record.startedAt))
-        .filter((ms) => Number.isFinite(ms) && ms > 0)
-        .sort((a, b) => a - b);
-    const middle = Math.floor(passes.length / 2);
-    const upper = passes[middle];
-    if (upper === undefined) return undefined;
-    return passes.length % 2 === 1 ? upper : ((passes[middle - 1] ?? upper) + upper) / 2;
+        .filter((ms) => Number.isFinite(ms) && ms > 0);
+    return passes.length === 0 ? undefined : Math.max(...passes);
 }
 
 export function short(sha: string): string {

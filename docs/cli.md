@@ -204,7 +204,7 @@ the interactive Sardar's subagents.
   of started twice, and a new one runs in the background so it survives its caller, in one heavy-build slot at one
   slot's share of the cores. It never times out; only a gate with no new output, checkout change or CPU use for
   `--stall` minutes (`capacity.gateStallMinutes`, default 30) is stopped (`stalled`), and a runaway one: over 3 times
-  the median of the recipe's last passes and then quiet for 5 minutes, or printing runners' failure lines for 30
+  the longest of the recipe's last passes and then quiet for 5 minutes, or printing runners' failure lines for 30
   minutes (`runaway`; slot waits count in neither). A gate whose callers (each `gate run` or `push --gate` that
   started or joined it) have all been gone for a minute is stopped too, freeing its heavy-build slot. A gate only
   `bin/toli spawn` jawans started or joined is stopped when the last of them ends without a continuation. `gate check`

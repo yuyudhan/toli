@@ -8,7 +8,7 @@
 // (src/forge/gate-caller.ts), and has no fixed time limit: it stops a gate that made no progress for the stall minutes
 // (config/machine.json capacity.gateStallMinutes): its log did not grow, its checkout did not change and its process
 // tree burned almost no CPU (the jawan stall check, src/jawans/progress.ts), and one that runs away (over 3 times the
-// median of its recent passes, or printing failures for 30 minutes, src/forge/gate-supervise.ts). A build that links
+// longest of its recent passes, or printing failures for 30 minutes, src/forge/gate-supervise.ts). A build that links
 // silently for a long time keeps its gate alive through its CPU use. A gate only `bin/toli spawn` jawans started or
 // joined is stopped by toli once all of them ended (src/forge/gate-owner.ts).
 import { spawn as spawnChild } from "node:child_process";
