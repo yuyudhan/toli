@@ -19,6 +19,13 @@ one. See docs/releasing.md.
   new task. The old branch is never moved, deleted or force-pushed; a conflict stops before anything changes, naming
   the commit and the conflicting paths (docs/projects.md "Workspace strategy", T2887).
 
+### Fixed
+
+- A file written into `data/inbox/` by hand under a name without a stamp (not `<stamp>-<from>.md`, as `inbox add`
+  names it) no longer stays unread and re-wakes forever: it is listed from `unknown` with its modification time as its
+  stamp, wakes once and is covered by `inbox ack`. A watermark in state/acks.json that is not a stamp (left by such a
+  file, hiding every later item) is ignored and never recorded again, so a poisoned file heals itself (T2921).
+
 ## v0.7.5 - 2026-11-25
 
 ### Fixed
