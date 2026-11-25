@@ -10,8 +10,8 @@
 // with a `talk` reply quoting it (state/talk-sent.jsonl). A Sardar citing the user's word as authority ("on Asha's
 // word", "Asha's word (date): '...'", "questions for Asha go to hub") asks nothing of him, and neither does a jawan
 // brief sent as a message (`TOLI_BRIEF` first), a hold quoted as a template (`--option "<choice> => ..."`), or a
-// peer's rule or FYI asking only for an acknowledgement ("Reply 'ack camera' after your next run"): its reader
-// records and applies it.
+// peer's rule or FYI asking only for an acknowledgement ("Reply 'ack camera' after your next run"), nor a peer's
+// instruction or status check asking for a short answer ("re-dispatch it now. Reply 1 line."): its reader acts on it.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { loadMachine } from "../core/config.ts";
@@ -111,8 +111,12 @@ function wordPhrases(user: Set<string> | null): WordPhrase[] {
     ];
 }
 
-/** `Reply 2`, `Reply yes`: asks for a pick in itself. */
-const REPLY_PICK = /(?:^|[.!?:;]\s+)Reply\s+(?:\(?\d\)?(?!\w)|yes\b|no\b)/m;
+/**
+ * `Reply 2`, `Reply yes`: asks for a pick in itself. `Reply 1 line` (`2 lines`, `1-line`, `1 word`) asks for a short
+ * answer, as a peer Sardar's instruction or status check does, and picks nothing.
+ */
+const REPLY_PICK =
+    /(?:^|[.!?:;]\s+)Reply\s+(?:\(?\d\)?(?!\w)(?!\s*-?\s*(?:lines?|words?|sentences?|paragraphs?)\b)|yes\b|no\b)/m;
 
 /** `Reply "<option>"`: a pick when the message offers options, else an acknowledgement asked of its reader. */
 const REPLY_QUOTED = /(?:^|[.!?:;]\s+)Reply\s+[`"'][^`"'\n]+[`"']/m;

@@ -282,11 +282,15 @@ when the message offers 2-4 options (`Reply 2`, `Reply yes`, `Reply no` still as
 authority never asks: `on <name>'s word`, `act on <name>'s word`, `<name>'s word (2026-11-18): '...'` quoting him,
 `questions for <name> go to <machine>`. A lead relaying his instructions or the fleet's rules asks him nothing, and a
 peer's rule or FYI that asks only for an acknowledgement (`Reply 'ack camera' after your next jawan run has it`) is
-the receiving Sardar's to record, apply and acknowledge with `talk`, never a Needs-you hold. Once this machine knows
-its user's names (a first name or aliases in config/persona.json), a peer message addressed `question for <name>` to
-someone else (a cc of another machine's question) is information and never held, and `<name>'s word` (`<name>'s word
-needed` too) for someone else asks nothing; `question for <his name>` still holds. With no first name or alias set,
-any capitalized name still counts as his.
+the receiving Sardar's to record, apply and acknowledge with `talk`, never a Needs-you hold. A peer Sardar's
+instruction or status question (a coordinator's fleet check: "your T<n> is active with no live run; mark it so or
+re-dispatch it now. Reply 1 line.") is the receiving lead's to act on or answer with `talk`, never a Needs-you hold:
+`Reply 1 line` (`Reply 2 lines`, `1-line`, `1 word`) asks for a short answer, not a pick of option 1. It becomes a
+hold only when it asks for his word itself (`push to main? <name>'s word needed`, `Reply 1 to release, 2 to wait`).
+Once this machine knows its user's names (a first name or aliases in config/persona.json), a peer message addressed
+`question for <name>` to someone else (a cc of another machine's question) is information and never held, and
+`<name>'s word` (`<name>'s word needed` too) for someone else asks nothing; `question for <his name>` still holds.
+With no first name or alias set, any capitalized name still counts as his.
 
 - A delegated task's held question that asks for his word is escalated at once, as `task escalate` would: the `--for`
   task is held with `<owner>/T<n> asks: <question>` and its options. When there is no `--for` task (or it is done,
