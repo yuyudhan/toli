@@ -40,6 +40,11 @@ one. See docs/releasing.md.
   Re-dispatching a task whose worktree its jawan left on a branch naming the task (`<branch>-r2`) records that branch,
   and a clean detached HEAD a ref holds is switched back, instead of "re-dispatch impossible" (docs/sardars.md,
   docs/projects.md, T2909).
+- `bin/toli project add` and `project ensure` clone an https://bitbucket.org URL on a box with no Bitbucket ssh key
+  or git login: with no bitbucket.org login in git's credential helper, the clone authenticates with
+  `BITBUCKET_API_TOKEN` (environment, else `.env`) through a credential helper scoped to bitbucket.org for that one
+  `git clone`, never in argv, the URL, the clone's config or a credential store. ssh URLs and other hosts are
+  unchanged (docs/delivery.md, T2889).
 
 ## v0.7.5 - 2026-11-25
 
