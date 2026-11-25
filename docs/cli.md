@@ -193,7 +193,9 @@ the interactive Sardar's subagents.
   machine and task, the owner's quoted word; inside `exec`, the issuing machine and task by default), and `digest`
   shows the last week's. `push-log add` records a raw `git push` made here from `origin/<branch>`'s reflog; it refuses
   a tracking ref a fetch moved last or a tip that is not origin's branch head (after `git push origin
-<sha>:refs/heads/<x>`, pass `--branch <x>`), and `push-log remove <n>` drops entry n of `push-log list`. `push`
+<sha>:refs/heads/<x>`, pass `--branch <x>`). `--branch refs/tags/<name>` records a raw tag push as `push --tag` logs
+  one: the object origin's tag holds, refused unless it peels to the local tag's commit (or the one `--new` names).
+  `push-log remove <n>` drops entry n of `push-log list`. `push`
   refuses when the repo declares a pre-push hook git would not run (`--no-hooks-ok` pushes anyway) and warns about
   any other declared hook that is not installed ([projects.md](projects.md#git-hooks)); `--branch <b>` refuses, before
   any hook or gate runs, when the checkout is on another branch (the release catch-up's push lines name it). It also

@@ -50,6 +50,10 @@ one. See docs/releasing.md.
   short answer, not a pick of option 1, so the receiving lead acts on it or answers with `talk`. `Reply 2`,
   `Reply 1 to release, 2 to wait`, `Reply yes` and `<name>'s word needed` still hold (docs/sardars.md "Questions for
   the user", T2928; originally a Linux worker's saved patch, landed here).
+- `bin/toli push-log add <project> --branch refs/tags/<name>` records a raw tag push, annotated or lightweight, as
+  `push --tag` logs one (old none, new the object origin's tag holds) instead of refusing it with "origin's
+  refs/tags/<name> does not exist": origin's tag must peel to the local tag's commit (or the one `--new` names). Branch
+  rows are unchanged (docs/cli.md, T2941; originally a Linux worker's saved patch, landed here).
 - A `gate run` inside a heavy-build slot (`bin/toli build-slot -- just check`) that attaches to a gate of the same
   tree still waiting in line no longer stalls: the caller only waits on the gate, so the gate runs in the caller's
   slot instead of waiting a minute and then taking a second slot beside it. The slot counts only while its holder

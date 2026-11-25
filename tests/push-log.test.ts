@@ -192,6 +192,46 @@ describe("push log", () => {
         expect(pushes(box)).toHaveLength(1);
     });
 
+    for (const kind of ["annotated", "lightweight"] as const) {
+        test(`push-log add records a raw ${kind} tag push and refuses a tag origin lacks or holds elsewhere`, () => {
+            const { box, dir } = mini();
+            const commit = box.git(dir, ["rev-parse", "HEAD"]);
+            for (const name of ["v1", "v2"]) {
+                box.git(dir, kind === "annotated" ? ["tag", "-a", name, "-m", name] : ["tag", name]);
+            }
+            const object = box.git(dir, ["rev-parse", "refs/tags/v1"]);
+            box.git(dir, ["push", "--no-verify", "origin", "refs/tags/v1"]);
+            // Logged as `bin/toli push --tag` logs a tag: under refs/tags/<name>, at the object origin's ref holds.
+            // First the form a release machine was refused with (T309): `--new <the tagged commit>`.
+            box.ok(["push-log", "add", "app", "--branch", "refs/tags/v1", "--new", commit], { now: AT });
+            box.ok(["push-log", "add", "app", "--branch", "refs/tags/v1", "--new", "v1"], { now: AT });
+            box.ok(["push-log", "add", "app", "--branch", "refs/tags/v1", "--for", "T309"], { now: AT });
+            expect(pushes(box).map(({ branch, old, new: after, task }) => ({ branch, old, after, task }))).toEqual([
+                { branch: "refs/tags/v1", old: null, after: object, task: null },
+                { branch: "refs/tags/v1", old: null, after: object, task: null },
+                { branch: "refs/tags/v1", old: null, after: object, task: "T309" },
+            ]);
+
+            // A tag origin does not hold, or holds at another commit, is still refused.
+            for (const argv of [
+                ["--branch", "refs/tags/v2"],
+                ["--branch", "refs/tags/v2", "--new", commit],
+            ]) {
+                expect(box.toli(["push-log", "add", "app", ...argv]).stderr).toContain(
+                    "origin's refs/tags/v2 does not exist",
+                );
+            }
+            const other = commitFile(box, dir, "b.txt");
+            expect(box.toli(["push-log", "add", "app", "--branch", "refs/tags/v1", "--new", other]).stderr).toContain(
+                `origin's refs/tags/v1 is at ${commit.slice(0, 9)}, not ${other.slice(0, 9)}`,
+            );
+            expect(box.toli(["push-log", "add", "app", "--branch", "refs/tags/v9"]).stderr).toContain(
+                "has no tag v9: pass --new",
+            );
+            expect(pushes(box)).toHaveLength(3);
+        });
+    }
+
     test("push-log remove drops a wrong entry by its number in push-log list", () => {
         const { box, dir } = mini();
         box.ok(["push", "app"], { now: AT });

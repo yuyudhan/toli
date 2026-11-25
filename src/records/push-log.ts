@@ -42,6 +42,8 @@ export type PushAttribution = { by: string; task: string | null; word: string | 
 const RECENT_DAYS = 7;
 const RECENT_LIMIT = 5;
 const SHORT_SHA = 9;
+/** Where a tag push is logged: `bin/toli push --tag` records its push under the tag's full ref. */
+const TAG_PREFIX = "refs/tags/";
 
 function machineName(): string {
     return hasMachine() ? loadMachine().name : "(unnamed)";
@@ -125,12 +127,51 @@ function commitSha(dir: string, rev: string): string | null {
     return result.code === 0 ? result.stdout.trim() : null;
 }
 
+/** The refusal for a logged tip that is not what origin's `branch` holds now (`remoteTip` null: origin has none). */
+function notOriginsTip(branch: string, remoteTip: string | null, after: string): ToliError {
+    const at = remoteTip === null ? "does not exist" : `is at ${remoteTip.slice(0, SHORT_SHA)}`;
+    return new ToliError(
+        `origin's ${branch} ${at}, not ${after.slice(0, SHORT_SHA)}: pass --branch <the branch you pushed> ` +
+            "(and --new <the sha it got>)",
+    );
+}
+
+/**
+ * `push-log add <project> --branch refs/tags/<name>`: record a raw tag push as `bin/toli push --tag` records one: no
+ * old tip (a pushed tag never moves) and, as new, the object origin's ref holds (an annotated tag's own object). The
+ * commit `--new` names (default: the local tag) must be the one origin's tag peels to; ls-remote lists an annotated
+ * tag's commit only under `<ref>^{}`, so both are asked for.
+ */
+function addTag(args: Args, project: string, dir: string, ref: string): void {
+    const given = args.str("new");
+    const after = commitSha(dir, given ?? ref);
+    if (after === null) {
+        throw new ToliError(
+            given === undefined
+                ? `${dir} has no tag ${ref.slice(TAG_PREFIX.length)}: pass --new <sha>`
+                : `--new ${given} is not a commit in ${dir}`,
+        );
+    }
+    const listed = new Map(
+        gitOk(dir, ["ls-remote", "origin", ref, `${ref}^{}`])
+            .split("\n")
+            .map((line) => line.split("\t"))
+            .map(([sha, name]) => [name, sha] as const),
+    );
+    const object = listed.get(ref) ?? null;
+    const commit = listed.get(`${ref}^{}`) ?? object;
+    if (object === null || commit !== after) throw notOriginsTip(ref, commit, after);
+    const record = appendPush({ project, branch: ref, old: null, new: object, ...pushAttribution(args) });
+    out(`push log: ${pushLine(record)}`);
+}
+
 /**
  * `push-log add <project> [--branch <b>] [--old <sha>] [--new <sha>] [--by <machine>] [--for <task>] [--word "..."]`:
  * record a push made with raw git. The branch defaults to the clone's current one; `--new` to origin's tracking ref
  * (what the push just set), `--old` to that ref's previous reflog entry (none: a new branch). A tracking ref a fetch
  * moved last is refused (a raw refspec push such as `sha:refs/heads/x` moves origin/x, not the current branch), and so
- * is a tip that is not origin's branch head now: the log never names a branch this clone did not push.
+ * is a tip that is not origin's branch head now: the log never names a branch this clone did not push. A `--branch`
+ * of `refs/tags/<name>` records a tag push (addTag).
  */
 function add(argv: string[]): void {
     const args = new Args(argv, { values: ["branch", "old", "new", "by", "for", "word"] });
@@ -140,6 +181,10 @@ function add(argv: string[]): void {
     const branch = args.str("branch") ?? currentBranch(dir);
     if (branch === null) throw new ToliError(`${dir} is on a detached HEAD: pass --branch <branch>`);
     gitOk(dir, ["check-ref-format", "--branch", branch]);
+    if (branch.startsWith(TAG_PREFIX)) {
+        addTag(args, project, dir, branch);
+        return;
+    }
     const tracking = `refs/remotes/origin/${branch}`;
     const resolve = (flag: string, fallback: string): string | null => {
         const given = args.str(flag);
@@ -160,13 +205,7 @@ function add(argv: string[]): void {
         }
     }
     const [remoteTip] = gitOk(dir, ["ls-remote", "origin", `refs/heads/${branch}`]).split("\t");
-    if (remoteTip !== after) {
-        const at = remoteTip ? `is at ${remoteTip.slice(0, SHORT_SHA)}` : "does not exist";
-        throw new ToliError(
-            `origin's ${branch} ${at}, not ${after.slice(0, SHORT_SHA)}: pass --branch <the branch you pushed> ` +
-                "(and --new <the sha it got>)",
-        );
-    }
+    if (remoteTip !== after) throw notOriginsTip(branch, remoteTip || null, after);
     const record = appendPush({ project, branch, old, new: after, ...pushAttribution(args) });
     out(`push log: ${pushLine(record)}`);
 }
