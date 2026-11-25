@@ -25,6 +25,11 @@ one. See docs/releasing.md.
   names it) no longer stays unread and re-wakes forever: it is listed from `unknown` with its modification time as its
   stamp, wakes once and is covered by `inbox ack`. A watermark in state/acks.json that is not a stamp (left by such a
   file, hiding every later item) is ignored and never recorded again, so a poisoned file heals itself (T2921).
+- Delegated work keeps one live copy across the fleet when it is re-placed: `delegate --for` on a box no longer
+  forwards work it handed back or dropped, since its delegator alone places it again, and the delegator's own
+  re-place is refused while a copy forwarded on is still open. Both are refused before anything is sent
+  (`not sent: ...`), ending the duplicate copies of a readiness reshuffle (docs/sardars.md "One owner per task",
+  T2878).
 
 ## v0.7.5 - 2026-11-25
 
