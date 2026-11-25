@@ -18,6 +18,7 @@ import {
 import { basename, dirname, join } from "node:path";
 import { paths } from "../core/paths.ts";
 import { now, pidAlive, readJson, ToliError, withLock, writeJsonAtomic } from "../core/util.ts";
+import type { SlotClaim } from "../fleet/enclosing-slot.ts";
 
 /**
  * `stalled`: stopped by the runner for going silent; `runaway`: stopped by the runner for running over 3 times its
@@ -83,8 +84,12 @@ export type GateRecord = {
     proof?: string;
 };
 
-/** A process waiting on a gate: its pid and when it started (ISO, the real clock). */
-export type GateCaller = { pid: number; startedAt: string };
+/**
+ * A process waiting on a gate: its pid and when it started (ISO, the real clock), and the heavy-build slot it runs in
+ * when it runs in one (src/fleet/enclosing-slot.ts `slotClaim`), which the gate's runner may run the gate in while
+ * that claim holds (src/forge/gate-caller.ts `callerSlot`).
+ */
+export type GateCaller = { pid: number; startedAt: string; slot?: SlotClaim };
 
 /** The record file of one project, tree and recipe: <tree>-<first 16 hex of the recipe's sha256>.json. */
 export function recordFile(project: string, tree: string, recipe: string): string {

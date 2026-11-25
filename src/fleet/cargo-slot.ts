@@ -15,7 +15,7 @@ import { basename, join, resolve } from "node:path";
 import { ancestry } from "../core/ancestry.ts";
 import { paths } from "../core/paths.ts";
 import { out, pidAlive, run, warn, writeTextAtomic } from "../core/util.ts";
-import { buildsOutsideSlots, busyBuildSlots, POLL_MS, slotHolder, takeInTurn } from "./build-queue.ts";
+import { buildsOutsideSlots, busyBuildSlots, heldByText, POLL_MS, slotHolder, takeInTurn } from "./build-queue.ts";
 import { FORWARDED_SIGNALS, liveStackProjectAt, resumeDevStacksWhenIdle } from "./build-slots.ts";
 import { type Flock, flock, LOCK_EX, LOCK_NB, LOCK_UN } from "./cargo-lock.ts";
 import { enclosingSlot } from "./enclosing-slot.ts";
@@ -271,7 +271,7 @@ async function slotForProcess(pid: number, keepStacks: boolean): Promise<number 
             if (ahead.id !== toldRelease) warn(priorityReleaseText(ahead));
             toldRelease = ahead.id;
         } else if (!told && busyBuildSlots() + buildsOutsideSlots(pid).length >= slots) {
-            warn(`toli: waiting for a heavy-build slot (${slots} busy)`);
+            warn(`toli: waiting for a heavy-build slot (${slots} busy)${heldByText()}`);
             told = true;
         }
     }

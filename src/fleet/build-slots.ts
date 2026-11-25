@@ -277,13 +277,16 @@ export function slotSizing(): { capacity: Capacity; memoryMaxMB: number } {
  * src/fleet/heavy-step-slot.ts) takes that run's slot instead, waiting until the run holds it, and runs in it at one
  * slot's share in its own scope. Every live-stack project's stack auto-rebuild and every declared dev stack is paused
  * while it runs (`whileLiveStacksPaused`, `pauseDevStacks`), except the stack of `stackUser` (null: none), the project
- * whose local stack `body`'s command uses, which is kept running (`whileStackInUse`).
+ * whose local stack `body`'s command uses, which is kept running (`whileStackInUse`). While it waits in line,
+ * `borrowed` may name a slot held for a process that waits on `body` (a gate's caller inside a slot, T2948): it then
+ * leaves the line and runs in that slot as a nested build does.
  */
 export async function withBuildSlot<T>(
     cwd: string,
     stackUser: string | null,
     body: (held: HeldSlot) => Promise<T>,
     wanted: () => boolean = () => true,
+    borrowed: () => number | null = () => null,
 ): Promise<T> {
     const run = deferredSlotRun();
     const runSlot = run === null ? null : await slotFromRun(run);
@@ -309,8 +312,19 @@ export async function withBuildSlot<T>(
         warn("toli: flock(2) unavailable, running without a heavy-build slot");
         return await unslotted({ env: capped, scope: { slot: 0, memoryMaxMB } });
     }
-    const held = await takeInTurn(capacityWhileWaiting(capacity), lock, slotHolder(cwd), process.pid, wanted);
-    if (held === null) throw new ToliError("toli: stopped waiting for a heavy-build slot");
+    const lent: { slot: number | null } = { slot: null };
+    const stillWaiting = (): boolean => {
+        if (!wanted()) return false;
+        lent.slot = borrowed();
+        return lent.slot === null;
+    };
+    const held = await takeInTurn(capacityWhileWaiting(capacity), lock, slotHolder(cwd), process.pid, stillWaiting);
+    if (held === null) {
+        if (lent.slot === null) throw new ToliError("toli: stopped waiting for a heavy-build slot");
+        warn(`toli: runs in heavy-build slot ${lent.slot} of a caller waiting on it, instead of waiting in line`);
+        await waitForLentBuilds(lent.slot);
+        return await body({ env: { ...capped, ...slotMarker(lent.slot) }, scope: null });
+    }
     try {
         const slot = held.index + 1;
         const env = { ...capped, ...slotMarker(slot, process.pid) };

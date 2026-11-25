@@ -42,9 +42,10 @@ const PUSH_SLOT_AT_HEAVY_STEP = /^#\s*toli-push-slot-at-heavy-step\s*$/m;
 
 /**
  * Run `body`, a project's check (a gate's recipe, a push running its pre-push hook), as `withBuildSlot` does: in one
- * heavy-build slot for its whole run, waiting in line only while `wanted` holds. A `project` that declares its check
- * takes the slot at its first heavy step (`project set --slot-at-heavy-step yes`) runs it under `withSlotAtHeavyStep`
- * instead, saying it still waits every third of the gate's `stallMinutes` (null: a push, no stall check), at most every
+ * heavy-build slot for its whole run, waiting in line only while `wanted` holds, or in the slot `borrowed` names once
+ * it names one while it waits (a gate's caller inside a slot, T2948). A `project` that declares its check takes the
+ * slot at its first heavy step (`project set --slot-at-heavy-step yes`) runs it under `withSlotAtHeavyStep` instead,
+ * saying it still waits every third of the gate's `stallMinutes` (null: a push, no stall check), at most every
  * `SLOT_NOTE_MAX_MINUTES`, so the wait never reads as a stall; such a check is stopped by ending `body`. `project`'s
  * own stack is kept running either way (`whileStackInUse`).
  */
@@ -54,9 +55,10 @@ export async function withCheckSlot<T>(
     stallMinutes: number | null,
     body: (held: HeldSlot) => Promise<T>,
     wanted: () => boolean = () => true,
+    borrowed: () => number | null = () => null,
 ): Promise<T> {
     if (!loadProjects().some((entry) => entry.name === project && entry.slotAtHeavyStep === true))
-        return await withBuildSlot(cwd, project, body, wanted);
+        return await withBuildSlot(cwd, project, body, wanted, borrowed);
     const noteMinutes = Math.min(SLOT_NOTE_MAX_MINUTES, (stallMinutes ?? Number.POSITIVE_INFINITY) / 3);
     return await withSlotAtHeavyStep(cwd, project, noteMinutes * runMinuteMs(), body);
 }

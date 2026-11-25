@@ -126,7 +126,7 @@ async function waitForTurn(
             shareJobs(taken.index + 1, cargoJobs);
             return { index: taken.index, fd: taken.fd };
         }
-        if (!told) warn(`toli: waiting for a heavy-build slot (${buildSlots} busy)`);
+        if (!told) warn(`toli: waiting for a heavy-build slot (${buildSlots} busy)${heldByText()}`);
         told = true;
         if (!toldOutside && taken !== null && taken.outside.length > 0) {
             const builds = taken.outside.map(outsideBuildText).join("; ");
@@ -144,6 +144,16 @@ function shareJobs(slot: number, jobs: number): void {
     } catch {
         // A full disk: the wrapper finds no pool size and compiles at once, each cargo at its CARGO_BUILD_JOBS.
     }
+}
+
+/**
+ * `, held by slot 1 (pid 12 in /dir); slot 2 (...)`: the builds holding the slots now, for a waiting line, so a waiter
+ * never reads as a deadlock without saying whom it waits for; empty while none holds one.
+ */
+export function heldByText(): string {
+    const held = busySlots().sort((a, b) => a.slot - b.slot);
+    if (held.length === 0) return "";
+    return `, held by ${held.map((slot) => `slot ${slot.slot} (pid ${slot.pid} in ${slot.cwd})`).join("; ")}`;
 }
 
 /**

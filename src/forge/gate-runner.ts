@@ -9,7 +9,7 @@ import { launchInScope, scopeFailedWarning } from "../fleet/build-slots.ts";
 import { withCheckSlot } from "../fleet/check-slot.ts";
 import type { Argv } from "../jawans/scope.ts";
 import { changesText, checkoutChanges } from "./gate.ts";
-import { watchCallers } from "./gate-caller.ts";
+import { callerSlot, watchCallers } from "./gate-caller.ts";
 import {
     type GateRecord,
     inProgress,
@@ -78,8 +78,10 @@ function recordNeverRan(file: string, reason: string): void {
 
 /**
  * The detached runner: in one heavy-build slot (cargo via `just` too) and that slot's memory-capped systemd scope where
- * the host has one, run the recipe; stop it only when it stalls, runs away or nothing waits on it any more. A recipe
- * whose scope systemd-run could not make never ran: it runs once more without the scope, after one warning line.
+ * the host has one, run the recipe; stop it only when it stalls, runs away or nothing waits on it any more. While it
+ * waits in line, a caller that runs inside a slot and attached to it lends it that slot (`callerSlot`, T2948): the
+ * caller only waits on the gate, so the gate runs there instead of waiting behind it. A recipe whose scope
+ * systemd-run could not make never ran: it runs once more without the scope, after one warning line.
  */
 export async function runGateProcess(file: string): Promise<void> {
     const record = readRecord(file);
@@ -120,6 +122,7 @@ export async function runGateProcess(file: string): Promise<void> {
                 logDecision(final, final.status, outcomeText(final));
             },
             () => !callersGone.signal.aborted,
+            () => callerSlot(file),
         );
     } catch (error) {
         // Waiting in line for the slot ends once nothing waits on the gate: that wait's refusal is this stop.

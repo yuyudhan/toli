@@ -4,6 +4,7 @@
 // run, but once every caller has been gone that long nothing waits on the gate any more, so the runner stops its
 // recipe (its whole process group and tree) and leaves the heavy-build slot, or its place in line for one. A pid the
 // system has since handed to another process is not taken for the caller, and a caller is never signalled.
+import { claimHolds, slotClaim } from "../fleet/enclosing-slot.ts";
 import { runMinuteMs } from "../jawans/runs.ts";
 import { type RecordedState, recordedState } from "../jawans/stop.ts";
 import { type GateCaller, type GateRecord, inProgress, readRecord } from "./gate-record.ts";
@@ -13,9 +14,17 @@ export const CALLER_GRACE_MINUTES = 1;
 /** The longest a runner waits between two looks at its callers. */
 const CALLER_POLL_MAX_MS = 5_000;
 
-/** This process as a gate's caller: its pid and when it started, by the real clock (not now(), which tests may fix). */
+/**
+ * This process as a gate's caller: its pid, when it started, by the real clock (not now(), which tests may fix), and
+ * the heavy-build slot it runs in, if any (`slotClaim`).
+ */
 export function thisCaller(): GateCaller {
-    return { pid: process.pid, startedAt: new Date(performance.timeOrigin).toISOString() };
+    const slot = slotClaim();
+    return {
+        pid: process.pid,
+        startedAt: new Date(performance.timeOrigin).toISOString(),
+        ...(slot === null ? {} : { slot }),
+    };
 }
 
 /** Record this process as one more caller waiting on `record`. */
@@ -40,6 +49,20 @@ function callerState(caller: GateCaller): RecordedState {
 export function liveCaller(record: GateRecord): GateCaller | null | undefined {
     if (record.callers === undefined) return undefined;
     return record.callers.find((caller) => callerState(caller) !== "gone") ?? null;
+}
+
+/**
+ * The heavy-build slot of a caller of the gate in `file` that still waits on it and whose slot claim holds
+ * (`claimHolds`: its holder holds that slot and runs above the caller), or null. That caller only waits on the gate,
+ * so the gate's runner, still waiting in line, runs the gate in that slot rather than wait for it (T2948).
+ */
+export function callerSlot(file: string): number | null {
+    const record = readRecord(file);
+    for (const caller of record?.callers ?? []) {
+        if (caller.slot === undefined || callerState(caller) !== "alive") continue;
+        if (claimHolds(caller.slot, caller.pid)) return caller.slot.slot;
+    }
+    return null;
 }
 
 /** `pid 12, 34`: the callers a gate recorded. */

@@ -1,6 +1,6 @@
 // Whether a build already runs inside a heavy-build slot (docs/fleet.md "Heavy-build slots"), so `bin/toli build-slot`,
 // the cargo shim and the rustc wrapper's probe reuse that slot instead of queueing for a second one (T601).
-import { ancestry } from "../core/ancestry.ts";
+import { ancestry, ancestryOf } from "../core/ancestry.ts";
 import { busySlots } from "./build-queue.ts";
 import { heldCargoSlot } from "./outside-builds.ts";
 
@@ -42,4 +42,35 @@ export function enclosingSlot(): number | null {
 export function slotMarker(slot: number, holder?: number): Record<string, string> {
     const pid = holder ?? busySlots().find((busy) => busy.slot === slot)?.pid;
     return { TOLI_BUILD_SLOT: String(slot), ...(pid === undefined ? {} : { [SLOT_HOLDER_ENV]: String(pid) }) };
+}
+
+/** A slot a process says it runs in: the slot's number (from 1) and the pid of the process holding it. */
+export type SlotClaim = { slot: number; holder: number };
+
+/**
+ * The slot this process runs in, as a claim another process can check (`claimHolds`): the busy slot whose holder is
+ * its nearest ancestor, else the slot its marker names (`slotMarker`); null outside every slot. A `gate run` records
+ * it with itself as the gate's caller, so a gate still waiting in line runs in the slot of a caller that only waits on
+ * it (src/forge/gate-runner.ts, T2948).
+ */
+export function slotClaim(): SlotClaim | null {
+    const busy = busySlots();
+    if (busy.length === 0) return null;
+    for (const pid of ancestry()) {
+        const held = busy.find((busySlot) => busySlot.pid === pid);
+        if (held !== undefined) return { slot: held.slot, holder: held.pid };
+    }
+    const slot = Number(process.env.TOLI_BUILD_SLOT ?? "");
+    const holder = Number(process.env[SLOT_HOLDER_ENV] ?? "");
+    return Number.isInteger(slot) && slot > 0 && Number.isInteger(holder) && holder > 0 ? { slot, holder } : null;
+}
+
+/**
+ * Whether `claim`, made by process `claimant`, holds now: its holder holds that very slot (a holder that died freed
+ * it with its flock, and a slot taken since names another holder) and is `claimant` or one of its ancestors, so a
+ * marker copied into an unrelated process's environment never counts.
+ */
+export function claimHolds(claim: SlotClaim, claimant: number): boolean {
+    if (!busySlots().some(({ slot, pid }) => slot === claim.slot && pid === claim.holder)) return false;
+    return ancestryOf(claimant).includes(claim.holder);
 }

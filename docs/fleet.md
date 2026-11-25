@@ -305,7 +305,8 @@ Vitest) are set to it unless the caller already set them, so a `cargo test`,
 caller or the project set (the variable, a Vitest config's `maxWorkers`, a `--test-threads` flag) still wins. Jest
 has no environment variable for its workers, so a Jest suite keeps its own `--maxWorkers`; `NODE_OPTIONS` gets only
 the heap cap below. When every slot is busy it prints
-`waiting for a heavy-build slot (N busy)` once and waits for one; it never fails for lack of a slot. Waiters are served
+`waiting for a heavy-build slot (N busy), held by slot 1 (pid P in /dir)` once, naming each build holding a slot, and
+waits for one; it never fails for lack of a slot. Waiters are served
 in arrival order: each holds a numbered ticket in `state/build-slots/queue/` and only the oldest live one takes a slot
 that frees, so a later build never passes an earlier one. A new number is past the queue's counter and past every
 ticket in the queue, so a lost counter never puts a newcomer ahead of a waiter; a build that gives way to a
@@ -326,6 +327,18 @@ below) is that process or one of its ancestors (so a layer that dropped the vari
 that rebuilds its environment, changes nothing). The cargo shim and the rustc wrapper ask the same question through
 `build-slot`. A slot is busy only while its holder holds its lock, so a `TOLI_BUILD_SLOT` left by a holder that died
 never skips the line, whether it names a slot nobody holds now or one another build has taken since (T2276).
+
+A gate's runner is detached from the `gate run` that starts it, and a `gate run` (or `push --gate`) on a tree whose
+gate already runs attaches to that runner instead of starting one. Each caller records the slot it runs in, if any
+(its nearest ancestor holding a busy slot, else the slot its `TOLI_BUILD_SLOT` and `TOLI_BUILD_SLOT_HOLDER` name).
+While the runner waits in line, a caller that attached from inside a slot, such as `bin/toli build-slot -- just
+check` joining another jawan's gate of the same tree, lends it that slot: the caller only waits on the gate, so the
+runner leaves the line, says `runs in heavy-build slot N of a caller waiting on it` and runs the recipe there.
+Before, the gate waited until the caller's slot had run nothing for the idle window and then took a second slot
+beside it. The claim counts only while it holds: the caller still runs, the holder it names still holds that very
+slot, and that holder is the caller or one of its ancestors, so a marker copied into an unrelated caller's
+environment never lets a gate skip the line (T2948). A project set `--slot-at-heavy-step yes` waits for its slot at
+its first heavy step as below and is not lent one this way.
 
 A slot's command may itself wait on a lock of its own: a project's recipe under `bin/toli build-slot` (or a gate's)
 that waits for the project's test-database lock, held by a plain `just test` elsewhere whose cargo, through the shim,

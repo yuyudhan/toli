@@ -50,6 +50,12 @@ one. See docs/releasing.md.
   short answer, not a pick of option 1, so the receiving lead acts on it or answers with `talk`. `Reply 2`,
   `Reply 1 to release, 2 to wait`, `Reply yes` and `<name>'s word needed` still hold (docs/sardars.md "Questions for
   the user", T2928; originally a Linux worker's saved patch, landed here).
+- A `gate run` inside a heavy-build slot (`bin/toli build-slot -- just check`) that attaches to a gate of the same
+  tree still waiting in line no longer stalls: the caller only waits on the gate, so the gate runs in the caller's
+  slot instead of waiting a minute and then taking a second slot beside it. The slot counts only while its holder
+  still holds it and runs above the caller, so a copied marker never skips the line. A build waiting for a slot now
+  names the builds holding them (`waiting for a heavy-build slot (1 busy), held by slot 1 (pid P in /dir)`), so a
+  waiter behind a long check is not taken for a deadlock (docs/fleet.md "Heavy-build slots", T2948).
 
 ## v0.7.5 - 2026-11-25
 
