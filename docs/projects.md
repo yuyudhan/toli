@@ -505,8 +505,12 @@ per declaration: active, or what is missing and the command that installs it. Th
 already set to something else. `bin/toli project setup` lists a `hooks` item per declaration, and `bin/toli doctor`
 warns about each clone whose declared hooks are not installed.
 
-`bin/toli commit` stops a commit hook (pre-commit, commit-msg) still running after 300 s and refuses the commit. A
-project whose hooks take longer sets its own limit with `bin/toli project set <p> --hook-timeout <seconds>|none`
+`bin/toli commit` stops a commit hook (pre-commit, commit-msg) still running after 300 s and refuses the commit. The
+hook runs in a process group of its own, and the stop takes that whole group and every process the hook started
+(a `cargo test` and its compilers, a `bin/toli build-slot` and the heavy-build slot it holds): SIGTERM, then SIGKILL
+after 10 s to any that outlive it, and the refusal comes only once none is left, so nothing it started runs on
+orphaned. A Ctrl-C or closed terminal stops the group the same way. A project whose hooks take longer sets its own
+limit with `bin/toli project set <p> --hook-timeout <seconds>|none`
 (`none`: no limit; `default` goes back to the machine's), shown as `hook-timeout=` in `bin/toli project list`
 (`hookTimeoutSeconds` in `--json`). The machine's default for every project is `capacity.commitHookTimeoutSeconds` in
 `config/machine.json` (seconds or `"none"`). The refusal names both settings. A project's limit is kept in this

@@ -15,6 +15,7 @@ import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { machineSettings } from "../core/config.ts";
 import { git, gitOk } from "../core/git.ts";
 import { run, ToliError } from "../core/util.ts";
+import { type GroupResult, runGroupSync } from "../jawans/group-run.ts";
 import { type Attempt, tail } from "./commit-checks.ts";
 import { type HookTimeout, loadProjects } from "./projects.ts";
 
@@ -79,14 +80,19 @@ function timeout(limit: HookLimit): { timeoutMs?: number } {
     return limit.seconds === null ? {} : { timeoutMs: limit.seconds * 1000 };
 }
 
-/** The refusal for a hook stopped at `limit`, naming the settings that give it longer. */
-function timedOut(kind: string, hook: string, limit: HookLimit, output: string): ToliError {
+/**
+ * The refusal for a hook stopped at `limit` with its whole process group (src/jawans/group-run.ts), naming the
+ * settings that give it longer.
+ */
+function timedOut(kind: string, hook: string, limit: HookLimit, result: GroupResult): ToliError {
     const project =
         limit.project === null ? "" : `bin/toli project set ${limit.project} --hook-timeout <seconds|none>, or `;
+    const survivors = result.survivors.length === 0 ? "" : ` (pid ${result.survivors.join(", ")} outlived SIGKILL)`;
     return new ToliError(
-        `refusing: the ${kind} hook ${hook} ran past its ${limit.seconds} s limit (${limit.source}) and was stopped; ` +
-            `nothing was committed. To give it longer or no limit, set ${project}for every project on this machine ` +
-            `${MACHINE_SETTING} (seconds or "none"), then commit again:\n${output}`,
+        `refusing: the ${kind} hook ${hook} ran past its ${limit.seconds} s limit (${limit.source}) and was stopped ` +
+            `with its whole process group, every process it started${survivors}; nothing was committed. To give it ` +
+            `longer or no limit, set ${project}for every project on this machine ${MACHINE_SETTING} (seconds or ` +
+            `"none"), then commit again:\n${tail(`${result.stdout}${result.stderr}`)}`,
     );
 }
 
@@ -186,8 +192,8 @@ function excludeLinked(attempt: Attempt, linked: string[]): Record<string, strin
  * nor pass it. A hook file that is tracked runs as committed; the checkout's ignored entries at any depth (node_modules
  * of a nested package, a virtualenv, target) are linked in so its tools resolve, and excluded so git never lists them
  * as untracked there. A hook that reformats or re-stages a file is refused rather than followed: the commit would then
- * differ from the working tree. A missing or non-executable hook is skipped, as git skips it. A hook still running at
- * `limit` is stopped and the commit refused.
+ * differ from the working tree. A missing or non-executable hook is skipped, as git skips it. The hook runs in a
+ * process group of its own; one still running at `limit` is stopped with everything it started and the commit refused.
  */
 export function preCommitHook(attempt: Attempt, limit: HookLimit): void {
     const hook = hookPath(attempt, "pre-commit");
@@ -217,9 +223,9 @@ export function preCommitHook(attempt: Attempt, limit: HookLimit): void {
         GIT_WORK_TREE: tree,
         GIT_INDEX_FILE: attempt.index,
     };
-    const result = run([program], { cwd: tree, env, ...timeout(limit) });
+    const result = runGroupSync([program], { cwd: tree, env, ...timeout(limit) });
     const output = tail(`${result.stdout}${result.stderr}`);
-    if (result.timedOut) throw timedOut("pre-commit", shown, limit, output);
+    if (result.timedOut) throw timedOut("pre-commit", shown, limit, result);
     if (result.code !== 0)
         throw new ToliError(
             `refusing: the pre-commit hook ${shown} failed on the staged set; nothing was committed. Fix what it reports, then commit again:\n${output}`,
@@ -238,19 +244,20 @@ export function preCommitHook(attempt: Attempt, limit: HookLimit): void {
  * Run the repo's commit-msg hook on `message` and return the message as the hook left it; refuse when the hook exits
  * non-zero. It runs from the checkout root with GIT_INDEX_FILE at the private index, so a hook that reads the staged
  * set (`git diff --cached`) sees exactly the commit being made. A missing or non-executable hook is skipped, as git
- * skips it. A hook still running at `limit` is stopped and the commit refused.
+ * skips it. The hook runs in a process group of its own; one still running at `limit` is stopped with everything it
+ * started and the commit refused.
  */
 export function commitMsgHook(attempt: Attempt, message: string, limit: HookLimit): string {
     const hook = hookPath(attempt, "commit-msg");
     if (!executable(hook)) return message;
     const file = attempt.file("COMMIT_EDITMSG");
     writeFileSync(file, `${message}\n`);
-    const result = run([hook, file], {
+    const result = runGroupSync([hook, file], {
         cwd: attempt.dir,
         env: { GIT_INDEX_FILE: attempt.index, GIT_EDITOR: ":" },
         ...timeout(limit),
     });
-    if (result.timedOut) throw timedOut("commit-msg", hook, limit, tail(`${result.stdout}${result.stderr}`));
+    if (result.timedOut) throw timedOut("commit-msg", hook, limit, result);
     if (result.code !== 0)
         throw new ToliError(
             `refusing: the commit-msg hook ${hook} rejected the message; nothing was committed:\n${tail(`${result.stdout}${result.stderr}`)}`,

@@ -305,12 +305,13 @@ export type TeeResult = { code: number; timedOut: boolean };
 
 /**
  * Run a program streaming its stdout/stderr live to this process's (like runInherit) and appending both to `logPath`.
- * `onStart` gets the child's pid once it is running; past `timeoutMs` the child is sent SIGTERM.
+ * `onStart` gets the child's pid once it is running; past `timeoutMs` the child is sent SIGTERM, or `onTimeout` gets its
+ * pid instead (a caller that stops the child's whole tree: the caller then waits for that stop itself).
  */
 export async function runTee(
     cmd: string[],
     logPath: string,
-    options: RunOptions & { onStart?: (pid: number) => void } = {},
+    options: RunOptions & { onStart?: (pid: number) => void; onTimeout?: (pid: number) => void } = {},
 ): Promise<TeeResult> {
     const program = cmd[0];
     if (program === undefined) throw new Error("runTee: empty command");
@@ -337,7 +338,8 @@ export async function runTee(
                 ? undefined
                 : setTimeout(() => {
                       timedOut = true;
-                      proc.kill("SIGTERM");
+                      if (options.onTimeout === undefined) proc.kill("SIGTERM");
+                      else options.onTimeout(proc.pid);
                   }, options.timeoutMs);
         const pump = async (stream: ReadableStream<Uint8Array>, sink: NodeJS.WriteStream): Promise<void> => {
             for await (const chunk of stream) {

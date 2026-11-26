@@ -162,7 +162,7 @@ export async function superviseRecipe(
         runaway(
             `ran ${minutesText(ranMs, minuteMs)}${queued}, over ${RUNAWAY_FACTOR} times its estimate of ` +
                 `${minutesText(estimateMs, minuteMs)} (the longest of its recent passes), with no new output for ` +
-                `${RUNAWAY_QUIET_MINUTES} minutes; stopped it`,
+                `${RUNAWAY_QUIET_MINUTES} minutes; stopped its whole process group`,
         );
     };
     const output = setInterval(() => {
@@ -188,7 +188,8 @@ export async function superviseRecipe(
         if (at - failing.since >= failingMs)
             runaway(
                 `printed failures for ${minutesText(at - failing.since, minuteMs)} (since ` +
-                    `${new Date(failing.since).toISOString()}); stopped it rather than let a red gate finish`,
+                    `${new Date(failing.since).toISOString()}); stopped its whole process group rather than let a ` +
+                    "red gate finish",
             );
     }, pollMs);
     const stopWatch = watchStall(
@@ -196,7 +197,9 @@ export async function superviseRecipe(
         record.stallMinutes,
         minuteMs,
         () => {
-            const reason = `no new output, file change or CPU use for ${record.stallMinutes} minutes; stopped it`;
+            const reason =
+                `no new output, file change or CPU use for ${record.stallMinutes} minutes; stopped its whole ` +
+                "process group";
             logDecision(record, "stall", `${record.recipe} at ${short(record.sha)}: ${reason}`);
             stop("stalled", reason);
         },

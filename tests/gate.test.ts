@@ -150,6 +150,7 @@ describe("gate", () => {
         const record = records(box).find((entry) => entry.recipe === silent);
         expect(record?.status).toBe("stalled");
         expect(record?.reason).toContain("no new output");
+        expect(record?.reason).toContain("stopped its whole process group");
         expect(readFileSync(record?.log ?? "", "utf8")).not.toContain("never");
         expect(gatesLog(box)).toMatch(/ app [0-9a-f]{12} stall: /);
     });

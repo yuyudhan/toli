@@ -124,8 +124,9 @@ idempotent, and it must check that it is the right moment (e.g. skip a task anot
 foreground of `bin/toli task done|drop`, so keep it quick.
 
 A missing hook is skipped. A hook that is not executable is skipped with a note. A failing or slow hook (5-minute
-limit) is reported on stderr and never fails the toli command. Hook output goes to stderr (the tick log), never to
-stdout. Keep tick hooks fast: they run every minute.
+limit) is reported on stderr and never fails the toli command. A hook runs in a process group of its own; one past its
+limit is stopped with that whole group and everything it started (SIGTERM, SIGKILL after 10 s), so nothing it left
+behind runs on. Hook output goes to stderr (the tick log), never to stdout. Keep tick hooks fast: they run every minute.
 
 ## Moving to another machine
 

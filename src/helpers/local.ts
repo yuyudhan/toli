@@ -1,7 +1,8 @@
 import { accessSync, constants, existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { paths } from "../core/paths.ts";
-import { run, warn } from "../core/util.ts";
+import { warn } from "../core/util.ts";
+import { runGroupSync } from "../jawans/group-run.ts";
 
 const LOCAL_README = `# local/ — this machine's private helpers
 
@@ -32,6 +33,8 @@ const HOOK_TIMEOUT_MS = 5 * 60 * 1000;
  * Run local/hooks/<name> when it exists and is executable, with the toli root as $1 (then `args`) and the root as
  * cwd. A hook is optional: absence is silent, and a non-executable file, a failure or a timeout is reported on
  * stderr but never fails the command that ran it. Hook output goes to stderr so it cannot corrupt a command's stdout.
+ * A hook runs in a process group of its own, and one still running at HOOK_TIMEOUT_MS is stopped with everything it
+ * started (src/jawans/group-run.ts).
  */
 export function runHook(name: HookName, args: string[] = []): void {
     const file = join(paths.localHooksDir(), name);
@@ -43,10 +46,15 @@ export function runHook(name: HookName, args: string[] = []): void {
             warn(`toli: local/hooks/${name} is not executable; skipped (chmod +x to enable it)`);
             return;
         }
-        const result = run([file, paths.root(), ...args], { cwd: paths.root(), timeoutMs: HOOK_TIMEOUT_MS });
+        const result = runGroupSync([file, paths.root(), ...args], { cwd: paths.root(), timeoutMs: HOOK_TIMEOUT_MS });
         const output = `${result.stdout}${result.stderr}`.trimEnd();
         if (output !== "") warn(output);
-        if (result.code !== 0) warn(`toli: local/hooks/${name} exited ${result.code}; continuing`);
+        if (result.timedOut)
+            warn(
+                `toli: local/hooks/${name} ran past its ${HOOK_TIMEOUT_MS / 60_000} min limit and was stopped with ` +
+                    "its whole process group, every process it started; continuing",
+            );
+        else if (result.code !== 0) warn(`toli: local/hooks/${name} exited ${result.code}; continuing`);
     } catch (error) {
         warn(`toli: local/hooks/${name} failed: ${error instanceof Error ? error.message : String(error)}; continuing`);
     }

@@ -104,6 +104,12 @@ one. See docs/releasing.md.
 
 ### Fixed
 
+- A commit hook (`bin/toli commit`'s pre-commit and commit-msg) or a `local/hooks/` script stopped at its time limit
+  no longer leaves what it started running: only the hook itself was killed, so a `cargo test` under it kept its
+  compilers (and the heavy-build slot its `bin/toli build-slot` held) busy, orphaned. The hook now runs in a process
+  group of its own, and the stop takes the whole group and every process it started (SIGTERM, SIGKILL after 10 s),
+  returning only once none is left; Ctrl-C or a closed terminal stops it the same way. The refusal, and a gate's
+  stall or runaway reason, say the whole process group was stopped (docs/projects.md "Git hooks").
 - `bin/toli pr create` no longer re-titles or edits an existing pull request when the checkout is on another branch
   than the one meant: it refuses, naming the open pull request's URL and head, when one is already open from that
   head (GitHub, GitLab and Bitbucket), and edits it only with `--update`, which says so. `--head <branch>` opens the

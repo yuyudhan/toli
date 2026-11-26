@@ -178,6 +178,10 @@ export async function execCommand(argv: string[]): Promise<number> {
                     cwd: paths.root(),
                     ...(timeoutMs === undefined ? {} : { timeoutMs }),
                     env: { [ISSUED_BY_ENV]: from, [ISSUED_TASK_ENV]: task ?? undefined },
+                    // At the time limit omp and everything it started are stopped, not omp alone.
+                    onTimeout: () => {
+                        if (root !== null) stopping.push(stopTree(root, HARNESS_STOP_GRACE_MS));
+                    },
                     onStart: (started) => {
                         root = { pid: started, spawnedAtMs: Date.now() };
                         updateRun(jawan.id, (record) => {
