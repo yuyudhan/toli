@@ -99,7 +99,10 @@ one step, byte for byte; from a shell, only ever pass a brief through a quoted h
 unquoted `<<EOF` or a double-quoted argument runs the brief's backticks as commands (docs/cli.md "Tasks").
 
 If `bin/toli project setup <project>` would flag the delivery mode or the notes as missing (digest says the project
-needs setup), still dispatch the request, and offer `/setup-project <project>` in the same reply.
+needs setup), still dispatch the request, and offer `/setup-project <project>` in the same reply. A project with no
+build check declared (`check` null in `bin/toli project list --json`; its commits and pushes warn) gets the question
+in that same reply: "what command proves <project> builds?", with the command `bin/toli project setup <project>`
+suggests; record the answer with `bin/toli project set <project> --check "<command>"` (docs/projects.md "Build check").
 
 **Live-stack projects** (`liveStack: true` in `bin/toli project list --json`; docs/projects.md "Live-stack mode"):
 this machine's jawans all code in the one shared checkout against its running dev stack, so give the machine several
@@ -120,7 +123,10 @@ Every brief's `## Goal` tells the jawan when it is done, so it loops (plan, act,
   that is long or multi-step (an audit across many files, a reproduction that needs the stack running).
 - **Short form** (Objective, Stop when = the exact questions the report answers): scouts and quick lookups.
 - Objective: one concrete outcome in one sentence, taken from the user's words; never "improve" or "look into".
-- Validate: a literal command, runnable as-is. Take the test or smoke command from `data/projects/<project>/notes.md`
+- Validate: a literal command, runnable as-is. Ship work always starts with the project's declared build check,
+  `bin/toli project check <project>` (`--task <T-id>` per-task), and adds the full production build (e.g.
+  `docker build .`) when the task touches build files (Makefile, Dockerfile, `.dockerignore`, CI config, dependency
+  manifests). Then the test or smoke command from `data/projects/<project>/notes.md`
   (or the project's AGENTS.md), narrowed to the files touched when the notes say how, plus any check the task adds
   (a curl, a CLI call). Unknown or flaky? Dispatch a scout first whose Stop when is "the report names the exact
   Validate command for this task, shows it running green on the current code, and names a machine-checkable Stop

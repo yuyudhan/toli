@@ -8,6 +8,16 @@ one. See docs/releasing.md.
 
 ### Added
 
+- Every project declares a build check, the one command that proves it builds (`bin/toli project set <p> --check
+"<command>"`, e.g. `go build ./... && go vet ./... && go test ./...`, plus `docker build .` for a repo that ships an
+  image), and no jawan's work lands or leaves without it passing on exactly those files. `bin/toli project check <p>`
+  runs it on the checkout's files once per tree (a sealed gate pass, reused, never rerun on the same files);
+  `bin/toli commit` refuses files it never passed on (a shared checkout's pass that held the committed files exactly
+  plus others' edits lands with a note naming them); `bin/toli push` runs it as a gate on HEAD's tree and pushes exactly
+  that commit; `bin/toli pr create` refuses a HEAD it did not pass on. A project without one still commits and pushes
+  with a loud warning, and `project setup` (with a command suggested from its Go, Node or Rust files), doctor and
+  digest list it. The brief and verify templates have every ship jawan and verifier run it, and the full production
+  build when a change touches build files (docs/projects.md "Build check", T3299).
 - `bin/toli fleet check` has a landing guard: work pushed, done, bundled or left in a clone that is not in its
   project's integration branch is offered to the rail (verify PASS on record), verified on another machine, asked for
   a PR (PR-only projects), or told to its machine once per tip, and named in the check and the hourly update once it

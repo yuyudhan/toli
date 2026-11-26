@@ -88,6 +88,7 @@ export function projectChecks(): Check[] {
     const missing = registered
         .filter((project) => !isGitRepo(paths.projectDir(project.name)))
         .map((project) => project.name);
+    const unchecked = registered.filter((project) => project.check === undefined).map((project) => project.name);
     return [
         missing.length === 0
             ? {
@@ -96,6 +97,14 @@ export function projectChecks(): Check[] {
                   detail: `${registered.length} clone${registered.length === 1 ? "" : "s"} present`,
               }
             : { level: "warn", name: "projects", detail: `registered but not cloned: ${missing.join(", ")}` },
+        // A project without a declared build check commits, pushes and opens PRs with no proof that it builds.
+        unchecked.length === 0
+            ? { level: "ok", name: "project-check", detail: "every project declares a build check" }
+            : {
+                  level: "warn",
+                  name: "project-check",
+                  detail: `no build check declared: ${unchecked.join(", ")} (bin/toli project setup <name> suggests one; bin/toli project set <name> --check "<command>")`,
+              },
     ];
 }
 

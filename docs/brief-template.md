@@ -50,8 +50,9 @@ Full form:
 
 - Objective: <one sentence, one concrete outcome; never "improve" or "look into">
 - Constraints / out of scope: <what must not change: APIs, files, dependencies; plus the Out of scope section below>
-- Validate: `<literal command, runnable as-is: the project's test or smoke command from the notes, plus any check
-this task adds>`
+- Validate: `<literal command, runnable as-is: for ship work always the project's declared build check, bin/toli
+project check <project> (check in bin/toli project list --json), then the project's test or smoke command from the
+notes, plus any check this task adds>`
 - Stop when: <a machine-checkable state, e.g. "Validate exits 0 with 0 skipped and `curl -s <url>/health` prints
   ok">
 - Record: <where the result goes: the report below; scouts: data/projects/<project>/reports/<T-id>.md>
@@ -128,6 +129,12 @@ Browser: none
 - <observable result 1>
 - <observable result 2>
 - Run the project's tests (<command from notes>) and/or this smoke check: <command>.
+- <ship work> Run the project's declared build check, `bin/toli project check <project>` (per-task workspaces add
+  `--task <T-id>`), on your final files and paste its tail: `bin/toli commit` lands only files it passed on, and
+  `bin/toli push` and `pr create` refuse a HEAD it did not pass on. If the project declares none, say so in the report.
+- <ship work touching build files: Makefile, Dockerfile, `.dockerignore`, CI config, dependency manifests or lock
+  files> Also run the project's full production build (the shipped image's build, e.g. `docker build .`, or the CI
+  build steps), not only in-clone tests: a file `.dockerignore` strips breaks only that build.
 - <UI/API work: keep when the notes list `## URLs`, else drop> Check the logs (<log command or file from notes>)
   and show no new errors; verify <local URL from notes> with a headless browser (UI) or HTTP request (API) and paste
   what it returned.
@@ -173,7 +180,8 @@ spawn` run leaves open when it exits; a native subagent's stay open until you cl
   other jawans work in the same checkout, and `bin/toli commit` builds the commit from the branch tip, not from the
   shared index. If it refuses (a moved branch, a revert of a recent commit, a lock file that does not parse, a
   secret), fix the cause; never work around it.
-- Of toli's own commands, run only those the Landing section names, and only for task <T-id>. Never run
+- Of toli's own commands, run only `bin/toli project check <project>` and those the Landing section names, and only
+  for task <T-id>. Never run
   `bin/toli task add|start|answer|drop`, `bin/toli job`, `bin/toli delegate`, `bin/toli talk`, `bin/toli share`, or
   `bin/toli lead`.
 - Destructive, irreversible, or security-sensitive steps: stop and report instead of doing them.

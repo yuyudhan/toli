@@ -16,13 +16,15 @@ import { commitMsgHook, DEFAULT_HOOK_LIMIT, preCommitHook } from "./commit-hooks
 import { scanLeaks } from "./commit-leaks.ts";
 import { checkMergeResult, cleanMerge, keepMerged, type Merge } from "./commit-merge.ts";
 import { parseHunks } from "./diff-hunks.ts";
+import { type CheckCover, requireCommitCheck } from "./project-check.ts";
 
 /**
  * The commit built on `parent` before any ref moves; `merge` is the clean merge it starts from, if any, `amended`
  * the paths that merge changes which the commit changes again on top of its result (recorded as `Merge-amended:`),
  * `kept` the named paths that merge changes whose staged copy was the branch tip's, so the merge result was kept
- * (keepMerged), and `patched` the paths the `--patch` diffs change on top of that start (their working-tree files
- * were not read).
+ * (keepMerged), `patched` the paths the `--patch` diffs change on top of that start (their working-tree files were
+ * not read), and `check` the pass of the project's declared check it lands on (null when the request carries no
+ * check).
  */
 export type Built = {
     sha: string;
@@ -32,6 +34,7 @@ export type Built = {
     amended: string[];
     kept: string[];
     patched: string[];
+    check: CheckCover | null;
 };
 
 /** `attempt.gitOk` for a `-z` path listing, untrimmed (see nulPaths in core/git.ts). */
@@ -94,6 +97,8 @@ export function buildCommit(request: CommitRequest, parent: string, label: strin
         const stray = own.filter((file) => !named.has(file));
         if (stray.length > 0)
             throw new ToliError(`refusing: the staged set changes paths that were not named: ${stray.join(", ")}`);
+        // Before the slower checks and hooks: a commit lands only on files its project's declared check passed on.
+        const check = request.check === undefined ? null : requireCommitCheck(request.check, dir, tree, files);
         const conflicts = merge?.conflicts ?? [];
         // Merge-changed paths the commit changes again on top of the merge result (an evil merge: a refreshed lock
         // file, fixes to files the ref added, an allowlist entry the merge left stale). A resolved merge, conflicted
@@ -165,7 +170,7 @@ export function buildCommit(request: CommitRequest, parent: string, label: strin
             throw new ToliError(`git commit-tree failed: ${(created.stderr || created.stdout).trim()}`);
         const sha = created.stdout.trim();
         const patched = own.filter((file) => fromPatch.includes(file));
-        return { sha, subject: message.split("\n")[0] ?? "", files, merge, amended, kept, patched };
+        return { sha, subject: message.split("\n")[0] ?? "", files, merge, amended, kept, patched, check };
     } finally {
         attempt.dispose();
     }

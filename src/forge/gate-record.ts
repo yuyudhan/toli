@@ -37,8 +37,13 @@ export type GateRecord = {
     project: string;
     /** The commit the gate ran at (informational; the result belongs to `tree`). */
     sha: string;
-    /** The tree of that commit: what the gate tested. */
+    /**
+     * What the gate tested: the tree of that commit, or with `files` the tree of the checkout's files as they were
+     * (filesTree in src/core/git.ts, `bin/toli check` before a commit).
+     */
     tree: string;
+    /** Set when the gate ran on the checkout's files, uncommitted changes included, rather than exactly HEAD. */
+    files?: true;
     recipe: string;
     /** The checkout the gate runs in (the one `bin/toli push` uses). */
     dir: string;
@@ -221,6 +226,25 @@ export function runningGates(): GateRecord[] {
         );
 }
 
+/**
+ * The recipe's proven passes in `project` on every tree, newest first. Record files are <tree>-<recipe hash>.json, so
+ * the recipe's records share that suffix; an unreadable store reads as none.
+ */
+export function recipePasses(project: string, recipe: string): GateRecord[] {
+    const dir = paths.gatesDir(project);
+    const suffix = basename(recordFile(project, "", recipe));
+    let names: string[];
+    try {
+        names = readdirSync(dir).filter((name) => name.endsWith(suffix));
+    } catch {
+        return [];
+    }
+    return names
+        .map((name) => readRecord(join(dir, name)))
+        .filter((record): record is GateRecord => provenPass(record, project, record?.tree ?? "", recipe))
+        .sort((a, b) => (b.endedAt ?? "").localeCompare(a.endedAt ?? ""));
+}
+
 /** How many of a recipe's latest passes its estimate takes the longest of. */
 const ESTIMATE_PASSES = 10;
 
@@ -231,19 +255,7 @@ const ESTIMATE_PASSES = 10;
  * heavy build passes in a fraction of the time of one that runs it), and a run that does the heavy work is no runaway.
  */
 export function recipeEstimateMs(project: string, recipe: string): number | undefined {
-    const dir = paths.gatesDir(project);
-    // Record files are <tree>-<recipe hash>.json: the recipe's records on every tree share this suffix.
-    const suffix = basename(recordFile(project, "", recipe));
-    let names: string[];
-    try {
-        names = readdirSync(dir).filter((name) => name.endsWith(suffix));
-    } catch {
-        return undefined;
-    }
-    const passes = names
-        .map((name) => readRecord(join(dir, name)))
-        .filter((record): record is GateRecord => provenPass(record, project, record?.tree ?? "", recipe))
-        .sort((a, b) => (b.endedAt ?? "").localeCompare(a.endedAt ?? ""))
+    const passes = recipePasses(project, recipe)
         .slice(0, ESTIMATE_PASSES)
         .map((record) => record.recipeMs ?? Date.parse(record.endedAt ?? "") - Date.parse(record.startedAt))
         .filter((ms) => Number.isFinite(ms) && ms > 0);

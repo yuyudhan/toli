@@ -383,6 +383,49 @@ commits behind main between releases.
   `project list` shows `catch-up=no`, the checks and the trailer (`catchUp`, `catchUpChecks`, `catchUpTrailer` in
   `--json`).
 
+## Build check
+
+Every project declares one command that proves it builds, and toli runs it before any jawan's work lands or leaves the
+machine:
+
+    bin/toli project set <p> --check "<command>"     declare it (none clears it); per machine, in data/projects.json
+    bin/toli project check <p> [--task T<n>]         run it on the checkout's files as they are, once per tree
+
+- **What it is.** The project's full build and tests as its production build runs them, not only in-clone tests. For a
+  Go service `go build ./... && go vet ./... && go test ./...`; a Node app `npm run build && npm test`; a Rust
+  workspace `cargo check --workspace` plus its tests. A repo that ships a container image builds the image too
+  (`docker build .`): the image is built from what `.dockerignore` lets in, so a file it strips (a `go.sum`, a lock
+  file) breaks only that build, which an in-clone build never sees. Heavy steps go through `bin/toli build-slot --`
+  as usual; a live-stack project declares its scoped tests and Health check, the stack's one shared build staying as
+  it is.
+- **Once per tree.** The check runs as a gate ([delivery.md](delivery.md#gates-long-checks-run-once-per-tree)): in one
+  heavy-build slot, keyed on the git tree of the exact files it ran on, its pass sealed by this installation's gate
+  runner. The same files never run it twice: a pass at `project check` is reused by the commit, by `bin/toli push`
+  and by `pr create`. A failed, stopped or forged run never counts, and a pass whose files changed while it ran is
+  recorded failed.
+- **Commit.** `bin/toli commit` lands only files the check passed on: a pass on exactly the tree being committed, or,
+  in a shared same-branch checkout, a pass on the checkout's files that held every committed file exactly as committed
+  plus other jawans' uncommitted edits. The second prints which other paths the pass included; the exact commit is
+  then checked again by the push gate before it leaves the machine (a second checkout to check it alone would break
+  hard rule 5). Anything else is refused with the command to run: `run bin/toli project check <p> in the checkout
+first`. A pass on other files (an edit after the check) does not count. Merge commits (`--merge`) are not checked at
+  commit: the checkout never holds the merged tree; their push is.
+- **Push.** Every branch push (`bin/toli push`, the catch-up's too) runs the check as a gate on HEAD's tree first,
+  waiting for a shared checkout to match HEAD as `--gate` does, and pushes exactly the commit it passed on. A
+  `--gate "<recipe>"` of another recipe runs after it. A tag push runs no gate (it tags a commit already gated). A box
+  that cannot run the check sets `--catch-up-push no` and leaves pushing to one that can.
+- **PR/MR.** `bin/toli pr create` refuses until the check passed on the tree of the local HEAD the PR shows (`bin/toli
+push` leaves that pass behind). no-mistakes runs push through its own gate: its brief runs `bin/toli project check
+  <p>` on the clean checkout first ([toli-nm skill](../.omp/skills/toli-nm/SKILL.md)).
+- **Verifier.** The verify brief has the verifier rerun the declared check on the exact commit it lands, and, when the
+  change touches build files (Makefile, Dockerfile, `.dockerignore`, CI config, dependency manifests), the project's
+  full production build ([verify-brief-template.md](verify-brief-template.md)).
+- **None declared.** Commits, pushes and PRs still go ahead, each with a loud `WARNING: <p> declares no build check`
+  line; `bin/toli project setup <p>` shows a missing `check` item with a command suggested from the repo's build files
+  (Go, Node, Rust; and the image build when it has a Dockerfile), doctor warns with the list, and digest counts the
+  project among those that need setup. Setup only suggests: the user confirms the command, nothing is enforced
+  silently.
+
 ## Setting up an existing project
 
 Projects registered before the interview, imported clones, and notes that drifted get the same treatment:
@@ -408,6 +451,7 @@ Example:
 | `forge-auth`  | `gh`/`glab` are authenticated, or Bitbucket credentials exist (single project) |
 | `no-mistakes` | the clone has the `no-mistakes` remote (gate mode)                             |
 | `hooks`       | each git hook the repo declares is installed ([git hooks](#git-hooks))         |
+| `check`       | a build check is declared ([build check](#build-check)), or one is suggested   |
 | `notes`       | `data/projects/<name>/notes.md` exists                                         |
 | `test`        | a test command in the notes (a `- Test:` line, or any backticked test command) |
 | `smoke`       | a smoke command in the notes                                                   |

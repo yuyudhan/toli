@@ -16,7 +16,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readSync, statSync } from "
 import { resolve } from "node:path";
 import { bunCommand } from "../core/bun-argv.ts";
 import { type Machine, machineSettings } from "../core/config.ts";
-import { checkoutDirty, git, headSha, treeSha } from "../core/git.ts";
+import { checkoutDirty, filesTree, git, headSha, treeSha } from "../core/git.ts";
 import { paths } from "../core/paths.ts";
 import { now, out, pidAlive, ToliError, warn, withLock, writeJsonAtomic } from "../core/util.ts";
 import { diskBeforeGate } from "../fleet/disk-before-work.ts";
@@ -114,7 +114,9 @@ function startRunner(file: string, record: GateRecord): GateRecord {
 
 /**
  * `stallMinutes` left out: config/machine.json capacity.gateStallMinutes (default 30). `waitUntil` (epoch ms): a
- * checkout that differs from HEAD is waited on until then (untilExactHead) instead of refused at once.
+ * checkout that differs from HEAD is waited on until then (untilExactHead) instead of refused at once. `files`: run on
+ * the checkout's files as they are, uncommitted changes included (`bin/toli check` before a commit), keyed on their
+ * tree (filesTree), instead of refusing a checkout that is not exactly HEAD.
  */
 export type GateRun = {
     project: string;
@@ -122,6 +124,7 @@ export type GateRun = {
     recipe: string;
     stallMinutes?: number | undefined;
     waitUntil?: number;
+    files?: true;
     json: boolean;
 };
 
@@ -193,16 +196,18 @@ export function changesText(changes: string[]): string {
 }
 
 /**
- * Run a gate at the checkout's HEAD, cached by tree: skip it when it already passed on this tree (at any commit), attach
- * when it is running, wait while toli is stopping it (src/forge/gate-owner.ts: a stopped gate is never joined), else
- * start it under a detached runner and attach. Resolves to the gate's final record.
+ * Run a gate at the checkout's HEAD (or on its files, `files`), cached by tree: skip it when it already passed on this
+ * tree (at any commit), attach when it is running, wait while toli is stopping it (src/forge/gate-owner.ts: a stopped
+ * gate is never joined), else start it under a detached runner and attach. Resolves to the gate's final record.
  */
 export async function runGate(input: GateRun): Promise<GateRecord> {
     const say = input.json ? warn : out;
     const changes =
-        input.waitUntil === undefined
-            ? checkoutChanges(input.dir)
-            : await untilExactHead(input.dir, input.waitUntil, say);
+        input.files === true
+            ? null
+            : input.waitUntil === undefined
+              ? checkoutChanges(input.dir)
+              : await untilExactHead(input.dir, input.waitUntil, say);
     if (changes !== null)
         throw new ToliError(
             `refusing to run the gate: ${input.dir} differs from its HEAD commit (${changesText(changes)})` +
@@ -210,7 +215,7 @@ export async function runGate(input: GateRun): Promise<GateRecord> {
                 "belong to any commit and could not be reused; commit them (or set them aside) first",
         );
     const sha = headSha(input.dir);
-    const tree = treeSha(input.dir);
+    const tree = input.files === true ? filesTree(input.dir) : treeSha(input.dir);
     const file = recordFile(input.project, tree, input.recipe);
     const run = currentRun();
     // A gate this run would start, not one that passed or runs already, needs free disk first (T3133): its build
@@ -250,6 +255,7 @@ export async function runGate(input: GateRun): Promise<GateRecord> {
                 project: input.project,
                 sha,
                 tree,
+                ...(input.files === true ? { files: true as const } : {}),
                 recipe: input.recipe,
                 dir: input.dir,
                 status: "running",

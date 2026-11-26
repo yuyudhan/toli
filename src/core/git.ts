@@ -1,4 +1,5 @@
-import { existsSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type RunResult, run, ToliError } from "./util.ts";
 
@@ -78,6 +79,34 @@ export function treeSha(dir: string, rev = "HEAD"): string {
     throw new ToliError(
         `git ${args.join(" ")} in ${dir} succeeded twice but printed ${printed === "" ? "nothing" : `"${printed}"`} instead of a tree sha`,
     );
+}
+
+/**
+ * The tree object of the checkout's files as they are now: every tracked file's working-tree content and every
+ * untracked file that is not ignored, as `git add --all` stages them; the tree a commit of everything would have.
+ * Equal to treeSha(dir) exactly when the checkout is clean. Built in a private copy of the index (its stat cache spares
+ * rehashing unchanged files), so the shared index is never written and other jawans' staging is untouched.
+ */
+export function filesTree(dir: string): string {
+    const scratch = mkdtempSync(join(tmpdir(), "toli-files-"));
+    const index = join(scratch, "index");
+    const inPrivate = (args: string[]): string => {
+        const result = run(["git", "-C", dir, ...args], { env: { GIT_INDEX_FILE: index } });
+        if (result.code !== 0)
+            throw new ToliError(`git ${args.join(" ")} failed in ${dir}: ${(result.stderr || result.stdout).trim()}`);
+        return result.stdout.trim();
+    };
+    try {
+        const shared = gitOk(dir, ["rev-parse", "--path-format=absolute", "--git-path", "index"]);
+        if (existsSync(shared)) copyFileSync(shared, index);
+        else inPrivate(["read-tree", "HEAD"]);
+        inPrivate(["add", "--all"]);
+        const tree = inPrivate(["write-tree"]);
+        if (!SHA.test(tree)) throw new ToliError(`git write-tree in ${dir} printed "${tree}" instead of a tree sha`);
+        return tree;
+    } finally {
+        rmSync(scratch, { recursive: true, force: true });
+    }
 }
 
 /** `git <args>` asked a yes/no question by exit status: 0 no, 1 yes, anything else an error. */

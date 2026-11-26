@@ -7,8 +7,9 @@
 // part of a hook, and only the hook knows which of its steps is the gate, so the reason says whether it asks.
 import { readFileSync } from "node:fs";
 import { headSha, resolveSha, treeSha } from "../core/git.ts";
-import { out, warn } from "../core/util.ts";
+import { out, ToliError, warn } from "../core/util.ts";
 import { activeHookPath } from "../projects/hooks.ts";
+import { declaredCheck, warnNoCheck } from "../projects/project-check.ts";
 import { changesText, checkoutChanges, type GateRun, gateForPush } from "./gate.ts";
 import { logDecision, provenPass, readRecord, recordFile, short } from "./gate-record.ts";
 
@@ -163,32 +164,73 @@ export function tagPushHookDecision(project: string, dir: string, hook: string, 
 }
 
 /**
- * `push --gate`: run the gate until it passed on HEAD's tree (gateForPush), then return what the push needs. `env`
+ * `push --gate`: run the gate until it passed on HEAD's tree (gateForPush), then return what the push needs. `sha` is
+ * the commit whose tree the gate passed on: the push pushes exactly it, never a branch tip that moved since. `env`
  * (TOLI_GATE_PROJECT, _SHA, _TREE, _RECIPE) tells the push's hooks which gate passed; a hook must still ask
  * `bin/toli gate check`, since anyone can set the variables. `skipHookAt` is the gated commit when the active pre-push
  * hook would only repeat the gate there (pushHookDecision): the push must then push exactly that sha with
  * `--no-verify`. Either way the decision is printed, and a skip is logged as `hook-skip` in logs/gates.log. `gatedAt`
  * is the gated commit when the hook still runs but asks `gate check`, so its gate step skips on the pass the gate just
- * sealed: the push then pushes exactly that sha and never queues again for the slot the gate held (T28); the hook
- * takes one only at a heavy step it still runs (runCheckInSlot).
+ * sealed: the push then never queues again for the slot the gate held (T28); the hook takes one only at a heavy step
+ * it still runs (runCheckInSlot).
  */
 export async function gatePush(
     input: GateRun,
     waitMinutes: number,
-): Promise<{ env: Record<string, string>; skipHookAt: string | null; gatedAt: string | null }> {
+): Promise<{ sha: string; env: Record<string, string>; skipHookAt: string | null; gatedAt: string | null }> {
     const { project, dir, recipe } = input;
     const gate = await gateForPush(input, waitMinutes);
     const sha = headSha(dir);
+    if (treeSha(dir, sha) !== gate.tree)
+        throw new ToliError(
+            `refusing to push: HEAD moved to ${short(sha)} (another tree) right after the gate passed on ${short(gate.sha)}; run the push again`,
+        );
     const env = { TOLI_GATE_PROJECT: project, TOLI_GATE_SHA: sha, TOLI_GATE_TREE: gate.tree, TOLI_GATE_RECIPE: recipe };
     const hook = activeHookPath(dir, "pre-push");
-    if (hook === null) return { env, skipHookAt: null, gatedAt: null };
+    if (hook === null) return { sha, env, skipHookAt: null, gatedAt: null };
     const decision = pushHookDecision({ project, dir, recipe, sha });
     if (!decision.skip) {
         out(`push: running the pre-push hook: ${decision.reason}`);
-        const asks = ASKS_GATE_CHECK.test(readFileSync(hook, "utf8")) && treeSha(dir, sha) === gate.tree;
-        return { env, skipHookAt: null, gatedAt: asks ? sha : null };
+        const asks = ASKS_GATE_CHECK.test(readFileSync(hook, "utf8"));
+        return { sha, env, skipHookAt: null, gatedAt: asks ? sha : null };
     }
     logDecision({ project, sha }, "hook-skip", decision.message);
     out(`push: ${decision.message}`);
-    return { env, skipHookAt: sha, gatedAt: null };
+    return { sha, env, skipHookAt: sha, gatedAt: null };
+}
+
+/** What a branch push needs from its gates (gatePush); `sha` null when no gate ran. */
+export type GatedPush = {
+    sha: string | null;
+    env: Record<string, string>;
+    skipHookAt: string | null;
+    gatedAt: string | null;
+};
+
+/**
+ * Every gate a branch push of `project` runs (T3299): its declared build check (`project set --check`), then `extra`
+ * (`--gate "<recipe>"`) when that is another recipe, each until it passed on HEAD's tree; the push then carries
+ * exactly the commit both passed on. A project that declares none pushes with a loud warning, gated by `extra` alone.
+ */
+export async function pushGates(
+    project: string,
+    dir: string,
+    extra: string | undefined,
+    waitMinutes: number,
+): Promise<GatedPush> {
+    const declared = declaredCheck(project);
+    if (declared === null) warnNoCheck(project, "push");
+    const own = declared ?? undefined;
+    const checked =
+        own !== undefined && extra !== undefined && extra !== own
+            ? await gateForPush({ project, dir, recipe: own, json: false }, waitMinutes)
+            : null;
+    const recipe = extra ?? own;
+    if (recipe === undefined) return { sha: null, env: {}, skipHookAt: null, gatedAt: null };
+    const gate = await gatePush({ project, dir, recipe, json: false }, waitMinutes);
+    if (checked !== null && treeSha(dir, gate.sha) !== checked.tree)
+        throw new ToliError(
+            `refusing to push: HEAD moved to ${short(gate.sha)} (another tree) after ${own} passed on ${short(checked.sha)}; run the push again`,
+        );
+    return gate;
 }

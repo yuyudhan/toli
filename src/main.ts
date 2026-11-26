@@ -58,11 +58,11 @@ const USAGE = `usage: bin/toli <command> [args]
   project add <name> <git-url> [--mode commit|pr|no-mistakes]
   project ensure <name> <git-url> [--mode commit|pr|no-mistakes]
   project link <name> <path> [--mode commit|pr|no-mistakes]
-  project list [--json] | path <name>
+  project list [--json] | path <name> | check <name> [--task T<n>] [--json]
   project set <name> [--mode <m>] [--branch <b>|none] [--base-branch <b>|none] [--task-branch <pattern>|none]
               [--forge github|gitlab|bitbucket|none] [--forge-host <h>|none] [--workspace same-branch|branch-per-task|worktree-per-task] [--standing-push yes|no]
               [--standing-pr yes|no] [--live-stack yes|no] [--role full|verify-only] [--release-priority yes|no] [--slot-at-heavy-step yes|no]
-              [--hook-timeout <seconds>|none|default] [--catch-up yes|no|default] [--catch-up-checks <command>|none] [--catch-up-push yes|no]
+              [--hook-timeout <seconds>|none|default] [--check <command>|none] [--catch-up yes|no|default] [--catch-up-checks <command>|none] [--catch-up-push yes|no]
               [--catch-up-trailer '<Key>: <text>'|none] [--pause-during-builds <names>|none] [--stop-during-builds <names>|none]
               [--integration-branch <b>|none] [--rail <machine>|none] [--pr-only yes|no] [--keep]
   project set --all --workspace <strategy> [--keep]
@@ -179,10 +179,7 @@ const COMMANDS: Record<string, (argv: string[]) => number | Promise<number>> = {
         await digestCommand(argv);
         return 0;
     },
-    project: (argv) => {
-        projectCommand(argv);
-        return 0;
-    },
+    project: projectCommand,
     task: async (argv) => {
         await taskCommand(argv);
         return 0;

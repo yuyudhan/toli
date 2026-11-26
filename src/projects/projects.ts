@@ -1,13 +1,15 @@
-import { existsSync, readlinkSync, rmSync, unlinkSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { Args } from "../core/args.ts";
-import { git, gitOk, isGitRepo, unpushedBranches } from "../core/git.ts";
+import { git, isGitRepo } from "../core/git.ts";
 import { paths } from "../core/paths.ts";
 import { now, out, readJson, requireName, run, ToliError, withLock, writeJsonAtomic } from "../core/util.ts";
 import { bitbucketCloneAuth } from "../forge/bitbucket.ts";
+import { projectDropCommand } from "./drop.ts";
 import { ensureHooks } from "./hooks.ts";
 import { importClonesCommand } from "./import-clones.ts";
-import { isLinked, projectLinkCommand } from "./link.ts";
+import { projectLinkCommand } from "./link.ts";
 import { projectListCommand } from "./list.ts";
+import { projectCheckCommand } from "./project-check.ts";
 import { projectSetCommand } from "./set.ts";
 import { projectSetupCommand } from "./setup.ts";
 import {
@@ -48,6 +50,7 @@ export type HookTimeout = number | "none";
  * end (src/fleet/heavy-step-slot.ts).
  * `hookTimeoutSeconds`: how long each of the project's commit hooks may run under `bin/toli commit` (`none`: no
  * limit); absent, the machine's capacity.commitHookTimeoutSeconds applies (src/projects/commit-hooks.ts).
+ * `check`: the project's build check, the command that proves it builds (`project set --check`, project-check.ts).
  * `catchUp`: whether a new release tag starts a catch-up jawan here (absent: on; docs/projects.md "Release catch-up");
  * `catchUpChecks`: the quick checks that jawan runs after each merge (absent: the ones the project's notes name);
  * `catchUpPush`: false keeps every catch-up merge local on this machine (a box that cannot run the push gate);
@@ -80,6 +83,7 @@ export type Project = {
     releasePriority?: true;
     slotAtHeavyStep?: true;
     hookTimeoutSeconds?: HookTimeout;
+    check?: string;
     catchUp?: boolean;
     catchUpChecks?: string;
     catchUpPush?: false;
@@ -119,6 +123,7 @@ export function loadProjects(): Project[] {
             releasePriority,
             slotAtHeavyStep,
             hookTimeoutSeconds,
+            check,
             catchUp,
             catchUpChecks,
             catchUpPush,
@@ -146,6 +151,7 @@ export function loadProjects(): Project[] {
             ...(releasePriority === true ? { releasePriority: true as const } : {}),
             ...(slotAtHeavyStep === true ? { slotAtHeavyStep: true as const } : {}),
             ...(hookTimeoutSeconds === undefined ? {} : { hookTimeoutSeconds }),
+            ...(check ? { check } : {}),
             ...(typeof catchUp === "boolean" ? { catchUp } : {}),
             ...(catchUpChecks ? { catchUpChecks } : {}),
             ...(catchUpPush === false ? { catchUpPush } : {}),
@@ -315,50 +321,6 @@ function path(argv: string[]): void {
     out(paths.projectDir(project.name));
 }
 
-function drop(argv: string[]): void {
-    const args = new Args(argv, { booleans: ["delete-clone", "delete-data"] });
-    args.maxPositional(1);
-    const name = args.pos(0, "name");
-    findProject(name);
-    const dir = paths.projectDir(name);
-    // A linked checkout is the user's own: dropping it removes only toli's symlink, so its state never blocks a drop.
-    const linked = isLinked(name);
-    if (!linked && isGitRepo(dir)) {
-        const dirty = gitOk(dir, ["status", "--porcelain"]);
-        if (dirty !== "") throw new ToliError(`refusing: projects/${name} has uncommitted changes:\n${dirty}`);
-        const unpushed = unpushedBranches(dir);
-        if (unpushed.length > 0) {
-            throw new ToliError(`refusing: projects/${name} has unpushed commits on ${unpushed.join(", ")}`);
-        }
-    }
-    updateProjects((projects) => {
-        const index = projects.findIndex((entry) => entry.name === name);
-        if (index !== -1) projects.splice(index, 1);
-    });
-    const removed: string[] = [];
-    if (args.bool("delete-clone") && linked) {
-        const target = readlinkSync(dir);
-        unlinkSync(dir);
-        removed.push(`the symlink projects/${name} (its checkout ${target} is untouched)`);
-    } else if (args.bool("delete-clone") && existsSync(dir)) {
-        rmSync(dir, { recursive: true, force: true });
-        removed.push(`projects/${name}`);
-    }
-    const data = paths.projectDataDir(name);
-    if (args.bool("delete-data") && existsSync(data)) {
-        rmSync(data, { recursive: true, force: true });
-        removed.push(`data/projects/${name}`);
-    }
-    const kept = [
-        ...(isLinked(name) ? [`link kept at projects/${name} -> ${readlinkSync(dir)}`] : []),
-        ...(!isLinked(name) && existsSync(dir) ? [`clone kept at projects/${name}`] : []),
-        ...(existsSync(data) ? [`data kept at data/projects/${name}`] : []),
-    ];
-    out(
-        `dropped ${name}${removed.length > 0 ? ` and deleted ${removed.join(" and ")}` : ""}${kept.length > 0 ? ` (${kept.join("; ")})` : ""}`,
-    );
-}
-
 const PROJECT_SUBCOMMANDS: Record<string, (argv: string[]) => void> = {
     add,
     ensure,
@@ -367,13 +329,16 @@ const PROJECT_SUBCOMMANDS: Record<string, (argv: string[]) => void> = {
     path,
     set: projectSetCommand,
     setup: projectSetupCommand,
-    drop,
+    drop: projectDropCommand,
     import: importClonesCommand,
 };
 
-export function projectCommand(argv: string[]): void {
+/** `bin/toli project <sub> ...`: the exit code (`project check` resolves to it; the rest throw on failure, at once). */
+export function projectCommand(argv: string[]): number | Promise<number> {
     const [sub, ...rest] = argv;
+    if (sub === "check") return projectCheckCommand(rest);
     const handler = sub !== undefined && Object.hasOwn(PROJECT_SUBCOMMANDS, sub) ? PROJECT_SUBCOMMANDS[sub] : undefined;
-    if (!handler) throw new ToliError("usage: toli project add|ensure|link|list|path|set|setup|drop|import");
+    if (!handler) throw new ToliError("usage: toli project add|ensure|link|list|path|check|set|setup|drop|import");
     handler(rest);
+    return 0;
 }

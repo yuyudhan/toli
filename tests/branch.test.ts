@@ -77,6 +77,7 @@ describe("fixed working branch", () => {
                 releasePriority: false,
                 slotAtHeavyStep: false,
                 hookTimeoutSeconds: null,
+                check: null,
                 catchUp: null,
                 catchUpChecks: null,
                 catchUpPush: true,

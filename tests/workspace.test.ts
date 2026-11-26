@@ -244,7 +244,8 @@ describe("worktree-per-task", () => {
             stdout: "pipe",
             stderr: "pipe",
         });
-        expect(inside.stderr.toString()).toBe("");
+        // Nothing on stderr but the warning every commit of a project without a declared build check prints (T3299).
+        expect(inside.stderr.toString()).toMatch(/^toli: WARNING: app declares no build check[^\n]*\n$/);
         expect(box.git(worktree, ["log", "-1", "--format=%s"])).toBe("more");
 
         writeFileSync(join(box.root, "projects", ".worktrees", "app", "T3", "wip.txt"), "wip\n");

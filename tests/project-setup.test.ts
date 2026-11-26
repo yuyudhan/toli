@@ -120,6 +120,7 @@ describe("project setup", () => {
     test("notes sections, commands and freshness are checked; a complete project is set up", () => {
         const box = registered();
         box.ok(["project", "set", "app", "--mode", "commit", "--branch", "main", "--workspace", "same-branch"]);
+        box.ok(["project", "set", "app", "--check", "make build"]);
         const file = notes(box, "app", "# app\n\n## Commands\n\n- `bun install`\n");
         expect(status(setup(box, "app"))).toMatchObject({
             delivery: "ok",
@@ -155,13 +156,13 @@ describe("project setup", () => {
     test("--all lists only projects with gaps", () => {
         const box = registered();
         withProject(box, "done");
-        box.ok(["project", "set", "done", "--mode", "commit", "--workspace", "same-branch"]);
+        box.ok(["project", "set", "done", "--mode", "commit", "--workspace", "same-branch", "--check", "make build"]);
         notes(box, "done", FULL_NOTES);
         const needing = JSON.parse(box.ok(["project", "setup", "--all", "--json"])) as {
             name: string;
             missing: string[];
         }[];
-        expect(needing).toEqual([{ name: "app", missing: ["delivery", "workspace", "notes"] }]);
+        expect(needing).toEqual([{ name: "app", missing: ["delivery", "workspace", "check", "notes"] }]);
         expect(box.ok(["project", "setup", "--all"])).toContain("1 of 2 projects need setup");
         expect(box.toli(["project", "setup", "app", "--all"]).code).toBe(1);
     });
@@ -216,10 +217,12 @@ describe("project setup in process", () => {
         expect(text).toContain("  [x] freshness    notes changed 0 days ago");
         expect(setupIn(["--all"]).split("\n")).toEqual([
             "1 of 1 project need setup",
-            "  app\tdelivery, workspace",
+            "  app\tdelivery, workspace, check",
             "details: bin/toli project setup <name>; flow: /setup-project <name>",
         ]);
-        expect(JSON.parse(setupIn(["--all", "--json"]))).toEqual([{ name: "app", missing: ["delivery", "workspace"] }]);
+        expect(JSON.parse(setupIn(["--all", "--json"]))).toEqual([
+            { name: "app", missing: ["delivery", "workspace", "check"] },
+        ]);
         expect(() => setupIn(["app", "--all"])).toThrow("project setup takes a name or --all, not both");
 
         commandIn(

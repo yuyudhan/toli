@@ -43,6 +43,9 @@ grant named, in place of the "Never push" rule) tells the jawan to:
 
 - Run commands in the task's workspace: `bin/toli project path <project>` for same-branch projects, else the path
   recorded on the task (`bin/toli task list --json`, `workspace.path`).
+- Before `no-mistakes axi run`, run the project's declared build check on the clean, committed checkout:
+  `bin/toli project check <project>` (per-task: `--task <T-id>`), and paste its tail. The gate pushes on its own, past
+  `bin/toli push`'s check, so a failing or missing pass stops the run here: report it instead of starting the gate.
 - Always pass a full `--intent`. omp has no transcript reader for no-mistakes, so the intent is the reviewer's only
   view of what was wanted: the user's words verbatim, plus decisions and tradeoffs made along the way and anything they
   ruled in or out. Never put the user's name in it; write "the user". Sardar writes this intent into the brief.

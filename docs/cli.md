@@ -59,11 +59,11 @@ the reason on stderr, 2 an unknown command or, for `pick`, no machine reachable 
     project add <name> <git-url> [--mode commit|pr|no-mistakes]
     project ensure <name> <git-url> [--mode commit|pr|no-mistakes]
     project link <name> <path> [--mode commit|pr|no-mistakes]
-    project list [--json] | path <name>
+    project list [--json] | path <name> | check <name> [--task T<n>] [--json]
     project set <name> [--mode <m>] [--branch <b>|none] [--base-branch <b>|none] [--task-branch <pattern>|none]
                 [--forge github|gitlab|bitbucket|none] [--forge-host <h>|none] [--workspace same-branch|branch-per-task|worktree-per-task] [--standing-push yes|no]
                 [--standing-pr yes|no] [--live-stack yes|no] [--role full|verify-only] [--release-priority yes|no] [--slot-at-heavy-step yes|no]
-                [--hook-timeout <seconds>|none|default] [--catch-up yes|no|default] [--catch-up-checks <command>|none] [--catch-up-push yes|no]
+                [--hook-timeout <seconds>|none|default] [--check <command>|none] [--catch-up yes|no|default] [--catch-up-checks <command>|none] [--catch-up-push yes|no]
                 [--catch-up-trailer '<Key>: <text>'|none] [--pause-during-builds <names>|none] [--stop-during-builds <names>|none]
                 [--integration-branch <b>|none] [--rail <machine>|none] [--pr-only yes|no] [--keep]
     project set --all --workspace <strategy> [--keep]
@@ -84,7 +84,9 @@ the reason on stderr, 2 an unknown command or, for `pick`, no machine reachable 
   heavy step and hold one from there to their end ([fleet.md](fleet.md#heavy-build-slots)).
   `--hook-timeout <seconds>|none|default` sets how long each of the
   project's commit hooks may run under `bin/toli commit` (`none`: no limit; `default`: back to the machine's
-  `capacity.commitHookTimeoutSeconds`, 300 s when unset; [projects.md](projects.md#git-hooks)). `--catch-up no` stops
+  `capacity.commitHookTimeoutSeconds`, 300 s when unset; [projects.md](projects.md#git-hooks)). `--check "<command>"`
+  declares the project's build check, the command that proves it builds (`none` clears it;
+  [projects.md](projects.md#build-check)). `--catch-up no` stops
   the release catch-up for the project on this machine (`default`: on again), and `--catch-up-checks "<command>"` names
   the quick checks its jawan runs after each merge (`none`: the ones the project's notes name); `--catch-up-push no`
   keeps every catch-up merge local on this machine, for a box that cannot run the project's push gate, and
@@ -99,6 +101,9 @@ the reason on stderr, 2 an unknown command or, for `pick`, no machine reachable 
   `workspace prepare` refuses new tasks until it switches back, or `--keep` keeps the switch for them too
   ([projects.md](projects.md#workspace-strategy)).
 - `drop` keeps the clone and data unless asked; it refuses a dirty clone or unpushed commits.
+- `check` runs the project's declared build check on the checkout's files as they are, uncommitted changes included,
+  once per tree of those files (a pass is reused, a failed run never is), exits 0 only when it passed, and is what
+  `bin/toli commit` lands on ([projects.md](projects.md#build-check)).
 - `setup` is the per-project checklist ([projects.md](projects.md#setting-up-an-existing-project)); for one named
   project it first installs the repo's declared git hooks like `ensure` does.
 

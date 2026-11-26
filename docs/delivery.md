@@ -92,6 +92,11 @@ on the machine whose clone pushes (`bin/toli project set <p> --standing-push yes
 refuses a detached HEAD. `pr create` refuses until the current branch is on origin and contains local HEAD, then prints
 the PR/MR URL. `--task` runs the command in the task's workspace.
 
+A project's declared build check ([projects.md](projects.md#build-check)) gates both: every branch `push` runs it as
+a gate on HEAD's tree before any `--gate` recipe, and pushes exactly the commit it passed on; `pr create` refuses
+until it passed on the tree of local HEAD (the push leaves that pass, so the PR needs no rerun). A project that
+declares none pushes and opens PRs with a `WARNING: <p> declares no build check` line.
+
 ## Gates: long checks run once per tree
 
 A gate is a project's long verification command, such as `just verify all`, that must pass before a push. It can

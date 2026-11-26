@@ -9,6 +9,7 @@ import { out, platform, printJson, run, runInherit, ToliError, warn } from "../c
 import { runCheckInSlot } from "../fleet/check-slot.ts";
 import { activeHookPath, lightPushCondition } from "../projects/hooks.ts";
 import { requirePushHooks } from "../projects/hooks-gates.ts";
+import { checkHint, requireHeadCheck } from "../projects/project-check.ts";
 import { type Forge, findProject, type Project, projectCloneDir } from "../projects/projects.ts";
 import { workDir } from "../projects/workspace.ts";
 import { appendPush, pushAttribution, pushLine } from "../records/push-log.ts";
@@ -23,7 +24,7 @@ import {
     type PrSummary,
 } from "./cli.ts";
 import { parseGateWait } from "./gate.ts";
-import { gatePush, slotFreePushSha } from "./gate-hook.ts";
+import { pushGates, slotFreePushSha } from "./gate-hook.ts";
 import { requireBranch, requirePushAuthority, requirePushCheckout } from "./push-checkout.ts";
 import { pushTag } from "./push-tag.ts";
 
@@ -212,8 +213,9 @@ export function forgeCommand(argv: string[]): void {
  * train's checkout without `--release-train` is refused before any hook or gate runs (src/forge/push-checkout.ts). A
  * push that moved origin's branch is recorded in this machine's push log
  * (src/records/push-log.ts), attributed with `--by`/`--for`/`--word` (or the issuing machine and task `bin/toli exec`
- * put in the environment). With `--gate "<recipe>"` the gate runs first and the push happens only once it passed on
- * HEAD's tree (gatePush, src/forge/gate-hook.ts); a pre-push hook that only repeats it is skipped for exactly the
+ * put in the environment). The project's declared build check (`project set --check`) and a `--gate "<recipe>"` run
+ * first as gates and the push happens only once they passed on HEAD's tree, pushing exactly that commit (pushGates,
+ * src/forge/gate-hook.ts); a pre-push hook that only repeats it is skipped for exactly the
  * gated commit, and one that asks `bin/toli gate check` runs for exactly that commit without queueing again for the
  * slot the gate held, taking one only at a heavy step it still runs (T28). A project whose pre-push hook runs pushes
  * in one heavy-build slot and its memory-capped scope (runCheckInSlot, src/fleet/check-slot.ts; from its first heavy
@@ -250,11 +252,7 @@ export async function pushCommand(argv: string[]): Promise<void> {
     requirePushHooks(project, dir, args.bool("no-hooks-ok"));
     if (tag !== undefined) return await pushTag(project, dir, tag, attribution);
     const ref = `refs/heads/${branch}`;
-    const recipe = args.str("gate");
-    const gate =
-        recipe === undefined
-            ? { env: {}, skipHookAt: null, gatedAt: null }
-            : await gatePush({ project, dir, recipe, json: false }, parseGateWait(args.str("gate-wait")));
+    const gate = await pushGates(project, dir, args.str("gate"), parseGateWait(args.str("gate-wait")));
     const { env: gateEnv, skipHookAt, gatedAt } = gate;
     const before = git(dir, ["ls-remote", "origin", ref]);
     if (before.code !== 0)
@@ -264,11 +262,11 @@ export async function pushCommand(argv: string[]): Promise<void> {
     const light = hook === null ? null : lightPushCondition(hook);
     if (light !== null)
         warn(`toli: the pre-push hook declares no heavy step with ${light}: pushing without a heavy-build slot`);
-    // A skipped hook, one run slot-free on passes of HEAD (slotFreePushSha) or one asking `gate check` after the gate
-    // passed pushes that sha, not the branch (which could move); git sets no upstream for a sha, so it is set below.
+    // A gated push, a skipped hook, or one run slot-free on passes of HEAD (slotFreePushSha) pushes that sha, not the
+    // branch (which could move to a tree no gate passed on); git sets no upstream for a sha, so it is set below.
     const slotFree =
-        hook === null || light !== null ? null : slotFreePushSha(project, dir, hook, gatedAt ?? headSha(dir));
-    const pinned = skipHookAt ?? slotFree ?? gatedAt;
+        hook === null || light !== null ? null : slotFreePushSha(project, dir, hook, gate.sha ?? headSha(dir));
+    const pinned = skipHookAt ?? slotFree ?? gate.sha;
     const flags = skipHookAt !== null ? ["--no-verify"] : pinned === null ? ["-u"] : [];
     const push = ["git", "-C", dir, "push", ...flags, "origin", `${pinned ?? ref}:${ref}`];
     const code =
@@ -335,6 +333,7 @@ async function prCreate(argv: string[]): Promise<void> {
     const branch = requireBranch(work, "open a pull request");
     const target = projectForge(project);
     requirePushed(dir, `bin/toli push ${project.name}${work.task === null ? "" : ` --task ${work.task.id}`}`, branch);
+    requireHeadCheck(project.name, dir, checkHint(project.name, work.task?.id));
     const base = args.str("base") ?? work.task?.workspace?.base ?? undefined;
     const url = await clientFor(target, dir).create({
         title,

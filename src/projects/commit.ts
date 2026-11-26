@@ -37,6 +37,7 @@ import { buildCommit } from "./commit-build.ts";
 import { type HookLimit, hookLimit } from "./commit-hooks.ts";
 import { adoptsMerge } from "./commit-merge.ts";
 import { syncCommittedWorktree } from "./commit-worktree.ts";
+import { type CheckCover, type CommitCheck, commitCheck, coverText } from "./project-check.ts";
 import { findProject, projectCloneDir, toliSelfCheckout } from "./projects.ts";
 import { perTask } from "./strategy.ts";
 import { requireTaskBranch } from "./task-branch.ts";
@@ -72,6 +73,8 @@ export type CommitRequest = {
     resolved?: boolean;
     /** How long each of the project's commit hooks may run (DEFAULT_HOOK_LIMIT, src/projects/commit-hooks.ts, if absent). */
     hookLimit?: HookLimit;
+    /** The declared build check: the commit lands only on files a pass of it covers (requireCommitCheck). */
+    check?: CommitCheck;
 };
 
 /** One `--patch` file: its name as given (for errors) and its diff. */
@@ -82,7 +85,8 @@ export type CommitPatch = { name: string; diff: string };
  * the merge-changed paths the commit changes again on top of the merge result (its `Merge-amended:` trailers);
  * `kept`: the named merge-changed paths whose working-tree file was still the branch tip's copy, committed as the
  * merge result instead; `patched`: the paths the `--patch` diffs change; `start`: the tree they went on (the merge
- * result, else `parent`).
+ * result, else `parent`); `check`: the pass of the declared check the commit landed on (null without a check in the
+ * request).
  */
 export type Committed = {
     sha: string;
@@ -94,6 +98,7 @@ export type Committed = {
     amended: string[];
     kept: string[];
     patched: string[];
+    check: CheckCover | null;
     attempts: number;
 };
 
@@ -111,14 +116,14 @@ function attemptCommit(
     if (branch === null) throw new ToliError(`refusing: ${dir} is on a detached HEAD; commit on a branch`);
     const ref = `refs/heads/${branch}`;
     const parent = headSha(dir, ref);
-    const { sha, subject, files, merge, amended, kept, patched } = buildCommit(request, parent, branch, adopted);
+    const { sha, subject, files, merge, amended, kept, patched, check } = buildCommit(request, parent, branch, adopted);
     hooks.beforeUpdateRef?.(attemptNo);
     const moved = git(dir, ["update-ref", "-m", `toli commit: ${subject}`, ref, sha, parent]);
     if (moved.code !== 0) return null;
     // A path the merge touches that ends as in `parent` (a conflict resolved by deleting it) has nothing to check out.
     const merged = merge?.files.filter((file) => files.includes(file)) ?? [];
     const start = merge?.tree ?? parent;
-    return { sha, branch, parent, start, files, merged, amended, kept, patched, attempts: attemptNo };
+    return { sha, branch, parent, start, files, merged, amended, kept, patched, check, attempts: attemptNo };
 }
 
 /** A commit built for export: `patch` is its `git format-patch` text; no ref, index or working tree moved. */
@@ -333,6 +338,7 @@ export function commitCommand(argv: string[]): void {
         .all("patch")
         .map((file) => ({ name: file, diff: readFileSync(resolve(process.cwd(), file), "utf8") }));
     const merge = args.str("merge");
+    const check = commitCheck(name, args.str("task"), patchOut === undefined && merge === undefined);
     const request: CommitRequest = {
         dir,
         paths: args.rest.filter((file) => file !== ""),
@@ -342,6 +348,7 @@ export function commitCommand(argv: string[]): void {
         message,
         allowRevert: args.all("allow-revert"),
         hookLimit: hookLimit(name),
+        ...(check === undefined ? {} : { check }),
     };
     if (patchOut !== undefined) {
         writePatch(exportPatch(request), resolve(process.cwd(), patchOut));
@@ -349,6 +356,7 @@ export function commitCommand(argv: string[]): void {
     }
     const committed = safeCommit(request);
     out(committed.sha);
+    if (committed.check !== null) warn(coverText(committed.check));
     if (committed.amended.length > 0)
         warn(
             `toli: the merge commit also amends ${committed.amended.length} path(s) the merge itself changed, recorded as Merge-amended: trailers (review: git show --remerge-diff ${committed.sha.slice(0, 12)} -- <path>): ${committed.amended.join(", ")}`,

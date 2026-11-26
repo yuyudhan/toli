@@ -79,10 +79,14 @@ unless they granted that project a standing grant in plain words; merging always
     >    `pr` / `mr` (same flow; say which word your forge uses)
     > 4. **no-mistakes gate** before PRs: yes / no (default no)
     > 5. **Test / smoke command**: type it, or "detect" and a jawan reads it from the repo (default detect)
-    > 6. Optional **standing grant** (branch/worktree only): `standing push+pr` lets verified task branches be pushed
+    > 6. **Build check**, the one command that proves it builds, run before every commit, push and PR (its production
+    >    build too, e.g. `docker build .` when it ships an image): type it, or "suggest" and setup proposes one from
+    >    the repo for you to confirm (default suggest)
+    > 7. Optional **standing grant** (branch/worktree only): `standing push+pr` lets verified task branches be pushed
     >    and PR/MRs opened without asking each time (default: ask every time)
     >
-    > Reply like `clone, same-branch, no, detect` or `link ~/code/moneytrace, worktree, mr, yes, bun test`.
+    > Reply like `clone, same-branch, no, detect, suggest` or `link ~/code/moneytrace, worktree, mr, yes, bun test,
+go build ./... && go test ./...`.
 
 3. On their answer, decide where the checkout lives. Default is this machine. If the user names another machine, hand it
    to that machine's Sardar: write a short brief file with `/add-project <name> <git-url> <their answers verbatim>`,
@@ -94,6 +98,7 @@ unless they granted that project a standing grant in plain words; merging always
         bin/toli project add <name> <git-url>          (clone)   |   bin/toli project link <name> <path>   (link)
         bin/toli project set <name> --workspace <strategy> --mode <pr|commit|no-mistakes> --branch <b|none>
         bin/toli project set <name> --standing-push yes --standing-pr yes     (only when the user granted it, quoted)
+        bin/toli project set <name> --check "<the user's build check, verbatim>"   (only when they typed one)
         bin/toli forge <name>
 
     then read the project's README, AGENTS.md / CLAUDE.md, and build files, and write
@@ -103,11 +108,14 @@ unless they granted that project a standing grant in plain words; merging always
     `- None` or `- Unknown` when the repo says nothing; never invent), `## Delivery` (the user's checkout, workspace and
     delivery answers and the forge), and `## Gotchas`. It reports the checkout path, the notes written, the `forge`
     output (forge, host, auth readiness), the no-mistakes readiness line `project add`/`link` printed, and the
-    `bin/toli project setup <name>` output. If it cannot detect a test or smoke command it says so. End the turn
+    `bin/toli project setup <name>` output (its `check` item suggests a build check from the repo's build files when
+    none is declared). If it cannot detect a test or smoke command it says so. End the turn
     after dispatching.
 
-5. From the jawan's report: if the forge was not detected, or a test/smoke command is still unknown, ask the user those
-   in one message and record them (`project set --forge`, and a `sonic` jawan writes the commands into the notes).
+5. From the jawan's report: if the forge was not detected, a test/smoke command is still unknown, or no build check is
+   declared, ask the user those in one message (the build check with the command `project setup` suggested, for them
+   to confirm or replace) and record them (`project set --forge`, `project set --check "<command>"`, and a `sonic`
+   jawan writes the commands into the notes). Never declare a suggested check without their confirmation.
    If they chose the gate and no `no-mistakes` remote exists, offer `no-mistakes init` in the clone; on their approval a
    jawan runs it (`skill://toli-nm`). Forge auth not ready: tell the user the one command the `forge` output names.
 6. Confirm to the user: name, path (and link target), machine, workspace strategy, delivery, standing grant, forge,
@@ -123,20 +131,23 @@ For projects registered before the interview existed, imported clones, or notes 
 The checklist covers: clone (a linked project whose checkout moved or vanished is a broken link: ask the user for the
 new path, then drop and re-link), delivery (mode chosen or only defaulted), workspace strategy (chosen or only the
 machine default), fixed branch present, forge detected and authenticated (needed for pr / no-mistakes), no-mistakes
-remote (gate mode), notes file, test and smoke commands, `## Local stack`, `## URLs`, `## Proof`, and notes
+remote (gate mode), the declared build check (with a suggestion from the repo when missing), notes file, test and
+smoke commands, `## Local stack`, `## URLs`, `## Proof`, and notes
 freshness (older than 30 days is stale). Each gap says who fills it: `ask the user` or `jawan`.
 
 1. Run `bin/toli project setup <name>` (fast bookkeeping; with `--all` pick the projects the user named, or offer the
    list).
 2. Batch every `ask the user` gap into one multiple-choice message (the workspace, delivery and gate items from
-   /add-project step 2, defaulting to what `project list` shows, plus forge or URLs if listed). Reply format there,
-   without the checkout item: `same-branch, no, detect` / `worktree, mr, yes, bun test`. For several projects
+   /add-project step 2, defaulting to what `project list` shows, plus forge or URLs if listed, and the build check
+   with the command the checklist suggests). Reply format there, without the checkout item:
+   `same-branch, no, detect, suggest` / `worktree, mr, yes, bun test, make build`. For several projects
    use one message (or a lavish table) with one row per project.
 3. In the same turn, dispatch one `task` jawan per project for the `jawan` gaps: re-read the repo, fill or refresh
    the missing notes sections (dated entries; `- None` when the project has no stack or URLs), detect test and smoke
    commands, run `bin/toli forge <name>`, and report `bin/toli project setup <name>` afterwards. End the turn.
-4. On the user's answers, record workspace and delivery with `project set` (table above; "same for all" is
-   `project set --all --workspace <s>`) and pass anything that belongs in the notes
+4. On the user's answers, record workspace, delivery and the build check with `project set` (table above; "same for
+   all" is `project set --all --workspace <s>`; `--check "<command>"` per project) and pass anything that belongs in
+   the notes
    (URLs, proof widths, commands they typed) to a `sonic` jawan verbatim.
 5. Report the final checklist per project in one or two lines.
 

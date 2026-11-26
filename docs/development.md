@@ -220,6 +220,13 @@ the installed runtime links the checkout's `node_modules`, and pairing installs 
 Plain `just` lists the recipes; each wraps the matching `bun run` script. `.vscode/` recommends the matching editor
 extensions with format-on-save.
 
+`just check` is toli's own build check. toli's checkout is not a registered project, so `bin/toli commit toli` never
+asks for a declared check and prints no warning; the projects toli works on each declare theirs
+with `bin/toli project set <p> --check "<command>"`, and `bin/toli commit`, `push` and `pr create` refuse their work
+until it passed on exactly those files ([projects.md](projects.md#build-check), `src/projects/project-check.ts`, run
+through the per-tree gates of `src/forge/gate.ts`). Tests of that path declare a script as the check and break it
+(`tests/project-check.test.ts`).
+
 The guards (`scripts/guard/*.ts`) cover AI attribution, Bun's `--no-env-file` flag, CLI docs, stray `console.log`,
 file size, focused tests, internal names (a client, a machine or a person never named in this public repository; see
 [releasing.md](releasing.md#release-notes-are-generic)), Markdown links, whitespace, and Mermaid: every ` ```mermaid `
@@ -325,7 +332,8 @@ Tracked (shared by all machines):
     src/jawans/                  `bin/toli spawn` on any harness: spawn, supervise, runs
     src/harness/                 agent harnesses: headless commands, hooks, sync of generated files, lead guard,
                                  guidance, live session, CLI health for the extension
-    src/projects/                project registry, link, list, set, setup, workspace strategy and worktrees, safe commit
+    src/projects/                project registry, link, list, set, setup, drop, the declared build check, workspace
+                                 strategy and worktrees, safe commit
     src/forge/                   forges, push and PR/MR: GitHub/GitLab CLIs, Bitbucket API
     src/fleet/                   machines: fleet status, resources, pick, heavy-build slots
     src/helpers/                 helper registry, local helpers, OS units

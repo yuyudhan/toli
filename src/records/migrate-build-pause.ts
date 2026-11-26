@@ -6,7 +6,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { paths } from "../core/paths.ts";
 import { loadProjects, type Project, updateProjects } from "../projects/projects.ts";
-import { CONTAINER_NAME } from "../projects/set.ts";
+import { CONTAINER_NAME } from "../projects/set-flags.ts";
 
 const SECTION = /^## Local stack\s*$/i;
 const HEADING = /^## /;

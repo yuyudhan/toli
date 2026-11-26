@@ -3,7 +3,7 @@
 // a retried push attaches again), but not all of them: once every process waiting on the gate has been gone for
 // CALLER_GRACE_MINUTES (src/forge/gate-caller.ts), it leaves the slot's line, or stops its recipe and frees the slot.
 import { appendFileSync } from "node:fs";
-import { headSha, treeSha } from "../core/git.ts";
+import { filesTree, headSha, treeSha } from "../core/git.ts";
 import { now, ToliError } from "../core/util.ts";
 import { launchInScope, scopeFailedWarning } from "../fleet/build-slots.ts";
 import { withCheckSlot } from "../fleet/check-slot.ts";
@@ -43,10 +43,15 @@ function recordOutcome(entry: GateRecord, run: RecipeRun): void {
     } else if (end.code !== 0) {
         entry.status = "failed";
     } else {
-        // A pass counts only if the checkout still was exactly the tree when the gate ended.
+        // A pass counts only if the checkout still was exactly the tree when the gate ended: HEAD's, or with `files`
+        // the checkout's files, uncommitted changes included.
         const head = headSha(entry.dir);
-        const changes = checkoutChanges(entry.dir);
-        if (treeSha(entry.dir) !== entry.tree) {
+        const changes = entry.files === true ? null : checkoutChanges(entry.dir);
+        const files = entry.files === true ? filesTree(entry.dir) : null;
+        if (files !== null && files !== entry.tree) {
+            entry.status = "failed";
+            entry.reason = `the checkout's files changed while it ran (now tree ${short(files)}), so the pass may not hold for tree ${short(entry.tree)}`;
+        } else if (files === null && treeSha(entry.dir) !== entry.tree) {
             entry.status = "failed";
             entry.reason = `HEAD moved to ${short(head)} (another tree) while it ran, so the pass may not hold for ${short(entry.tree)}`;
         } else if (changes !== null) {

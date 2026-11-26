@@ -7,6 +7,7 @@ import { forgeReadiness, projectForge } from "../forge/forge.ts";
 import { STALE_DAYS } from "../records/memory.ts";
 import { hookCheckLine, hookChecks, installHooks } from "./hooks.ts";
 import { brokenLink } from "./link.ts";
+import { checkSuggestion, imageBuildAdvice } from "./project-check.ts";
 import { findProject, loadProjects, type Project } from "./projects.ts";
 import { standingText } from "./strategy.ts";
 
@@ -33,6 +34,7 @@ export type SetupKey =
     | "forge-auth"
     | "no-mistakes"
     | "hooks"
+    | "check"
     | "notes"
     | "test"
     | "smoke"
@@ -100,6 +102,28 @@ function branchExists(dir: string, branch: string): boolean {
     );
 }
 
+/**
+ * The project's declared build check (`project set --check`, docs/projects.md "Build check"): ok when declared; else
+ * missing, with a command suggested from the clone's build files (`dir`, null when not cloned) and, for a repo that
+ * ships a container image, the advice to build that image too. The user confirms the command; it is never applied.
+ */
+function buildCheck(project: Project, dir: string | null): SetupCheck {
+    if (project.check !== undefined) return { key: "check", status: "ok", detail: `\`${project.check}\`` };
+    const suggested = dir === null ? null : checkSuggestion(dir);
+    const image = dir === null ? null : imageBuildAdvice(dir);
+    const set = `bin/toli project set ${project.name} --check "<command>"`;
+    return {
+        key: "check",
+        status: "missing",
+        detail: [
+            `no build check declared, so commits, pushes and PRs carry no proof the project builds: ${set}`,
+            ...(suggested === null ? [] : [`suggested from the repo: \`${suggested}\``]),
+            ...(image === null ? [] : [image]),
+        ].join("; "),
+        fill: "ask",
+    };
+}
+
 function repoChecks(project: Project, deep: boolean): SetupCheck[] {
     const dir = paths.projectDir(project.name);
     const cloned = isGitRepo(dir);
@@ -164,6 +188,7 @@ function repoChecks(project: Project, deep: boolean): SetupCheck[] {
                 detail: hookCheckLine(hook, `bin/toli project setup ${project.name}`),
                 ...(hook.missing.length === 0 ? {} : { fill: "jawan" as const }),
             });
+    checks.push(buildCheck(project, cloned ? dir : null));
 
     const needsForge = project.mode !== "commit";
     if (!deep && !needsForge) return checks;

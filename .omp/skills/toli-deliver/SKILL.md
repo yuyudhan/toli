@@ -30,6 +30,11 @@ the turn, and relays the result.
   `data/pushes.jsonl` (time, project, branch, old..new sha, issuing machine, task, the user's quoted word) and its
   `bin/toli digest` lists the last week's under "recent pushes". So a jawan there never mistakes it for an
   unexplained push.
+- Nothing lands or leaves without the project's declared build check (`check` in `bin/toli project list --json`,
+  docs/projects.md "Build check") having passed on exactly those files: `bin/toli commit` refuses files it never
+  passed on, `bin/toli push` runs it as a gate on HEAD's tree and pushes exactly that commit, and `bin/toli pr create`
+  refuses a HEAD it did not pass on. A refusal is relayed as a failed check, never worked around (no raw `git push`
+  to skip it). A project without one lands with a loud warning: ask the user for its command (`/setup-project`).
 
 ## Pushing on another machine
 
@@ -106,7 +111,8 @@ need their word for the change.
         bin/toli pr create <project> --title "<title>" --body-file <file> [--base <branch>] [--draft]
         bin/toli task done <id> --commit <sha> --note "<full PR URL>"
 
-    `pr create` refuses until the branch is pushed and prints the PR/MR URL. Never raw `git push`, never force, and
+    `pr create` refuses until the branch is pushed and the project's declared build check passed on HEAD (the push
+    leaves that pass) and prints the PR/MR URL. Never raw `git push`, never force, and
     never `gh`/`glab`/the Bitbucket API directly for these steps.
 
 5. Follow-ups (`bin/toli pr status <project> [<id>]`: state, mergeable, CI) go to a jawan too, run as `bash` async or
@@ -116,7 +122,8 @@ need their word for the change.
 
 When the project's mode is `no-mistakes`, or the user asked for a branch/PR through the gate on this work. The gate
 validates committed history on a non-default branch: the project's fixed branch when it has one, otherwise branch
-first (step 1 above). Let the verifier commit, then dispatch a gate jawan per `skill://toli-nm`. The gate itself pushes
+first (step 1 above). Let the verifier commit, then dispatch a gate jawan per `skill://toli-nm`; its brief runs
+`bin/toli project check <project>` on the clean checkout before `no-mistakes axi run`. The gate itself pushes
 and opens the PR, so ask the user for their word on this change first unless they already gave it.
 
 ## Landing report

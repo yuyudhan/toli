@@ -1,127 +1,29 @@
 // `bin/toli project set`: record the user's delivery, base branch, forge, workspace strategy, task-branch pattern,
-// standing-grant, live-stack, role, release-priority, slot-at-heavy-step, commit-hook time-limit, release catch-up,
-// landing (integration branch, rail, PR only) answers and the dev-stack containers heavy builds pause or stop.
+// standing-grant, live-stack, role, release-priority, slot-at-heavy-step, commit-hook time-limit, build check, release
+// catch-up, landing (integration branch, rail, PR only) answers and the dev-stack containers heavy builds pause or stop.
 import { Args } from "../core/args.ts";
 import { addressName } from "../core/persona.ts";
-import { now, out, run, ToliError, withLock } from "../core/util.ts";
-import { TRAILER_FIELDS } from "./catch-up-merge.ts";
+import { now, out, ToliError, withLock } from "../core/util.ts";
 import { parseHookTimeout } from "./commit-hooks.ts";
 import { overrideLabels } from "./list.ts";
-import { FORGES, type Forge, loadProjects, type Project, parseMode, updateProjects } from "./projects.ts";
+import { loadProjects, type Project, parseMode, updateProjects } from "./projects.ts";
+import {
+    parseBaseBranch,
+    parseBranch,
+    parseCatchUp,
+    parseCatchUpTrailer,
+    parseCommand,
+    parseContainers,
+    parseForge,
+    parseForgeHost,
+    parseRole,
+    parseYesNo,
+} from "./set-flags.ts";
 import { applyLanding, parseRail } from "./set-landing.ts";
 import { switchClone } from "./set-switch.ts";
 import { parseTaskBranchPattern, parseWorkspace, perTask, type Workspace } from "./strategy.ts";
 import { workspaceLock } from "./workspace.ts";
 import { liveUnder } from "./workspace-toggle.ts";
-
-/** `--forge`: one of FORGES, or `none` (null) to clear the override. */
-function parseForge(value: string | undefined): Forge | null | undefined {
-    if (value === undefined) return undefined;
-    if (value === "none") return null;
-    if (!(FORGES as readonly string[]).includes(value))
-        throw new ToliError(`--forge must be one of ${FORGES.join(", ")}, or none`);
-    return value as Forge;
-}
-
-/** `--branch` / `--base-branch`: a valid branch name, or `none` (null) to clear it. */
-function parseBranch(value: string | undefined, flag = "--branch"): string | null | undefined {
-    if (value === undefined) return undefined;
-    if (value === "none") return null;
-    if (run(["git", "check-ref-format", "--branch", value]).code !== 0)
-        throw new ToliError(`${flag} "${value}" is not a valid branch name`);
-    return value;
-}
-
-/**
- * `--base-branch`: the branch task branches start from, named as on origin (they start from origin's copy, fetched
- * first), or `none` (null) to start from `--branch` again.
- */
-function parseBaseBranch(value: string | undefined): string | null | undefined {
-    if (value?.startsWith("origin/") === true)
-        throw new ToliError(
-            `--base-branch takes the branch name ("${value.slice("origin/".length)}"): task branches already start from origin's copy of it`,
-        );
-    return parseBranch(value, "--base-branch");
-}
-
-/** `--forge-host`: a bare host name (no scheme, path or user), or `none` (null) to clear it. */
-function parseForgeHost(value: string | undefined): string | null | undefined {
-    if (value === undefined) return undefined;
-    if (value === "none") return null;
-    if (!/^[A-Za-z0-9.-]+(:\d+)?$/.test(value))
-        throw new ToliError(`--forge-host must be a host name such as gitlab.example.com, got "${value}"`);
-    return value.toLowerCase();
-}
-
-/** `--standing-push` / `--standing-pr` / `--live-stack` / `--release-priority` / `--slot-at-heavy-step`: yes or no. */
-function parseYesNo(value: string | undefined, flag: string): boolean | undefined {
-    if (value === undefined) return undefined;
-    if (value !== "yes" && value !== "no") throw new ToliError(`${flag} must be yes or no, got "${value}"`);
-    return value === "yes";
-}
-
-/** A Docker container name, as `docker ps` shows it. */
-export const CONTAINER_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
-
-/**
- * `--pause-during-builds` / `--stop-during-builds`: container names separated by commas (backticks dropped), or
- * `none` (empty) to clear the list. Each item must be one container name: anything else is refused whole.
- */
-function parseContainers(value: string | undefined, flag: string): string[] | undefined {
-    if (value === undefined) return undefined;
-    if (value.trim() === "none") return [];
-    const names = value.split(",").map((item) => item.replaceAll("`", "").trim());
-    const bad = names.find((name) => !CONTAINER_NAME.test(name));
-    if (bad !== undefined)
-        throw new ToliError(`${flag}: "${bad}" is not a container name (names separated by commas, or none)`);
-    return [...new Set(names)];
-}
-
-/** `project set --role`: `full` (the default, stored as no role) or `verify-only`. */
-const ROLES = ["full", "verify-only"] as const;
-
-/** `--role`: full or verify-only; full is stored as no role. */
-function parseRole(value: string | undefined): (typeof ROLES)[number] | undefined {
-    if (value === undefined) return undefined;
-    const role = ROLES.find((entry) => entry === value);
-    if (role === undefined) throw new ToliError(`--role must be one of ${ROLES.join(", ")}, got "${value}"`);
-    return role;
-}
-
-/** `--catch-up`: yes or no, or `default` (null) for on (docs/projects.md "Release catch-up"). */
-function parseCatchUp(value: string | undefined): boolean | null | undefined {
-    if (value === "default") return null;
-    if (value !== undefined && value !== "yes" && value !== "no")
-        throw new ToliError(`--catch-up must be yes, no or default, got "${value}"`);
-    return parseYesNo(value, "--catch-up");
-}
-
-/** `--catch-up-checks`: the catch-up jawan's quick-check command, or `none` (null) for the notes' checks. */
-function parseCatchUpChecks(value: string | undefined): string | null | undefined {
-    if (value === "none") return null;
-    if (value?.trim() === "") throw new ToliError('--catch-up-checks needs a command, or "none"');
-    return value?.trim();
-}
-
-/**
- * `--catch-up-trailer`: one `Key: text` git trailer line the catch-up merge message ends with, its text free to use
- * `{tag}`, `{base}` and `{branch}`; or `none` (null) to drop it.
- */
-function parseCatchUpTrailer(value: string | undefined): string | null | undefined {
-    if (value === undefined) return undefined;
-    if (value === "none") return null;
-    const trailer = value.trim();
-    if (!/^[A-Za-z0-9][A-Za-z0-9-]*: \S[^\r\n]*$/.test(trailer))
-        throw new ToliError(
-            `--catch-up-trailer must be one "<Key>: <text>" line (e.g. "Reviewed-by: catch-up of {tag}"), or "none", got "${value}"`,
-        );
-    const unknown = [...trailer.matchAll(/\{([^{}]*)\}/g)]
-        .map((match) => match[1] ?? "")
-        .filter((field) => !(TRAILER_FIELDS as readonly string[]).includes(field));
-    if (unknown.length > 0)
-        throw new ToliError(`--catch-up-trailer knows {${TRAILER_FIELDS.join("}, {")}}, not {${unknown.join("}, {")}}`);
-    return trailer;
-}
 
 /**
  * Apply a strategy to one entry. The mode stays as it is: a per-task strategy lands each task branch through a PR/MR
@@ -180,6 +82,7 @@ function setAll(args: Args): void {
         "release-priority",
         "slot-at-heavy-step",
         "hook-timeout",
+        "check",
         "catch-up",
         "catch-up-checks",
         "catch-up-push",
@@ -222,6 +125,7 @@ export function projectSetCommand(argv: string[]): void {
             "release-priority",
             "slot-at-heavy-step",
             "hook-timeout",
+            "check",
             "catch-up",
             "catch-up-checks",
             "catch-up-push",
@@ -254,8 +158,9 @@ export function projectSetCommand(argv: string[]): void {
     const releasePriority = parseYesNo(args.str("release-priority"), "--release-priority");
     const slotAtHeavyStep = parseYesNo(args.str("slot-at-heavy-step"), "--slot-at-heavy-step");
     const hookTimeout = parseHookTimeout(args.str("hook-timeout"));
+    const check = parseCommand(args.str("check"), "--check");
     const catchUp = parseCatchUp(args.str("catch-up"));
-    const catchUpChecks = parseCatchUpChecks(args.str("catch-up-checks"));
+    const catchUpChecks = parseCommand(args.str("catch-up-checks"), "--catch-up-checks");
     const catchUpPush = parseYesNo(args.str("catch-up-push"), "--catch-up-push");
     const catchUpTrailer = parseCatchUpTrailer(args.str("catch-up-trailer"));
     const pauseDuringBuilds = parseContainers(args.str("pause-during-builds"), "--pause-during-builds");
@@ -281,6 +186,7 @@ export function projectSetCommand(argv: string[]): void {
             releasePriority,
             slotAtHeavyStep,
             hookTimeout,
+            check,
             catchUp,
             catchUpChecks,
             catchUpPush,
@@ -296,8 +202,9 @@ export function projectSetCommand(argv: string[]): void {
             "nothing to set: pass --mode <m>, --branch <b>|none, --base-branch <b>|none, --task-branch <pattern>|none, --forge <f>|none, " +
                 "--forge-host <h>|none, --workspace <s>, --standing-push yes|no, --standing-pr yes|no, " +
                 "--live-stack yes|no, --role full|verify-only, --release-priority yes|no, " +
-                "--slot-at-heavy-step yes|no, --pause-during-builds <names>|none, --stop-during-builds <names>|none or " +
-                "--hook-timeout <seconds>|none|default, --catch-up yes|no|default, --catch-up-checks <command>|none, " +
+                "--slot-at-heavy-step yes|no, --pause-during-builds <names>|none, --stop-during-builds <names>|none, " +
+                "--hook-timeout <seconds>|none|default, --check <command>|none or " +
+                "--catch-up yes|no|default, --catch-up-checks <command>|none, " +
                 "--catch-up-push yes|no, --catch-up-trailer '<Key>: <text>'|none, --integration-branch <b>|none, " +
                 "--rail <machine>|none, --pr-only yes|no (or --all --workspace <s>)",
         );
@@ -347,6 +254,8 @@ export function projectSetCommand(argv: string[]): void {
             else if (slotAtHeavyStep === false) delete project.slotAtHeavyStep;
             if (hookTimeout === null) delete project.hookTimeoutSeconds;
             else if (hookTimeout !== undefined) project.hookTimeoutSeconds = hookTimeout;
+            if (check === null) delete project.check;
+            else if (check !== undefined) project.check = check;
             if (catchUp === null) delete project.catchUp;
             else if (catchUp !== undefined) project.catchUp = catchUp;
             if (catchUpChecks === null) delete project.catchUpChecks;
