@@ -25,8 +25,7 @@ import {
     writeJsonAtomic,
     writeTextAtomic,
 } from "../core/util.ts";
-import { fullText, HANDBACK_FULL_MINUTES, setFull } from "../fleet/full.ts";
-import { cancelQueuedRunsOf, loadBacklog, type Task, updateTask } from "./backlog.ts";
+import { loadBacklog, type Task, updateTask } from "./backlog.ts";
 import { cancelAnswers } from "./delegated-answer.ts";
 import { escalateHold, holdDelegatedWord, releaseHeldWord } from "./delegated-word.ts";
 import { linkTaskCommand } from "./delegation-link.ts";
@@ -38,6 +37,7 @@ import {
     splitFleetId,
     type Upstream,
 } from "./delegation-report.ts";
+import { handback } from "./handback.ts";
 import { addInboxItem } from "./inbox.ts";
 import { raiseHoldsNowIfUnattended } from "./raise-holds.ts";
 import { delegateWait, rewait, sliceOpen } from "./slice-wait.ts";
@@ -292,7 +292,7 @@ export function delegatesSlice(task: Task | undefined): boolean {
  * the slice (`waitingOn`) until that is through, since the work is held on the other machine meanwhile (T1427).
  * Otherwise it is the task's delegation (`delegatedTo`): the task works through it and is done once every delegation is.
  */
-export function recordDelegation(task: Task, fid: string, note: string): void {
+export function recordDelegation(task: Task, fid: string, note: string, verify = false): void {
     // Its owner's report can land first (it handed the work back on arrival): the task then stays as that left it.
     const handedBack = task.delegates?.[fid]?.handedBack;
     if (handedBack !== undefined) {
@@ -309,6 +309,16 @@ export function recordDelegation(task: Task, fid: string, note: string): void {
     }
     if (!task.delegatedTo?.includes(fid)) task.delegatedTo = [...(task.delegatedTo ?? []), fid];
     task.notes.push(note);
+    // A verify copy checks work already made, and a copy whose report landed before its receipt is over: neither
+    // brings a done or dropped task back (a drop of it would then settle the task as dropped, T3303).
+    const reported = task.delegates?.[fid]?.status;
+    if (
+        (task.status === "done" || task.status === "dropped") &&
+        (verify || reported === "done" || reported === "dropped")
+    ) {
+        task.notes.push(`not reopened (${task.id} is ${task.status}): ${fid} is a copy, its report only notes`);
+        return;
+    }
     workOnBy(task, fid);
 }
 
@@ -326,40 +336,6 @@ function workOnBy(task: Task, fid: string): void {
     task.startedAt ??= now().toISOString();
     task.agent = fid;
     task.dispatchedAt = now().toISOString();
-}
-
-/**
- * Give task `id`, which another machine delegated here, back to it with `reason`: it is dropped here, and its report
- * queues the delegator's `--for` task again with the reason, never dropping it.
- */
-export function handBack(id: string, reason: string): Task {
-    return updateTask(id, (entry) => {
-        if (entry.delegatedBy === undefined)
-            throw new ToliError(`${entry.id} was not delegated here: drop it instead (bin/toli task drop ${entry.id})`);
-        if (entry.status === "done" || entry.status === "dropped")
-            throw new ToliError(`${entry.id} is ${entry.status}`);
-        entry.status = "dropped";
-        entry.handedBack = reason;
-        entry.dropReason = reason;
-        entry.notes.push(`handed back to ${entry.delegatedBy.machine}: ${reason}`);
-        delete entry.waitingOn;
-    });
-}
-
-/**
- * `task handback <id> --reason "..." [--full]`: give a task another machine delegated here back to it (overloaded,
- * not cloned, wrong machine). `--full` also marks this machine full for two hours (`lead full`), so no lead offers it
- * more work.
- */
-function handback(argv: string[]): void {
-    const args = new Args(argv, { values: ["reason"], booleans: ["full"] });
-    args.maxPositional(1);
-    const reason = args.str("reason")?.trim();
-    if (!reason) throw new ToliError('task handback needs --reason "..."');
-    const task = handBack(args.pos(0, "id"), reason);
-    out(`${task.id}\thanded back to ${task.delegatedBy?.machine}: ${reason}`);
-    cancelQueuedRunsOf(task.id, "handed back");
-    if (args.bool("full")) out(fullText(setFull(`handed back ${task.id}: ${reason}`, HANDBACK_FULL_MINUTES)));
 }
 
 /** `task link`, `task escalate` and `task handback`; returns whether `sub` was one of them. */

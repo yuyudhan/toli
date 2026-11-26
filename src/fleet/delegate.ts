@@ -58,7 +58,7 @@ export function acceptDelegation(delegation: Delegation, stdout: string): string
     const forTask = delegation.fromTask;
     if (forTask !== undefined && loadBacklog().tasks.some((task) => task.id === forTask)) {
         updateTask(forTask, (task) => {
-            recordDelegation(task, id, `delegated to ${id}: ${delegation.title}`);
+            recordDelegation(task, id, `delegated to ${id}: ${delegation.title}`, delegation.verify === true);
             landSending(task, splitFleetId(id).machine ?? "", delegation.id);
         });
     }

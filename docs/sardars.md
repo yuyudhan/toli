@@ -386,8 +386,10 @@ given up, and drops the `--for` task once every delegation of it is dropped. `ta
 `task list --json`) and noted as `dropped: <why>`, so the delegator's `--for` task gets it in its notes; the
 delegator's drop sends them to each owner it drops the work on, which records them the same way, and a handback's
 reason is kept the same way. `task note T<n> "<note>"` adds a note to a task in any status. Delegating or linking
-for a done or dropped task reopens it (`reopened (was dropped)` in its notes) and clears its drop reason, but
-`delegate --for` refuses delegated work this machine dropped or handed back: its delegator alone places that again
+for a done or dropped task reopens it (`reopened (was dropped)` in its notes) and clears its drop reason, except a
+`--verify` copy (or one whose report already landed), which leaves a closed task closed with a note
+(`not reopened`): its reports, a drop included, never change a done or dropped `--for` task. `delegate --for` refuses
+delegated work this machine dropped or handed back: its delegator alone places that again
 ("One owner per task" below). A dropped
 delegation never keeps the `--for` task from being done by the others.
 

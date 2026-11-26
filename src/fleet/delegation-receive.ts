@@ -15,7 +15,8 @@ import { loadProjects } from "../projects/projects.ts";
 import { type Shape, type Task, updateBacklog } from "../records/backlog.ts";
 import { parseLink, receiveLink } from "../records/delegation-link.ts";
 import { fleetId, parseUpstream, type Upstream } from "../records/delegation-report.ts";
-import { applyUpdate, handBack, parseUpdate } from "../records/delegation-sync.ts";
+import { applyUpdate, parseUpdate } from "../records/delegation-sync.ts";
+import { handBack } from "../records/handback.ts";
 import { addInboxItem } from "../records/inbox.ts";
 import { verifyOnlyText } from "./pick.ts";
 

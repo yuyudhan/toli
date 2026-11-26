@@ -145,6 +145,11 @@ one. See docs/releasing.md.
 
 ### Fixed
 
+- A `delegate --verify` copy of work whose `--for` task is already done or dropped no longer reopens it (T3303): the
+  copy is recorded and its reports (a drop included) only add notes, so a stale verify copy dropped by its delegate
+  cannot turn the delegator's done task into a dropped one. A copy whose report landed before its receipt does not
+  reopen a closed task either. A plain delegation still reopens, and an active `--for` task still settles from drops.
+
 - `bin/toli push` no longer refuses a clone because a task in `task wait` is pinned to it or a task whose agent was
   cleared still names a jawan: a task holds the clone only if it is active (or held), its subagent is live, waiting on
   nothing and not finished (its report or end written). `task start <id> --agent none` now clears the task's agent
