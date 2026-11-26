@@ -10,8 +10,8 @@ import { standingText } from "./strategy.ts";
 /**
  * `branch=`, `base-branch=`, `task-branch=`, `forge=`, `forge-host=`, `standing=`, `live-stack=`,
  * `pause-during-builds=`, `stop-during-builds=`, `role=`, `release-priority=`, `slot-at-heavy-step=`, `hook-timeout=`,
- * `catch-up=`, `catch-up-checks=`, `catch-up-push=`, `catch-up-trailer=` labels for the fields set. A container set
- * both ways is listed as stopped only, as builds treat it.
+ * `catch-up=`, `catch-up-checks=`, `catch-up-push=`, `catch-up-trailer=`, `integration-branch=`, `rail=`, `pr-only=`
+ * labels for the fields set. A container set both ways is listed as stopped only, as builds treat it.
  */
 export function overrideLabels(project: Project): string[] {
     const stop = project.duringBuilds?.stop ?? [];
@@ -36,6 +36,9 @@ export function overrideLabels(project: Project): string[] {
         ...(project.catchUpChecks ? [`catch-up-checks=${JSON.stringify(project.catchUpChecks)}`] : []),
         ...(project.catchUpPush === false ? ["catch-up-push=no"] : []),
         ...(project.catchUpTrailer ? [`catch-up-trailer=${JSON.stringify(project.catchUpTrailer)}`] : []),
+        ...(project.landing ? [`integration-branch=${project.landing.branch}`] : []),
+        ...(project.landing?.rail ? [`rail=${project.landing.rail}`] : []),
+        ...(project.landing?.prOnly ? ["pr-only=yes"] : []),
     ];
 }
 
@@ -60,6 +63,7 @@ export function projectListCommand(argv: string[]): void {
                 catchUpChecks: entry.catchUpChecks ?? null,
                 catchUpPush: entry.catchUpPush !== false,
                 catchUpTrailer: entry.catchUpTrailer ?? null,
+                landing: entry.landing ?? null,
                 path: paths.projectDir(entry.name),
                 cloned: isGitRepo(paths.projectDir(entry.name)),
                 linkedTo: entry.linkedTo ?? null,

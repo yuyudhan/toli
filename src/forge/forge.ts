@@ -180,7 +180,7 @@ export function forgeReadiness(forge: Forge, host: string): Readiness {
     return { ready: false, detail: `${cli} not authenticated for ${host}${reason ? `: ${reason}` : ""}` };
 }
 
-function clientFor(target: ForgeTarget, dir: string): ForgeClient {
+export function clientFor(target: ForgeTarget, dir: string): ForgeClient {
     if (target.forge === "github")
         return new GhClient(target.host === "github.com" ? target.repo : `${target.host}/${target.repo}`, dir);
     if (target.forge === "gitlab") return new GlabClient(target.repo, target.host, dir);

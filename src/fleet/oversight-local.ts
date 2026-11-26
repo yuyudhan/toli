@@ -1,6 +1,6 @@
 // One machine's own part of `bin/toli fleet check` (src/fleet/oversight.ts): its stale active tasks, buried work,
-// waiting work, peer listener and low battery, as `fleet check --local --json` reports them for the coordinator to read
-// over ssh.
+// waiting work, peer listener, low battery and landing work, as `fleet check --local --json` reports them for the
+// coordinator to read over ssh.
 import { hasMachine, loadMachine } from "../core/config.ts";
 import { isJsonObject, now } from "../core/util.ts";
 import { listenerProblem } from "../peer/supervise.ts";
@@ -8,6 +8,7 @@ import type { Task } from "../records/backlog.ts";
 import { buriedWork, namedByBuried, ownerSeen } from "../records/buried.ts";
 import { findStaleTasks, redispatchCommand, staleLine } from "../records/stale.ts";
 import { lowBatteryText } from "./battery.ts";
+import { type LocalLanding, localLanding, parseLocalLanding } from "./landing-local.ts";
 import { waitingTasks } from "./queue.ts";
 
 /** Work that waits for a machine: a queued task, or an active one no live run works on. */
@@ -31,10 +32,18 @@ export type LocalOversight = {
      * (src/fleet/battery.ts); null otherwise, and absent from an older toli's report.
      */
     battery: string | null;
+    /**
+     * Its work not yet in an integration branch (src/fleet/landing-local.ts): null when no project here has one;
+     * absent (undefined) from an older toli's report, which the landing guard names as blind.
+     */
+    landing?: LocalLanding | null;
 };
 
-/** This machine's stale active tasks and waiting work, from its own backlog, its peer listener, and a low battery. */
-export function localOversight(tasks: Task[], at: Date = now()): LocalOversight {
+/**
+ * This machine's stale active tasks and waiting work, from its own backlog, its peer listener, a low battery and its
+ * landing work (on a project's rail, fetching origin first when `fetch`).
+ */
+export function localOversight(tasks: Task[], at: Date = now(), fetch = true): LocalOversight {
     // A task waiting on something (`task wait`) needs no dispatch, so it is neither stale nor waiting work here, unless
     // it is a slot wait the queue counts (src/fleet/queue.ts waitingTasks: not run here, not delegated away): an idle
     // machine can take that.
@@ -64,6 +73,7 @@ export function localOversight(tasks: Task[], at: Date = now()): LocalOversight 
             .map((task) => ({ id: task.id, project: task.project, status: task.status, title: task.title })),
         listener: listenerProblem(),
         battery: hasMachine() ? lowBatteryText(loadMachine()) : null,
+        landing: localLanding(tasks, fetch),
     };
 }
 
@@ -98,5 +108,6 @@ export function parseLocalOversight(text: string): LocalOversight {
         })),
         listener: typeof listener === "string" ? listener : null,
         battery: typeof battery === "string" ? battery : null,
+        ...("landing" in value ? { landing: parseLocalLanding(value.landing) } : {}),
     };
 }

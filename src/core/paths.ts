@@ -128,6 +128,8 @@ export const paths = {
     /** When the tick last started `bin/toli fleet check --wake` (src/fleet/oversight.ts). */
     fleetCheckState: () => join(repoRoot(), "state", "fleet-check.json"),
     fleetCheckLog: () => join(repoRoot(), "logs", "fleet-check.log"),
+    /** The landing guard's offers, verify delegations and tells per tip, and each machine's last-known work. */
+    landingState: () => join(repoRoot(), "data", "landing.json"),
     outboxDir: () => join(repoRoot(), "state", "outbox"),
     /** Items cancelled or refused by their peer, kept with the reason (src/jobs/outbox-admin.ts): nothing is dropped. */
     outboxCancelledDir: () => join(repoRoot(), "state", "outbox", "cancelled"),

@@ -81,6 +81,7 @@ describe("fixed working branch", () => {
                 catchUpChecks: null,
                 catchUpPush: true,
                 catchUpTrailer: null,
+                landing: null,
                 path: join(box.root, "projects", "old"),
                 cloned: false,
                 linkedTo: null,

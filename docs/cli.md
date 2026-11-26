@@ -64,7 +64,8 @@ the reason on stderr, 2 an unknown command or, for `pick`, no machine reachable 
                 [--forge github|gitlab|bitbucket|none] [--forge-host <h>|none] [--workspace same-branch|branch-per-task|worktree-per-task] [--standing-push yes|no]
                 [--standing-pr yes|no] [--live-stack yes|no] [--role full|verify-only] [--release-priority yes|no] [--slot-at-heavy-step yes|no]
                 [--hook-timeout <seconds>|none|default] [--catch-up yes|no|default] [--catch-up-checks <command>|none] [--catch-up-push yes|no]
-                [--catch-up-trailer '<Key>: <text>'|none] [--pause-during-builds <names>|none] [--stop-during-builds <names>|none] [--keep]
+                [--catch-up-trailer '<Key>: <text>'|none] [--pause-during-builds <names>|none] [--stop-during-builds <names>|none]
+                [--integration-branch <b>|none] [--rail <machine>|none] [--pr-only yes|no] [--keep]
     project set --all --workspace <strategy> [--keep]
     project drop <name> [--delete-clone] [--delete-data] | import [--dir projects]
     project setup <name> [--json] | setup --all [--json]
@@ -91,7 +92,9 @@ the reason on stderr, 2 an unknown command or, for `pick`, no machine reachable 
   `{branch}` filled in) for a project whose commit-msg hook demands one (`none`: no trailer)
   ([projects.md](projects.md#release-catch-up)). `--pause-during-builds <names>` and `--stop-during-builds <names>`
   name the dev-stack containers every heavy build pauses or stops (comma-separated; `none` clears;
-  [fleet.md](fleet.md#dev-stacks-and-heavy-builds)). Switching a per-task
+  [fleet.md](fleet.md#dev-stacks-and-heavy-builds)). `--integration-branch <b>` names the branch the project's work must
+  reach, `--rail <machine>` the machine that lands it there and `--pr-only yes` a project that lands by PR only, never
+  a merge: the landing guard in `fleet check` chases work not in it ([fleet.md](fleet.md#landing-guard)). Switching a per-task
   project to `same-branch` while a live task still works in its per-task workspace records a toggle:
   `workspace prepare` refuses new tasks until it switches back, or `--keep` keeps the switch for them too
   ([projects.md](projects.md#workspace-strategy)).
@@ -376,7 +379,7 @@ Budget, ageing, and retention rules: [memory.md](memory.md). `migrate` moves dat
     fleet start [--session <s>] [--window <w>] [--harness <h>] [--key <key>] [--message "<text>"]
           [--attach "<command>"] [--os <uname>] [--json]
     fleet export | sync
-    fleet check [--json] [--wake] [--local]
+    fleet check [--json] [--wake | --dry-run] [--local]
     fleet reboot [--drain [--wait <minutes>] [--back <minutes>]] [--self] [--json]
     fleet drain pause [--minutes <n>] [--json] | status [--json] | resume [--json]
     pick [--project <name>] [--shape ship|scout] [--json]
@@ -406,7 +409,9 @@ Budget, ageing, and retention rules: [memory.md](memory.md). `migrate` moves dat
   and more than half of the other machines are unreachable the same way (names do not resolve, no route or timed out,
   off the network, connection refused), it prints one `network fault` line for them instead of one line per host. The
   coordinator's tick runs it every `oversight.fleetCheckMinutes` (default 60), away mode included
-  ([fleet.md](fleet.md#oversight)).
+  ([fleet.md](fleet.md#oversight)). Its landing guard offers, verifies, asks a PR for, or tells the owner of every
+  piece of work not in its project's integration branch once per tip, and names it until it lands
+  ([fleet.md](fleet.md#landing-guard)); `--dry-run` only reads (no fetch, talk, delegation or record).
   A machine others depend on (the coordinator, or one with `battery.serves`) that is discharging under
   `battery.alertPercent` (default 30) is named in it and alerts the inbox itself every 15 minutes
   ([fleet.md](fleet.md#low-battery)).

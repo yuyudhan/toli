@@ -129,9 +129,20 @@ export type Machine = {
      * `staleTaskMinutes` ago (default 15) is raised to the lead; the coordinator's tick runs `bin/toli fleet check
      * --wake` every `fleetCheckMinutes` (default 60) to name idle machines and such tasks, away mode included. A
      * machine with waiting work and no agent activity for `idleMachineMinutes` (default 30) has its stopped jawans
-     * re-dispatched and, with no live lead session, alerts the coordinator (src/records/idle-machine.ts).
+     * re-dispatched and, with no live lead session, alerts the coordinator (src/records/idle-machine.ts). The landing
+     * guard (src/fleet/landing.ts) in the same check: `landingGraceHours` (default 4), `landingStuckHours` (12),
+     * `localOnlyHours` (2), `landingActionsPerRun` (10) and `landingBranches`, the remote branch patterns it scans.
      */
-    oversight?: { staleTaskMinutes?: number; fleetCheckMinutes?: number; idleMachineMinutes?: number };
+    oversight?: {
+        staleTaskMinutes?: number;
+        fleetCheckMinutes?: number;
+        idleMachineMinutes?: number;
+        landingGraceHours?: number;
+        landingStuckHours?: number;
+        localOnlyHours?: number;
+        landingActionsPerRun?: number;
+        landingBranches?: string[];
+    };
     /**
      * This machine's lead service (src/fleet/lead.ts, docs/sardars.md): every `balanceMinutes` (default 30) it compares
      * queue depths across the fleet and offers or asks for work when the gap is at least `balanceGap` (default 3).

@@ -706,7 +706,7 @@ cutover still finish, save their output in `data/projects/<p>/runs/` (or `data/r
 
 ## Oversight
 
-    bin/toli fleet check [--json] [--wake] [--local]
+    bin/toli fleet check [--json] [--wake | --dry-run] [--local]
 
 Nothing may sit idle silently, away mode (`/afk`) included. Two checks run from the tick, whatever a job prompt says:
 
@@ -811,6 +811,69 @@ Both intervals live in `config/machine.json` (defaults shown):
 
 ```json
 { "oversight": { "staleTaskMinutes": 15, "fleetCheckMinutes": 60, "idleMachineMinutes": 30 } }
+```
+
+### Landing guard
+
+Work that is pushed, done, bundled or left in a clone must reach its project's integration branch, or be named until
+it does. A project opts in with its integration branch and, optionally, the machine that lands work there (its rail)
+and whether it lands by PR only:
+
+    bin/toli project set <p> --integration-branch <branch> [--rail <machine>] [--pr-only yes]
+
+Each `fleet check` (the hourly one included) then reads, per such project:
+
+- **Remote branches** of origin matching `oversight.landingBranches` (default `toli/*` and
+  `<project>/<machine>/*`; `*` matches anything, `<project>` the project's name, `<machine>` one path segment)
+  with commits not in the integration branch. The rail reads its own clone, fetched first; without a rail, the checking
+  machine reads its clone. A branch counts as landed when git sees it merged, when every commit's patch (what
+  `git cherry` compares) or subject is in the integration branch (a squash merge lists them), or when its tip sha or
+  its ticket key (`ABC-123`, from the branch's last segment or a commit subject) appears in the integration log.
+- **Local work** in every machine's clone of the project and every worktree of it (`git worktree list`): local
+  branches and detached worktrees with commits no remote branch holds, with their uncommitted files.
+- **Done and dropped tasks** whose recorded commit (`task done --commit`) is not in the integration branch and on no
+  branch above.
+- **Parked files** in `data/projects/<p>/` `bundles`, `outbox`, `patches`, `inbox-patches`, `salvage` and `parked`: a
+  bundle with a tip in no remote branch, a patch that neither reverse-applies to the integration branch nor has every
+  subject in its log.
+
+What it does, once per tip sha (a moved tip acts again), at most `oversight.landingActionsPerRun` (default 10) actions
+per run, oldest first, for work older than `oversight.landingGraceHours` (default 4) since it was pushed or its task
+done:
+
+- A branch or task with a verify pass on record (a done task's note `verified: ...` or one with `PASS`, naming the
+  branch or tip, or the task that made it) is offered to the rail with `bin/toli talk <rail> "landing offer: <project>
+<branch> <sha> verify PASS by <machine>: <evidence> ..."`.
+- Without one, a verify goes to a machine other than its owner (`bin/toli delegate <machine> ... --verify`, the brief
+  in `data/projects/<p>/briefs/landing-verify-*.md`), which records its verdict with `task done --note "verified: ..."`.
+- A PR-only project's branch with no open PR gets a PR-needed line to the rail (else the owner) instead: never an
+  offer, never a merge.
+- Local-only commits older than `oversight.localOnlyHours` (default 2) are told to their machine.
+
+Offered or asked work still not landed `oversight.landingStuckHours` (default 12) later is named in the check and the
+hourly update, one line each, until it lands or is retired with `bin/toli task done <task> --note "retired: <branch or
+sha>: <why>"`:
+
+    landing: <project> <branch>@<sha> owner <machine>/<task> offered 13 h ago, rail <machine>
+    landing: <project> <branch>@<sha> owner <machine> local-only in <path>: 3 commits, oldest 5 h old
+    landing: <project> patch data/projects/<project>/patches/<file> on <machine>: neither reverse-applies to ...
+    landing-blind: <machine> (<why it was not read>): last known 2 h ago: <its lines>
+
+A machine that cannot be read is named `landing-blind` with the work last known on it. The guard only reads git
+remotes (the rail's `git fetch origin` aside): it never pushes, merges or deletes a branch. Its records live in
+`data/landing.json`; `fleet check --dry-run` reads only (no fetch, talk, delegation or record) and lists each action as
+`would ...`, and `--json` carries all of it under `landing` (null when no project has an integration branch).
+
+```json
+{
+    "oversight": {
+        "landingGraceHours": 4,
+        "landingStuckHours": 12,
+        "localOnlyHours": 2,
+        "landingActionsPerRun": 10,
+        "landingBranches": ["toli/*", "<project>/<machine>/*"]
+    }
+}
 ```
 
 ### Low battery

@@ -1,18 +1,17 @@
 // `bin/toli project set`: record the user's delivery, base branch, forge, workspace strategy, task-branch pattern,
-// standing-grant, live-stack, role, release-priority, slot-at-heavy-step, commit-hook time-limit, release catch-up
-// answers and the dev-stack containers heavy builds pause or stop.
+// standing-grant, live-stack, role, release-priority, slot-at-heavy-step, commit-hook time-limit, release catch-up,
+// landing (integration branch, rail, PR only) answers and the dev-stack containers heavy builds pause or stop.
 import { Args } from "../core/args.ts";
-import { currentBranch, git, isGitRepo } from "../core/git.ts";
-import { paths } from "../core/paths.ts";
 import { addressName } from "../core/persona.ts";
 import { now, out, run, ToliError, withLock } from "../core/util.ts";
-import { refExists } from "./base-branch.ts";
 import { TRAILER_FIELDS } from "./catch-up-merge.ts";
 import { parseHookTimeout } from "./commit-hooks.ts";
 import { overrideLabels } from "./list.ts";
 import { FORGES, type Forge, loadProjects, type Project, parseMode, updateProjects } from "./projects.ts";
+import { applyLanding, parseRail } from "./set-landing.ts";
+import { switchClone } from "./set-switch.ts";
 import { parseTaskBranchPattern, parseWorkspace, perTask, type Workspace } from "./strategy.ts";
-import { cloneHolders, dirty, holdersText, workspaceLock } from "./workspace.ts";
+import { workspaceLock } from "./workspace.ts";
 import { liveUnder } from "./workspace-toggle.ts";
 
 /** `--forge`: one of FORGES, or `none` (null) to clear the override. */
@@ -163,38 +162,6 @@ function underWorkspaceLocks<T>(names: string[], fn: () => T): T {
     return first === undefined ? fn() : withLock(workspaceLock(first), () => underWorkspaceLocks(rest, fn));
 }
 
-/**
- * After `--branch <b>`: switch the clone (or linked checkout) to <b> when it is clean and no live task holds it,
- * creating a local branch tracking origin/<b> when only origin has it. Otherwise it stays where it is and the note
- * names the command that switches it; the branch is recorded either way. Never fetches, stashes or creates <b>.
- * Runs under the workspace lock `workspace prepare` takes, so it cannot race a task switching the same clone.
- */
-function switchClone(name: string, branch: string): string | null {
-    const dir = paths.projectDir(name);
-    if (!isGitRepo(dir)) return null;
-    return withLock(workspaceLock(name), () => {
-        const from = currentBranch(dir);
-        if (from === branch) return null;
-        const on = from ?? "a detached HEAD";
-        const switchCommand = `git -C ${dir} switch ${branch}`;
-        const stays = (reason: string, how = `switch it when that is settled: ${switchCommand}`) =>
-            `projects/${name} is still on ${on}: ${reason}; ${how}`;
-        const holders = cloneHolders(name, dir, branch);
-        if (holders.length > 0) return stays(holdersText(holders));
-        if (dirty(dir) !== "") return stays("it has uncommitted changes");
-        const local = refExists(dir, `refs/heads/${branch}`);
-        if (!local && !refExists(dir, `refs/remotes/origin/${branch}`))
-            return stays(
-                `branch ${branch} exists neither locally nor on origin`,
-                `fetch and switch to it (git -C ${dir} fetch origin ${branch} && ${switchCommand}), ` +
-                    `or create it from ${from ?? "the current commit"}: git -C ${dir} switch -c ${branch}`,
-            );
-        const result = git(dir, local ? ["switch", branch] : ["switch", "-c", branch, "--track", `origin/${branch}`]);
-        if (result.code !== 0) return stays(`git switch failed: ${(result.stderr || result.stdout).trim()}`);
-        return `projects/${name}: switched from ${on} to ${branch}${local ? "" : ` (tracking origin/${branch})`}`;
-    });
-}
-
 function setAll(args: Args): void {
     const value = args.str("workspace");
     if (args.positional.length > 0) throw new ToliError("project set takes a name or --all, not both");
@@ -217,6 +184,9 @@ function setAll(args: Args): void {
         "catch-up-checks",
         "catch-up-push",
         "catch-up-trailer",
+        "integration-branch",
+        "rail",
+        "pr-only",
     ].filter((flag) => args.str(flag) !== undefined);
     if (others.length > 0)
         throw new ToliError(`project set --all sets only --workspace; set --${others.join(", --")} per project`);
@@ -258,6 +228,9 @@ export function projectSetCommand(argv: string[]): void {
             "catch-up-trailer",
             "pause-during-builds",
             "stop-during-builds",
+            "integration-branch",
+            "rail",
+            "pr-only",
         ],
     });
     args.maxPositional(1);
@@ -287,6 +260,9 @@ export function projectSetCommand(argv: string[]): void {
     const catchUpTrailer = parseCatchUpTrailer(args.str("catch-up-trailer"));
     const pauseDuringBuilds = parseContainers(args.str("pause-during-builds"), "--pause-during-builds");
     const stopDuringBuilds = parseContainers(args.str("stop-during-builds"), "--stop-during-builds");
+    const integration = parseBranch(args.str("integration-branch"), "--integration-branch");
+    const rail = parseRail(args.str("rail"));
+    const prOnly = parseYesNo(args.str("pr-only"), "--pr-only");
     if (args.bool("keep") && workspace === undefined)
         throw new ToliError("--keep goes with --workspace: it keeps a switch to same-branch for new tasks too");
     if (
@@ -311,6 +287,9 @@ export function projectSetCommand(argv: string[]): void {
             catchUpTrailer,
             pauseDuringBuilds,
             stopDuringBuilds,
+            integration,
+            rail,
+            prOnly,
         ].every((value) => value === undefined)
     )
         throw new ToliError(
@@ -319,8 +298,8 @@ export function projectSetCommand(argv: string[]): void {
                 "--live-stack yes|no, --role full|verify-only, --release-priority yes|no, " +
                 "--slot-at-heavy-step yes|no, --pause-during-builds <names>|none, --stop-during-builds <names>|none or " +
                 "--hook-timeout <seconds>|none|default, --catch-up yes|no|default, --catch-up-checks <command>|none, " +
-                "--catch-up-push yes|no, --catch-up-trailer '<Key>: <text>'|none " +
-                "(or --all --workspace <s>)",
+                "--catch-up-push yes|no, --catch-up-trailer '<Key>: <text>'|none, --integration-branch <b>|none, " +
+                "--rail <machine>|none, --pr-only yes|no (or --all --workspace <s>)",
         );
     const at = now().toISOString();
     const { updated, note } = underWorkspaceLocks(workspace === undefined ? [] : [name], () =>
@@ -376,6 +355,7 @@ export function projectSetCommand(argv: string[]): void {
             else if (catchUpPush === true) delete project.catchUpPush;
             if (catchUpTrailer === null) delete project.catchUpTrailer;
             else if (catchUpTrailer !== undefined) project.catchUpTrailer = catchUpTrailer;
+            applyLanding(project, { integration, rail, prOnly });
             return { updated: { ...project }, note };
         }),
     );

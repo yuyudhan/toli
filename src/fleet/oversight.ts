@@ -6,7 +6,8 @@
 // machines unreachable the same way read as one network fault, not one fault per host. Each machine's own part is
 // src/fleet/oversight-local.ts. `--wake` posts the findings as one inbox item (a `[toli wake]` for the lead); the
 // coordinator's tick starts `fleet check --wake` every `oversight.fleetCheckMinutes` (default 60), so no job prompt
-// can skip it.
+// can skip it. The same check runs the landing guard (src/fleet/landing.ts): work not in its project's integration
+// branch is offered, verified or told once per tip and named until it lands; `--dry-run` only reads.
 import { spawn as spawnChild } from "node:child_process";
 import { closeSync, mkdirSync, openSync, writeSync } from "node:fs";
 import { relative, resolve } from "node:path";
@@ -27,6 +28,9 @@ import { now, out, printJson, readJson, runAsync, ToliError, withLock, writeJson
 import { loadBacklog } from "../records/backlog.ts";
 import { addInboxItem } from "../records/inbox.ts";
 import { fleetStatus } from "./fleet-probe.ts";
+import type { LandingReport } from "./landing.ts";
+import { runLanding } from "./landing-act.ts";
+import { landingSection, landingTitle } from "./landing-text.ts";
 import { commonNetworkFault, type NetworkFaultGroup, networkFaultLine } from "./network-fault.ts";
 import { type LocalOversight, localOversight, parseLocalOversight, type WaitingWork } from "./oversight-local.ts";
 import type { FleetEntry } from "./resources.ts";
@@ -69,6 +73,8 @@ export type FleetCheck = {
     networkFault: NetworkFaultGroup | null;
     /** Reachable machines whose own backlog could not be read (an older toli there). */
     unchecked: { machine: string; reason: string }[];
+    /** The landing guard's findings; null when no machine has a project with an integration branch. */
+    landing: LandingReport | null;
 };
 
 /**
@@ -105,6 +111,7 @@ export function checkFleet(
         unreachable: [],
         networkFault: commonNetworkFault(entries),
         unchecked: [],
+        landing: null,
     };
     for (const entry of entries) {
         if (!entry.reachable || entry.resources === null) {
@@ -143,7 +150,8 @@ export function needsAction(check: FleetCheck): boolean {
         check.buried.length > 0 ||
         check.idle.length > 0 ||
         check.listeners.length > 0 ||
-        check.battery.length > 0
+        check.battery.length > 0 ||
+        landingTitle(check.landing) !== ""
     );
 }
 
@@ -192,7 +200,9 @@ export function fleetCheckText(check: FleetCheck): string {
           ]
         : check.blind
           ? [`fleet check at ${check.at}: ${blind}so no all clear: what they run is unknown`]
-          : [`fleet check at ${check.at}: ${onBattery(check)}`];
+          : [
+                `fleet check at ${check.at}: ${[check.battery.length > 0 ? onBattery(check) : "", landingTitle(check.landing)].filter((part) => part !== "").join(", ")}`,
+            ];
     if (check.blind)
         lines.push(
             "Lead: find out why they cannot be reached (bin/toli fleet status; ssh, VPN, a machine asleep, swapping or overloaded) before trusting any fleet answer.",
@@ -229,14 +239,16 @@ export function fleetCheckText(check: FleetCheck): string {
         for (const entry of unreachable) lines.push(`- ${entry.machine}: ${entry.reason}`);
         for (const entry of check.unchecked) lines.push(`- ${entry.machine}: its own backlog (${entry.reason})`);
     }
+    if (check.landing !== null) lines.push(...landingSection(check.landing));
     return lines.join("\n");
 }
 
 /**
  * One machine's own backlog over ssh, or why it was not checked. A machine that takes no inbound ssh may still answer
- * its status over HTTPS (a paired peer), so fleet status counts it reachable; it is never ssh-ed into.
+ * its status over HTTPS (a paired peer), so fleet status counts it reachable; it is never ssh-ed into. `dryRun` asks
+ * it not to fetch; an older toli that knows no `--dry-run` (and fetches nothing) is asked again without it.
  */
-async function remoteReport(machine: FleetMachine): Promise<LocalOversight | string> {
+async function remoteReport(machine: FleetMachine, dryRun: boolean): Promise<LocalOversight | string> {
     if (inboundOff(machine)) return "pull-only, not checked";
     let args: string[];
     try {
@@ -244,9 +256,11 @@ async function remoteReport(machine: FleetMachine): Promise<LocalOversight | str
     } catch (error) {
         return error instanceof Error ? error.message : String(error);
     }
-    const result = await runAsync([...args, remoteToliCommand(machine.root, "fleet check --local --json")], {
-        timeoutMs: REMOTE_CAP_MS,
-    });
+    const ask = (command: string) =>
+        runAsync([...args, remoteToliCommand(machine.root, command)], { timeoutMs: REMOTE_CAP_MS });
+    let result = await ask(`fleet check --local --json${dryRun ? " --dry-run" : ""}`);
+    if (dryRun && result.code !== 0 && result.stderr.includes("--dry-run"))
+        result = await ask("fleet check --local --json");
     if (result.timedOut) return `no answer from ${machine.ssh} within ${REMOTE_CAP_MS / 1000}s`;
     if (result.code !== 0)
         return `ssh ${machine.ssh} exited ${result.code}: ${(result.stderr || result.stdout).trim().split("\n")[0] ?? ""}`;
@@ -257,19 +271,24 @@ async function remoteReport(machine: FleetMachine): Promise<LocalOversight | str
     }
 }
 
-/** Probe the fleet and every reachable machine's own backlog, and check them. */
-export async function runFleetCheck(at: Date = now()): Promise<FleetCheck> {
+/**
+ * Probe the fleet and every reachable machine's own backlog, and check them; the landing guard acts (fetches, talks,
+ * delegates, records) unless `dryRun`.
+ */
+export async function runFleetCheck(at: Date = now(), dryRun = false): Promise<FleetCheck> {
     const entries = await fleetStatus();
     const reachable = new Set(entries.filter((entry) => entry.reachable).map((entry) => entry.machine));
     const remotes = otherFleetMachines().filter((machine) => reachable.has(machine.name));
     const reports = new Map<string, LocalOversight | string>();
     const self = entries.find((entry) => entry.local)?.machine;
-    if (self !== undefined) reports.set(self, localOversight(loadBacklog().tasks, at));
-    const remote = await Promise.all(remotes.map(remoteReport));
+    if (self !== undefined) reports.set(self, localOversight(loadBacklog().tasks, at, !dryRun));
+    const remote = await Promise.all(remotes.map((machine) => remoteReport(machine, dryRun)));
     remotes.forEach((machine, index) => {
         reports.set(machine.name, remote[index] ?? "no report");
     });
-    return checkFleet(entries, reports, at);
+    const check = checkFleet(entries, reports, at);
+    check.landing = await runLanding(entries, reports, at, !dryRun);
+    return check;
 }
 
 /** Post the findings as one inbox item when the lead must act; returns the item's path, else null. */
@@ -279,7 +298,8 @@ export function postFleetCheck(check: FleetCheck): string | null {
     const missing = check.unreachable.length + check.unchecked.length;
     const blind = check.blind ? `BLIND, ${missing} of ${check.machines} machines not checked` : "";
     const battery = check.battery.length > 0 ? onBattery(check) : "";
-    const title = [blind, foundWork(check) ? findings : "", battery].filter((part) => part !== "").join("; ");
+    const landing = landingTitle(check.landing);
+    const title = [blind, foundWork(check) ? findings : "", battery, landing].filter((part) => part !== "").join("; ");
     return addInboxItem(hasMachine() ? loadMachine().name : "toli", `fleet check: ${title}`, fleetCheckText(check));
 }
 
@@ -330,11 +350,11 @@ export async function runDueFleetCheck(at: Date = now()): Promise<string | null>
 }
 
 export async function checkCommand(argv: string[]): Promise<void> {
-    const args = new Args(argv, { booleans: ["json", "wake", "local"] });
+    const args = new Args(argv, { booleans: ["json", "wake", "local", "dry-run"] });
     args.maxPositional(0);
     if (args.bool("local")) {
         if (args.bool("wake")) throw new ToliError("--local reports this machine's backlog only; it never posts");
-        const report = localOversight(loadBacklog().tasks);
+        const report = localOversight(loadBacklog().tasks, now(), !args.bool("dry-run"));
         if (args.bool("json")) printJson(report);
         else
             out(
@@ -342,11 +362,19 @@ export async function checkCommand(argv: string[]): Promise<void> {
                     ...report.stale.map((entry) => entry.line),
                     ...(report.battery === null ? [] : [report.battery]),
                     `${report.waiting.length} waiting`,
+                    ...(report.landing
+                        ? [
+                              `landing: ${report.landing.local.length} local-only, ${report.landing.files.length} parked files, ${report.landing.branches.reduce((sum, scan) => sum + scan.branches.length, 0)} remote branches not landed`,
+                          ]
+                        : []),
                 ].join("\n"),
             );
         return;
     }
-    const check = await runFleetCheck();
+    const dryRun = args.bool("dry-run");
+    if (dryRun && args.bool("wake"))
+        throw new ToliError("--dry-run only reads: it never posts, so it does not go with --wake");
+    const check = await runFleetCheck(now(), dryRun);
     const posted = args.bool("wake") ? postFleetCheck(check) : null;
     if (args.bool("json")) printJson({ ...check, posted });
     else {

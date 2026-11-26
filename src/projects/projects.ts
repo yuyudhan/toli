@@ -52,7 +52,8 @@ export type HookTimeout = number | "none";
  * `catchUpChecks`: the quick checks that jawan runs after each merge (absent: the ones the project's notes name);
  * `catchUpPush`: false keeps every catch-up merge local on this machine (a box that cannot run the push gate);
  * `catchUpTrailer`: one `Key: text` trailer line (`{tag}`, `{base}`, `{branch}` filled in) added to each catch-up merge
- * message, for a project whose commit-msg hook demands one on such commits.
+ * message, for a project whose commit-msg hook demands one on such commits. `landing`: the integration branch work must
+ * reach, the rail machine that lands it there, and `prOnly` when it lands by PR only (src/fleet/landing.ts).
  */
 export type Project = {
     name: string;
@@ -85,6 +86,7 @@ export type Project = {
     catchUpTrailer?: string;
     /** Set for `project link`: the user's own checkout that projects/<name> is a symlink to (never deleted by toli). */
     linkedTo?: string;
+    landing?: { branch: string; rail?: string; prOnly?: true };
 };
 
 type StoredProject = Omit<Project, "workspace"> & { workspace?: unknown; owner?: unknown };
@@ -122,6 +124,7 @@ export function loadProjects(): Project[] {
             catchUpPush,
             catchUpTrailer,
             linkedTo,
+            landing,
         }) => ({
             name,
             url,
@@ -148,6 +151,7 @@ export function loadProjects(): Project[] {
             ...(catchUpPush === false ? { catchUpPush } : {}),
             ...(catchUpTrailer ? { catchUpTrailer } : {}),
             ...(linkedTo ? { linkedTo } : {}),
+            ...(landing?.branch ? { landing } : {}),
         }),
     );
 }
