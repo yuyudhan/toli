@@ -187,10 +187,15 @@ export type AgentState =
     | { state: "ended"; at: string; evidence: string }
     | { state: "silent"; since: string; evidence: string | null };
 
+/** When the task's current jawan was recorded: its dispatch, else the task's start, else its creation. */
+export function agentRecordedAt(task: Pick<Task, "dispatchedAt" | "startedAt" | "createdAt">): string {
+    return task.dispatchedAt ?? task.startedAt ?? task.createdAt;
+}
+
 export function agentState(task: Task & { agent: string }, at: Date, graceMinutes: number): AgentState {
     const session = task.agentSession;
     if (session !== undefined && agentSessionGone(task)) return { state: "session", pid: session.pid };
-    const recorded = task.dispatchedAt ?? task.startedAt ?? task.createdAt;
+    const recorded = agentRecordedAt(task);
     const file = agentReportFile(task.agent);
     const report = file === null ? null : readJson<AgentReport | null>(join(paths.root(), file), null);
     // A report from before the task was recorded is an earlier run of the same agent id: it says nothing here.

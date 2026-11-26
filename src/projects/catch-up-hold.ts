@@ -3,15 +3,15 @@
 // holds work not on origin, or an open task already plans the merge (`standDown`). The scan and `bin/toli catch-up
 // merge` both ask before they touch a branch; `bin/toli push` asks `checkoutHolder` before its pre-push check. Also how
 // a catch-up merge is recognised (`catchUpMergeTag`).
-import { readFileSync, realpathSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { git, resolveSha } from "../core/git.ts";
 import { paths } from "../core/paths.ts";
 import { now } from "../core/util.ts";
 import { activeRuns } from "../jawans/runs.ts";
 import { namesTag, tagOwner } from "../jawans/tag-owner.ts";
-import { agentState, nativeAgent, workingSubagent } from "../records/agents.ts";
-import { loadBacklog } from "../records/backlog.ts";
+import { agentRecordedAt, agentState, nativeAgent, workingSubagent } from "../records/agents.ts";
+import { loadBacklog, type Task } from "../records/backlog.ts";
 import { briefPath, staleTaskMinutes } from "../records/stale.ts";
 import { refExists } from "./base-branch.ts";
 import type { CheckedOut } from "./catch-up.ts";
@@ -22,7 +22,8 @@ import { LIVE } from "./workspace-toggle.ts";
 /**
  * Who holds checkout `dir`, or null: a live `bin/toli spawn` run working in it (never the calling run, TOLI_RUN_ID;
  * a queued run works nowhere yet), or a live task's native subagent whose recorded workspace it is (never `ownTask`,
- * the task the caller acts for). The catch-up and `bin/toli push` (src/forge/forge.ts) both read it.
+ * the task the caller acts for) and that has not finished (`subagentFinished`). The catch-up and `bin/toli push`
+ * (src/forge/forge.ts) both read it.
  */
 export function checkoutHolder(dir: string, at: Date = now(), ownTask: string | null = null): string | null {
     const self = process.env.TOLI_RUN_ID;
@@ -38,9 +39,21 @@ export function checkoutHolder(dir: string, at: Date = now(), ownTask: string | 
             entry.workspace !== undefined &&
             samePath(entry.workspace.path, dir) &&
             nativeAgent(entry) &&
+            !subagentFinished(entry) &&
             agentState(entry, at, grace).state === "live",
     );
     return task === undefined ? null : `${task.id}'s jawan ${task.agent} works in it`;
+}
+
+/**
+ * Whether the task's native subagent has finished by its own record, whatever its harness reports: it wrote the
+ * task's report (data/projects/<p>/reports/T<n>.md, its brief's Record and its last act) since it was recorded. A
+ * report from before then is an earlier jawan's. Its harness's end report is the other finish signal (`agentState`
+ * ended); only a subagent with neither counts on the grace minutes, or while the lead session that recorded it runs.
+ */
+function subagentFinished(task: Task): boolean {
+    const report = statSync(paths.projectReport(task.project, task.id), { throwIfNoEntry: false });
+    return report !== undefined && report.mtimeMs >= Date.parse(agentRecordedAt(task));
 }
 
 /**

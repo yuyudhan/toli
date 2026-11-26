@@ -41,6 +41,12 @@ one. See docs/releasing.md.
 
 ### Fixed
 
+- A native subagent no longer holds its checkout against `bin/toli push` and the release catch-up after it
+  finished: it stops holding the moment its harness reports its end or it writes its task report
+  (`data/projects/<p>/reports/T<n>.md`). Before, a finished one held the clone until the grace minutes ran out, and
+  for good while the lead session that recorded it stayed open. Only a subagent with no finish signal at all still
+  holds on the grace minutes (docs/projects.md "Git hooks").
+
 - `bun test` no longer queues for a heavy-build slot. toli's bun shim sent it through `bin/toli build-slot`, so a
   TypeScript test run waited behind other projects' cargo builds though only cargo/Rust builds take the slot; the shim
   is gone and every bun command runs straight away (docs/fleet.md "Heavy-build slots", T3216).
