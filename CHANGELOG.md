@@ -110,6 +110,10 @@ one. See docs/releasing.md.
   group of its own, and the stop takes the whole group and every process it started (SIGTERM, SIGKILL after 10 s),
   returning only once none is left; Ctrl-C or a closed terminal stops it the same way. The refusal, and a gate's
   stall or runaway reason, say the whole process group was stopped (docs/projects.md "Git hooks").
+- A queue of long messages to a paired peer no longer stalls: a flush filled each request with up to 50 envelopes
+  whatever their size, and with messages up to 64 KB a backlog went over the listener's 512 KiB request limit, was
+  refused whole every time, and nothing behind it was ever sent. A flush now fills a request with at most 400 KiB
+  (docs/peers.md "Delivery").
 - `bin/toli pr create` no longer re-titles or edits an existing pull request when the checkout is on another branch
   than the one meant: it refuses, naming the open pull request's URL and head, when one is already open from that
   head (GitHub, GitLab and Bitbucket), and edits it only with `--update`, which says so. `--head <branch>` opens the
@@ -253,6 +257,13 @@ status` print the same checks as warnings; a machine with no lead service or tic
 
 ### Changed
 
+- A message between paired peers (`bin/toli talk`) may now be 64 KB instead of 16 KB, so a long feedback list goes in
+  one message. `talk` to a paired peer warns only past 16 KB, the most a peer on toli v0.7.5 or before takes (it
+  refuses a longer one, and it comes back cancelled), where it warned past 4 KB, and refuses a message over 64 KB
+  before queueing it instead of sending one the peer refuses; to another fleet machine over ssh the 4 KB warning is
+  unchanged. A long message wakes the receiving lead with its first 4000 characters and the path of the inbox file with
+  all of it. Files are still not carried between peers: work goes by `delegate --brief` (docs/peers.md "The
+  envelope", docs/sardars.md).
 - toli no longer reads container names out of a project's notes (`- Pause during builds:` / `- Stop during builds:`
   in `## Local stack`): words around the names were taken for containers, and the containers meant were not paused.
   `bin/toli migrate` (run by `bin/toli upgrade`) moves a declaration that is a plain comma-separated list of names into

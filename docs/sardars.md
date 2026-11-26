@@ -171,10 +171,14 @@ through `talk <machine> "<words>"` instead. Directly on the machine, the same is
 lead; the message says to reply with `bin/toli talk <this machine> "<reply>"`. That is also how leads talk to each
 other: short messages, queued in `state/outbox/` and retried by the minute tick while the other machine is
 unreachable. Work goes by `bin/toli delegate <machine> "<title>" --brief <file>`, never by `talk`: words that start
-with `TOLI_BRIEF` (a jawan brief) or run over 4 KB still go, with a warning naming `delegate --brief`. On receipt
-only the `TOLI_BRIEF` ones are treated differently: the receiving lead never holds such a message as a question for
-its user and asks the sender to delegate it instead (size is not checked there). To a paired peer they go over HTTPS
-first, signed, with ssh as the fallback
+with `TOLI_BRIEF` (a jawan brief) still go, with a warning naming `delegate --brief`. To a paired peer a message may be
+up to 64 KB (with its reply lines): a longer one is refused before it is queued, and one over 16 KB goes with a warning
+that a peer on toli v0.7.5 or before refuses it (it then comes back cancelled). The receiving lead's wake shows the
+first 4000 characters of a long message and the path of the inbox file with all of it. To any other fleet machine (ssh)
+a message over 4 KB still goes, with the same warning. On receipt only the `TOLI_BRIEF` ones are treated differently:
+the receiving lead never holds such a message as a question for its user and asks the sender to delegate it instead
+(for a peer the size is checked by the envelope, [peers.md](peers.md#the-envelope)). To a paired peer they go over
+HTTPS first, signed, with ssh as the fallback
 ([peers.md](peers.md#delivery)); to an unpaired fleet machine over ssh. A machine that takes no inbound ssh
 (`inbound: false`) pulls its messages, delegations and results from the others' outboxes every minute instead
 ([fleet.md](fleet.md#machines-that-take-no-inbound-ssh)), or from its paired peers over HTTPS. A message from

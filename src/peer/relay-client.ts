@@ -13,11 +13,8 @@ import { applyBatch, type ControlKind, type Receipt, verifyEnvelope } from "./en
 import { type Identity, loadIdentity } from "./identity.ts";
 import { digestOf, type HeldKey, type RelayRequest } from "./relay.ts";
 import { type Sealed, seal, sealedShape, unseal } from "./seal.ts";
-import { MAX_BATCH } from "./server.ts";
+import { BATCH_REQUEST_BYTES, MAX_BATCH } from "./server.ts";
 import { activePeer, type Peer, peerByFingerprint, peerLog, pushable } from "./store.ts";
-
-/** A sender's hold request stays under the listener's 512 KiB, with room for the signed wrapper. */
-const HOLD_REQUEST_BYTES = 400 * 1024;
 
 function sentFile(): string {
     return join(paths.peerRelayDir(), "sent.json");
@@ -112,7 +109,7 @@ export async function flushRelayed(peer: Peer, onDelivered?: OnDelivered): Promi
             JSON.stringify(inner),
         );
         const size = Buffer.byteLength(JSON.stringify(sealed));
-        if (items.length > 0 && (bytes + size > HOLD_REQUEST_BYTES || items.length >= MAX_BATCH)) break;
+        if (items.length > 0 && (bytes + size > BATCH_REQUEST_BYTES || items.length >= MAX_BATCH)) break;
         items.push(sealed);
         bytes += size;
     }

@@ -74,7 +74,11 @@ export const RELAYED_MAX_AGE_MS = 7 * 24 * 60 * 60_000;
 const RECEIVED_KEEP_MS = 30 * 24 * 60 * 60_000;
 /** The longest envelope title; an update's is only a label (its body carries the task, keyed by owner and id). */
 export const TITLE_MAX = 200;
-const BODY_MAX: Partial<Record<EnvelopeKind, number>> = { inbox: 16 * 1024, delegation: 256 * 1024 };
+/**
+ * The largest body a receiver takes per kind. An `inbox` message (a `talk`) takes 64 KiB, the size of a long
+ * feedback list; toli v0.7.5 and before refuse one over 16 KiB, and its sender then gets it back cancelled.
+ */
+const BODY_MAX: Partial<Record<EnvelopeKind, number>> = { inbox: 64 * 1024, delegation: 256 * 1024 };
 const BODY_DEFAULT_MAX = 64 * 1024;
 /** Unacknowledged inbox items one peer may have here; past it, its messages are deferred (kept queued there). */
 export const INBOX_CAP = 200;

@@ -21,7 +21,7 @@ import { type Envelope, type Receipt, sealEnvelope } from "./envelope.ts";
 import { loadIdentity } from "./identity.ts";
 import { heldFor } from "./relay.ts";
 import { flushRelayed } from "./relay-client.ts";
-import { json, type ListenerContext, MAX_BATCH, onBound, readControl, routes } from "./server.ts";
+import { BATCH_REQUEST_BYTES, json, type ListenerContext, MAX_BATCH, onBound, readControl, routes } from "./server.ts";
 import { activePeer, loadPeers, notePerson, type Peer, peerLog, personField, pushable, updatePeers } from "./store.ts";
 
 /** What one flush did for one peer. */
@@ -54,12 +54,21 @@ export function itemEnvelope(peer: Peer, file: string, item: OutboxItem): Envelo
 
 type Claimed = Queued & { claimed: string };
 
-/** Claim the peer's queued items, oldest first, up to MAX_BATCH (a rename, so nothing sends one twice). */
+/** What an envelope adds to its outbox item's JSON: ids, fingerprints, nonce and signature. */
+const ENVELOPE_OVERHEAD_BYTES = 1024;
+
+/**
+ * Claim the peer's queued items, oldest first, up to MAX_BATCH items and BATCH_REQUEST_BYTES (the first is always
+ * claimed), a rename, so nothing sends one twice.
+ */
 function claimFor(peer: Peer): Claimed[] {
     const dir = paths.outboxDir();
     const claimed: Claimed[] = [];
+    let bytes = 0;
     for (const queued of itemsFor(peer.name)) {
         if (claimed.length >= MAX_BATCH) break;
+        const size = Buffer.byteLength(JSON.stringify(queued.item)) + ENVELOPE_OVERHEAD_BYTES;
+        if (claimed.length > 0 && bytes + size > BATCH_REQUEST_BYTES) break;
         const path = join(dir, `${queued.file}.sending-${process.pid}`);
         try {
             renameSync(join(dir, queued.file), path);
@@ -67,6 +76,7 @@ function claimFor(peer: Peer): Claimed[] {
             break;
         }
         claimed.push({ ...queued, claimed: path });
+        bytes += size;
     }
     return claimed;
 }

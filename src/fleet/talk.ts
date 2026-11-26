@@ -6,15 +6,19 @@
 // target machine instead of its lead (src/jawans/replies.ts, docs/sardars.md "Replies to a jawan's talk").
 // A message is for the receiving lead (`- kind: sardar`: a status ask, a chase, an order) unless `--for-user` marks it
 // as a question for that machine's user (`- kind: user-question`), the only kind toli holds there for his word.
-// Words that are a jawan brief (`TOLI_BRIEF` first) or over 4 KB still go, with a warning to send work by
-// `bin/toli delegate <machine> "<title>" --brief <file>` instead.
+// Words that are a jawan brief (`TOLI_BRIEF` first) still go, with a warning to send work by
+// `bin/toli delegate <machine> "<title>" --brief <file>` instead. To a paired peer a message may be as long as its
+// envelope takes (src/peer/envelope.ts `bodyLimit("inbox")`, 64 KiB): a longer one is refused before it is queued, and
+// one over 16 KiB (what a peer on toli v0.7.5 or before takes) goes with a warning. To any other machine (ssh) a
+// message over 4 KB still goes with the same warning.
 import { Args } from "../core/args.ts";
 import { fleetMachine, inboundOff, inboundOffText, loadFleet, loadMachine, remoteToliCommand } from "../core/config.ts";
 import { persona } from "../core/persona.ts";
 import { isValidName, out, stamp, ToliError, warn } from "../core/util.ts";
 import { deliverRunReply, forRunLine, ownRun, runIdArg, runTalkLines } from "../jawans/replies.ts";
 import { queuedText, sendToMachine } from "../jobs/outbox.ts";
-import { loadPeers } from "../peer/store.ts";
+import { bodyLimit } from "../peer/envelope.ts";
+import { activePeer, loadPeers } from "../peer/store.ts";
 import { addInboxItem } from "../records/inbox.ts";
 import { kindLine, type TalkKind } from "../records/talk-kind.ts";
 import { asksForWord, isBriefText, noteTalkSent } from "../records/word-holds.ts";
@@ -53,20 +57,41 @@ export function talkTarget(word: string, self: string): string {
     return word;
 }
 
-/** A `talk` longer than this is work to hand over, not a message: it goes by `delegate --brief`. */
-const TALK_MAX_BYTES = 4096;
+/** What an ssh delivery (no envelope check) takes before `talk` warns that a message that long is work to hand over. */
+const SSH_TALK_WARN_BYTES = 4096;
+
+/** The most a peer on toli v0.7.5 or before takes in one message: past it, the warning says it comes back cancelled. */
+const OLDER_PEER_TALK_BYTES = 16 * 1024;
+
+/** How to send work instead of a message to `machine`. */
+function delegateHint(machine: string): string {
+    return `send work with \`bin/toli delegate ${machine} "<title>" --brief <file>\` (it arrives as a task its lead runs, and its questions come back held)`;
+}
 
 /** Why `words` should go by `bin/toli delegate ... --brief` instead of `talk` to `machine`, or null when they need not. */
-function talkBriefWarning(machine: string, words: string): string | null {
+function talkBriefWarning(machine: string, words: string, paired: boolean): string | null {
     const bytes = Buffer.byteLength(words, "utf8");
+    const kb = Math.ceil(bytes / 1024);
     const why = isBriefText(words)
         ? "starts with TOLI_BRIEF: a brief is work to run, not a message"
-        : bytes > TALK_MAX_BYTES
-          ? `is ${Math.ceil(bytes / 1024)} KB, over ${TALK_MAX_BYTES / 1024} KB: a message that long is work to hand over`
-          : null;
-    return why === null
-        ? null
-        : `talk: this message ${why}; send work with \`bin/toli delegate ${machine} "<title>" --brief <file>\` (it arrives as a task its lead runs, and its questions come back held)`;
+        : paired
+          ? bytes > OLDER_PEER_TALK_BYTES
+              ? `is ${kb} KB, over ${OLDER_PEER_TALK_BYTES / 1024} KB: a peer on toli v0.7.5 or before refuses it, and it comes back cancelled`
+              : null
+          : bytes > SSH_TALK_WARN_BYTES
+            ? `is ${kb} KB, over ${SSH_TALK_WARN_BYTES / 1024} KB: a message that long is work to hand over`
+            : null;
+    return why === null ? null : `talk: this message ${why}; ${delegateHint(machine)}`;
+}
+
+/** Refuse a message to the paired peer `machine` whose `body` is over what the peer's envelope check takes. */
+function checkPeerSize(machine: string, body: string): void {
+    const bytes = Buffer.byteLength(body, "utf8");
+    const limit = bodyLimit("inbox");
+    if (bytes > limit)
+        throw new ToliError(
+            `talk: this message is ${Math.ceil(bytes / 1024)} KB, over ${limit / 1024} KB, the most a peer takes in one message: shorten or split it, or ${delegateHint(machine)}`,
+        );
 }
 
 /**
@@ -104,12 +129,6 @@ export async function talkCommand(argv: string[]): Promise<number> {
     if (forUser && words === undefined) throw new ToliError("talk --for-user needs the question's words");
     if (words !== undefined) {
         if (words.trim() === "") throw new ToliError("talk: the message is empty");
-        const warning = talkBriefWarning(machineName, words);
-        if (warning !== null) warn(warning);
-        if (!forUser && asksForWord(words, true))
-            warn(
-                `talk: sent as a Sardar message: ${machineName}'s lead answers it or does it, and it is never held for its user; a question only that machine's user can answer goes with \`bin/toli talk ${machineName} --for-user "<question>"\``,
-            );
         const run = ownRun();
         const { title, body } = talkMessage(
             self,
@@ -120,6 +139,14 @@ export async function talkCommand(argv: string[]): Promise<number> {
             ],
             forUser ? "user-question" : "sardar",
         );
+        const paired = machineName !== self && activePeer(machineName) !== undefined;
+        if (paired) checkPeerSize(machineName, body);
+        const warning = talkBriefWarning(machineName, words, paired);
+        if (warning !== null) warn(warning);
+        if (!forUser && asksForWord(words, true))
+            warn(
+                `talk: sent as a Sardar message: ${machineName}'s lead answers it or does it, and it is never held for its user; a question only that machine's user can answer goes with \`bin/toli talk ${machineName} --for-user "<question>"\``,
+            );
         const replies =
             run === null
                 ? []

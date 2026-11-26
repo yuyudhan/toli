@@ -9,9 +9,10 @@
 //   POST /v1/status           what `bin/toli resources` and `task list` say here (the `status` permission)
 //   POST /v1/outbox/pending   a peer without a listener pulls what waits here for it; /v1/outbox/ack drops it
 //
-// Every POST but pairing needs a pinned peer's signature. Requests are at most 512 KiB and batches 50 envelopes; past
-// 60 envelopes a minute from one peer the rest are deferred (429), and stay queued with their sender. A unix socket in
-// state/peer/ (mode 0600) takes local commands: `peer accept` asks it for a code, `peer listen off` stops it.
+// Every POST but pairing needs a pinned peer's signature. Requests are at most 512 KiB (a sender fills 400 KiB) and
+// batches 50 envelopes; past 60 envelopes a minute from one peer the rest are deferred (429), and stay queued with
+// their sender. A unix socket in state/peer/ (mode 0600) takes local commands: `peer accept` asks it for a code,
+// `peer listen off` stops it.
 import { chmodSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Server } from "bun";
@@ -26,6 +27,11 @@ import { type Identity, initIdentity, loadIdentity } from "./identity.ts";
 import { type Peer, peerLog, peerSettings } from "./store.ts";
 
 export const MAX_REQUEST_BYTES = 512 * 1024;
+/**
+ * What one sender's request (a batch of envelopes, or a relay hold) holds at most, under MAX_REQUEST_BYTES with room
+ * for the signed wrapper: a queue of long messages goes out over several requests instead of one the listener refuses.
+ */
+export const BATCH_REQUEST_BYTES = 400 * 1024;
 export const MAX_BATCH = 50;
 const RESCAN_MS = 15_000;
 const RATE_PER_MIN = 60;

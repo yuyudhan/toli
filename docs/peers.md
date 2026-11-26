@@ -46,8 +46,10 @@ JSON. The receiver checks, in order:
    answering): it gets the stored receipt as a `duplicate` when its id was applied, else `failed`, so the sender keeps
    it and signs it afresh; such a copy is never `refused`, so a slow or restarting receiver never cancels a message;
 7. sizes: title at most 200 characters (except an `update`'s, which is only a label: it applies by the owner and id in
-   its body, and its sender clips the label to 200 anyway), an `inbox` body 16 KiB, a delegation 256 KiB, anything
-   else 64 KiB;
+   its body, and its sender clips the label to 200 anyway), an `inbox` body (a `talk`) 64 KiB, a delegation 256 KiB,
+   anything else 64 KiB. toli v0.7.5 and before take an `inbox` body of 16 KiB at most: a longer one sent to such a
+   peer is refused there and comes back cancelled, and `talk` warns about it before sending. Files are not carried:
+   work goes by `delegate --brief`;
 8. the peer has the permission the kind needs (`talk` for inbox items, `delegate`, `share`, `answer`);
 9. what the message claims: a delegation, link or share speaks only for its sender; an update comes only from the
    task's owner (and, when it names a task here, only for a delegation recorded on it); an answer goes only to a task
@@ -168,8 +170,8 @@ The outbox (`state/outbox/`) is the one queue for every transport. When this mac
 `delegate`, a delegated task's report, `share`, `task answer <m>/T<n>`), the item is written to the outbox and:
 
 1. a **paired peer** with an address gets it over HTTPS, at once: every item queued for that peer goes out in order,
-   in batches of at most 50 signed envelopes, and each receipt settles its item (`bin/toli peer flush` does this; the
-   outbox runs it as a subprocess);
+   in batches of at most 50 signed envelopes and 400 KiB (a queue of 64 KiB messages goes out over several requests),
+   and each receipt settles its item (`bin/toli peer flush` does this; the outbox runs it as a subprocess);
 2. a fleet machine that is not paired, or a peer HTTPS cannot reach while `peer.sshFallback` is on (the default), gets
    it over ssh as before;
 3. otherwise it waits: the minute tick retries, the peer's announce (below) sends it, or the peer pulls it.
@@ -445,8 +447,9 @@ refuses the new key until it pairs again; the command names it. The listener res
   certificate that pins, rotates or revokes a key or fills a pin's certificate, addresses or owner, one item per
   roster). A certificate that only renews a pin's expiry (a roster push, `peer introduce --sync`) is logged in
   `logs/peer.log` alone, so it wakes no one.
-- **Limits.** 512 KiB a request, 50 envelopes a batch, 60 envelopes a minute and 200 unread inbox items per peer;
-  past them the sender keeps its items queued.
+- **Limits.** 512 KiB a request (a sender fills 400 KiB, so a queue of long messages goes out over several requests),
+  50 envelopes a batch, 60 envelopes a minute and 200 unread inbox items per peer; past them the sender keeps its
+  items queued.
 - **Exposure.** The listener binds private addresses only (10/8, 172.16/12, 192.168/16, 100.64/10, fd00::/8),
   never a wildcard or public address unless `peer set --bind` names one.
 - **Message text.** A peer's words reach the lead fenced and marked `- via: peer <name>`: information to weigh,
