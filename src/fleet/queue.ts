@@ -8,6 +8,8 @@ import { waitsForSlot } from "../records/slot-wait.ts";
 import { staleTaskMinutes } from "../records/stale.ts";
 import { declinedProjects } from "./declines.ts";
 import { currentFull, type Full } from "./full.ts";
+import type { Placement } from "./placement.ts";
+import { localPlacement } from "./placement-local.ts";
 import { type Rail, railSetting, railText } from "./rail.ts";
 
 /**
@@ -21,6 +23,7 @@ import { type Rail, railSetting, railText } from "./rail.ts";
  * projects its lead takes no work of at all (`lead decline`, src/fleet/declines.ts), present only when there are any.
  * `rail`: it is a release rail (`lead rail`, src/fleet/rail.ts) and takes no builds or verifies, of every project
  * (true) or the listed ones; absent when it is none.
+ * The placement fields (src/fleet/placement.ts) are absent from machines on an older toli.
  */
 export type Queue = {
     queued: number;
@@ -36,7 +39,7 @@ export type Queue = {
     full?: Full;
     declines?: string[];
     rail?: Rail;
-};
+} & Placement;
 
 /** The ids of the tasks a run of this machine works on, running or waiting for a slot. */
 function workedByRuns(runs: JawanRun[]): Set<string> {
@@ -120,6 +123,7 @@ export function localQueue(): Queue {
         ...(full === null ? {} : { full }),
         ...(declines.length === 0 ? {} : { declines }),
         ...(rail === null ? {} : { rail }),
+        ...localPlacement(tasks),
     };
 }
 

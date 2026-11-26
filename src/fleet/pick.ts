@@ -1,11 +1,22 @@
+import { existsSync, readFileSync } from "node:fs";
 import { Args } from "../core/args.ts";
-import { out, printJson } from "../core/util.ts";
+import { out, printJson, ToliError } from "../core/util.ts";
 import { loadProjects } from "../projects/projects.ts";
 import type { Shape } from "../records/backlog.ts";
 import { parseShape } from "../records/task-shape.ts";
+import { DEFAULT_PROJECT } from "./delegation-receive.ts";
 import { fleetStatus } from "./fleet-probe.ts";
 import { fullText } from "./full.ts";
 import { outsideBuildText } from "./outside-builds.ts";
+import {
+    briefHash,
+    busyCloneReason,
+    duplicateOf,
+    duplicateText,
+    type Placing,
+    thresholdReason,
+    ticketKey,
+} from "./placement.ts";
 import { perSlot, queueText, slotText } from "./queue.ts";
 import { railCovers, railReason } from "./rail.ts";
 import type { FleetEntry, Resources } from "./resources.ts";
@@ -58,8 +69,11 @@ export type PickResult = {
     rejected: Rejection[];
 };
 
-/** What one unit of work needs from a machine: its project (and whether its git URL is known here) and its shape. */
-export type Work = { name: string; urlKnown: boolean; shape?: Shape };
+/**
+ * What one unit of work needs from a machine: its project (and whether its git URL is known here), its shape, and
+ * whether it is verify work (`delegate --verify`), which a machine verify-only for the project takes.
+ */
+export type Work = { name: string; urlKnown: boolean; shape?: Shape; verify?: boolean };
 
 /** Why a machine that marked `project` verify-only gets no ship work for it (pick, delegate, the balancing offers). */
 export function verifyOnlyText(project: string): string {
@@ -82,14 +96,43 @@ export function declines(resources: Resources, project: string): boolean {
 }
 
 /**
+ * Why `resources`' machine gets no new work (of `project`, when given), or null when it takes it; the first reason
+ * that applies, in this order: its lead said it is full (`lead full`); with a project, it declined it (`lead
+ * decline`, whatever the shape); for ship work (builds and verifies) it is a release rail (`lead rail`) for every
+ * project or the project; with a project, it marked it verify-only (ship work that is not verify work), it has no
+ * clone and the project's URL is not known here, or a live jawan holds its branch-per-task clone; then its free
+ * memory under its own floor or free disk under its own emergency level (src/fleet/placement.ts). `pick` and
+ * `delegate` both ask; `delegate` passes `rail: false` because it sends to a rail with a warning, never a refusal.
+ */
+export function refusalOf(resources: Resources, project?: Work, checks: { rail?: boolean } = {}): string | null {
+    const full = resources.queue?.full;
+    if (full !== undefined) return fullText(full);
+    if (project !== undefined && declines(resources, project.name)) return declinesText(project.name);
+    const rail = resources.queue?.rail;
+    if (
+        checks.rail !== false &&
+        (project?.shape ?? "ship") === "ship" &&
+        rail !== undefined &&
+        railCovers(rail, project?.name)
+    )
+        return railReason(rail, project?.name);
+    if (project !== undefined) {
+        if ((project.shape ?? "ship") === "ship" && project.verify !== true && refusesShip(resources, project.name))
+            return verifyOnlyText(project.name);
+        if (!resources.projects.includes(project.name) && !project.urlKnown)
+            return `no clone of ${project.name}, and its git URL is not registered here`;
+        const busy = busyCloneReason(resources, project.name);
+        if (busy !== null) return busy;
+    }
+    return thresholdReason(resources);
+}
+
+/**
  * Rank machines for one unit of work by queue depth per jawan slot (queued tasks + running and waiting jawans, over
  * `capacity.maxRuns`), lightest first; on equal load a machine with the project's clone wins, then this machine, then
- * name order. A machine whose toli reports no queue ranks after every known queue. Load, memory, disk and `available`
- * never pass a machine over: a machine busy with builds but with an empty queue gets work first. Rejected: an
- * unreachable machine, one whose lead said it is full (`lead full`), and with a project, one that declined it (`lead
- * decline`, whatever the shape), one without the clone when the project's URL is not known here, or (for ship work,
- * the default shape) one that marked it verify-only. Ship work (builds and verifies) also passes over a release rail
- * (`lead rail`): one for every project always, one for some projects when the work is of one of them.
+ * name order. A machine whose toli reports no queue ranks after every known queue. Load and `available` never pass a
+ * machine over: a machine busy with builds but with an empty queue gets work first. Rejected: an unreachable machine,
+ * and one `refusalOf` refuses (which includes a release rail, for ship work).
  */
 export function rankMachines(entries: FleetEntry[], project?: Work): PickResult {
     const candidates: Candidate[] = [];
@@ -102,33 +145,12 @@ export function rankMachines(entries: FleetEntry[], project?: Work): PickResult 
             });
             continue;
         }
-        const full = entry.resources.queue?.full;
-        if (full !== undefined) {
-            rejected.push({ machine: entry.machine, reasons: [fullText(full)] });
-            continue;
-        }
-        if (project !== undefined && declines(entry.resources, project.name)) {
-            rejected.push({ machine: entry.machine, reasons: [declinesText(project.name)] });
-            continue;
-        }
-        const ship = (project?.shape ?? "ship") === "ship";
-        const rail = entry.resources.queue?.rail;
-        if (ship && rail !== undefined && railCovers(rail, project?.name)) {
-            rejected.push({ machine: entry.machine, reasons: [railReason(rail, project?.name)] });
-            continue;
-        }
-        if (project !== undefined && ship && refusesShip(entry.resources, project.name)) {
-            rejected.push({ machine: entry.machine, reasons: [verifyOnlyText(project.name)] });
+        const refusal = refusalOf(entry.resources, project);
+        if (refusal !== null) {
+            rejected.push({ machine: entry.machine, reasons: [refusal] });
             continue;
         }
         const hasClone = project !== undefined && entry.resources.projects.includes(project.name);
-        if (project && !hasClone && !project.urlKnown) {
-            rejected.push({
-                machine: entry.machine,
-                reasons: [`no clone of ${project.name}, and its git URL is not registered here`],
-            });
-            continue;
-        }
         const depth = entry.resources.queue?.depth ?? null;
         candidates.push({
             machine: entry.machine,
@@ -159,15 +181,25 @@ export function rankMachines(entries: FleetEntry[], project?: Work): PickResult 
     };
 }
 
+/** The Work of project `name`, its URL looked up in this machine's registry (`pick`, `delegate`). */
+export function workOf(name: string, shape: Shape, verify: boolean): Work {
+    const known = loadProjects().find((entry) => entry.name === name);
+    return { name, urlKnown: Boolean(known?.url), shape, verify };
+}
+
 /**
  * Pick across the live fleet; `projectName` is checked against this machine's registry for a clonable URL, and
- * `shape` (ship by default) against each machine's verify-only projects.
+ * `shape` (ship by default) and `verify` against each machine's verify-only projects.
  */
-export async function pickMachine(projectName: string | undefined, shape: Shape = "ship"): Promise<PickResult> {
-    const entries = await fleetStatus();
-    if (projectName === undefined) return rankMachines(entries);
-    const known = loadProjects().find((entry) => entry.name === projectName);
-    return rankMachines(entries, { name: projectName, urlKnown: Boolean(known?.url), shape });
+export async function pickMachine(
+    projectName: string | undefined,
+    shape: Shape = "ship",
+    verify = false,
+): Promise<PickResult> {
+    return rankMachines(
+        await fleetStatus(),
+        projectName === undefined ? undefined : workOf(projectName, shape, verify),
+    );
 }
 
 function noCandidateText(pick: PickResult): string {
@@ -177,12 +209,42 @@ function noCandidateText(pick: PickResult): string {
     ].join("\n");
 }
 
-/** Prints the chosen machine; exit 2 with each machine's reasons when none qualifies. */
+/**
+ * `pick [--project p] [--shape s] [--verify] [--title "<t>"] [--brief <file>] [--force] [--json]`: prints the chosen
+ * machine; exit 2 with each machine's reasons when none qualifies. With a title or brief, work another machine already
+ * has open (the same ticket key or brief, src/fleet/placement.ts) is not placed again: exit 2 naming that machine and
+ * task, unless `--force`.
+ */
 export async function pickCommand(argv: string[]): Promise<number> {
-    const args = new Args(argv, { booleans: ["json"], values: ["project", "shape"] });
+    const args = new Args(argv, {
+        booleans: ["json", "verify", "force"],
+        values: ["project", "shape", "title", "brief"],
+    });
     args.maxPositional(0);
     const project = args.str("project");
-    const pick = await pickMachine(project, parseShape(args.str("shape"), "ship"));
+    const verify = args.bool("verify");
+    const shape = parseShape(args.str("shape"), "ship");
+    if (verify && shape !== "ship") throw new ToliError("--verify is ship work's check: it goes with --shape ship");
+    const title = args.str("title") ?? "";
+    const briefFile = args.str("brief");
+    if (briefFile !== undefined && !existsSync(briefFile)) throw new ToliError(`no brief at ${briefFile}`);
+    const brief = briefFile === undefined ? null : readFileSync(briefFile, "utf8");
+    const entries = await fleetStatus();
+    const pick = rankMachines(entries, project === undefined ? undefined : workOf(project, shape, verify));
+    const placing: Placing = {
+        project: project ?? DEFAULT_PROJECT,
+        shape,
+        verify,
+        ticket: ticketKey(title, brief ?? ""),
+        briefHash: brief === null ? null : briefHash(brief),
+        self: entries.find((entry) => entry.local)?.machine ?? "",
+    };
+    const duplicate = args.bool("force") ? null : duplicateOf(entries, placing);
+    if (duplicate !== null) {
+        if (args.bool("json")) printJson({ ...pick, machine: null, local: false, duplicate });
+        else out(`not placed: ${duplicateText(duplicate)}; --force picks a machine anyway`);
+        return 2;
+    }
     if (args.bool("json")) printJson(pick);
     else out(pick.machine ?? noCandidateText(pick));
     return pick.machine === null ? 2 : 0;

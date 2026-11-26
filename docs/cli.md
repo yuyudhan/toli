@@ -382,7 +382,7 @@ Budget, ageing, and retention rules: [memory.md](memory.md). `migrate` moves dat
     fleet check [--json] [--wake | --dry-run] [--local]
     fleet reboot [--drain [--wait <minutes>] [--back <minutes>]] [--self] [--json]
     fleet drain pause [--minutes <n>] [--json] | status [--json] | resume [--json]
-    pick [--project <name>] [--shape ship|scout] [--json]
+    pick [--project <name>] [--shape ship|scout] [--verify] [--title "<t>"] [--brief <file>] [--force] [--json]
     exec [--task <id>] (prompt on stdin; runs here only)
 
 - `sync`: `git pull --ff-only` here, or on every machine with `--all`.

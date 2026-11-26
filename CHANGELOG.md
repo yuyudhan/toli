@@ -68,6 +68,16 @@ one. See docs/releasing.md.
   and queues its task again; `peer remove` lists the removed peer's open delegations with that command.
   `bin/toli task defer T<n> --until <date>` takes a task off the active list until a date, when it returns to the
   Needs-you queue (docs/cli.md "Tasks", docs/fleet.md "Oversight", T3108).
+- `bin/toli pick` and `bin/toli delegate` run placement checks (docs/sardars.md "Placement checks"). Work another
+  machine already has open (queued, active or held) with the same ticket key (such as `ABC-123` in the title or brief)
+  or the same brief is not placed again: `pick --title "<t>" --brief <file>` exits 2 and `delegate` refuses, naming
+  that machine and task. Both pass over or refuse a machine whose free memory is under its own `minMemAvailableMB`,
+  whose free disk is under its disk emergency level, or whose branch-per-task clone of the project a live jawan holds;
+  `delegate` now also refuses a target that is full or declines the project, naming the next
+  machine by queue. `--force` overrides each. `resources --json` publishes what the checks read with its `queue`
+  (`minMemAvailableMB`, `diskEmergencyGB`, `busyClones`, `openWork`); a machine on an older toli publishes none and
+  passes those checks.
+  `pick --verify` places verify work, which a verify-only machine takes.
 
 ### Fixed
 

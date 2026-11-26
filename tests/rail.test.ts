@@ -153,4 +153,27 @@ describe("delegate to a rail", () => {
         expect(other.stderr).toBe("");
         expect(tasks(m2).map((task) => task.id)).toEqual(["T1", "T2", "T3", "T4", "T5"]);
     });
+
+    test("--force skips the refusals, not the rail warning; --rail-ok with it sends silently", () => {
+        const { m1, m2 } = pair();
+        withProject(m1, "app");
+        withProject(m2, "app");
+        m2.ok(["lead", "rail", "on", "--project", "app"]);
+        const forced = m1.toli(["delegate", "m2", "build it", "--brief", brief(m1), "--project", "app", "--force"]);
+        expect(forced.code).toBe(0);
+        expect(forced.stdout).toContain("delegated to m2/T1");
+        expect(forced.stderr).toContain("m2 is a release rail for app");
+        const both = m1.toli([
+            "delegate",
+            "m2",
+            "build it too",
+            "--brief",
+            brief(m1),
+            "--project",
+            "app",
+            "--force",
+            "--rail-ok",
+        ]);
+        expect(both.stderr).toBe("");
+    });
 });

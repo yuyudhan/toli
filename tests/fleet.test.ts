@@ -55,17 +55,18 @@ describe("pick", () => {
         expect(pick.candidates.map((candidate) => candidate.machine)).toContain("m1");
     });
 
-    test("load and memory never leave a machine out; only unreachable machines are rejected", () => {
+    test("load never leaves a machine out; free memory under the machine's own floor does", () => {
         const box = fleet(remoteSnapshot("m2", { available: false, reasons: ["load 9/8 cpus over 0.8"] }), {
             ...ROOMY,
             minMemAvailableMB: 1e12,
         });
         const pick = JSON.parse(box.ok(["pick", "--json"], { env: ENV })) as Pick & {
-            rejected: { machine: string }[];
+            rejected: { machine: string; reasons: string[] }[];
         };
-        expect(pick.candidates.map((candidate) => candidate.machine)).toEqual(["m1", "m2"]);
-        expect(pick.rejected.map((entry) => entry.machine)).toEqual(["m3"]);
-        expect(pick).toMatchObject({ machine: "m1", local: true, depth: 0 });
+        expect(pick.candidates.map((candidate) => candidate.machine)).toEqual(["m2"]);
+        expect(pick.rejected.map((entry) => entry.machine)).toEqual(["m1", "m3"]);
+        expect(pick.rejected[0]?.reasons).toEqual(["memory 1024 MB available, under its 1000000000000 MB floor"]);
+        expect(pick).toMatchObject({ machine: "m2", local: false, depth: 0 });
     });
 
     test("no qualifying machine exits 2 and says why for each machine", () => {

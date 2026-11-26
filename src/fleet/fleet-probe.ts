@@ -21,6 +21,7 @@ import { backedOff, LOCAL_OUTAGE, Reach, unreached } from "../jobs/reach.ts";
 import { httpPeer } from "../peer/transport.ts";
 import type { Full } from "./full.ts";
 import { type Netbird, netbirdOnce, type ProbeFailure, unreachableReason } from "./netbird-reach.ts";
+import { parsePlacement } from "./placement.ts";
 import type { Queue } from "./queue.ts";
 import type { Rail } from "./rail.ts";
 import { type FleetEntry, localResources, type Resources } from "./resources.ts";
@@ -199,6 +200,7 @@ export function parseResources(text: string): Resources {
             ...(full === undefined ? {} : { full }),
             ...(declines === undefined ? {} : { declines }),
             ...(rail === undefined ? {} : { rail }),
+            ...parsePlacement(parts),
         };
     }
     const verifyOnly = fields.get("verifyOnly") === undefined ? undefined : strings("verifyOnly");

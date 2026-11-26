@@ -192,6 +192,8 @@ describe("waits on a free slot here are queue (T2265)", () => {
     test("an offer taken as written hands the slot wait over: it leaves this machine's queue and fleet check", async () => {
         const { m1, m2 } = pair();
         m1.stub("vm_stat", `cat <<'EOF'\n${VM_STAT}\nEOF`);
+        // The target is placement-checked against its own memory floor; the stubbed 1 GiB would be under the default.
+        m2.ok(["capacity", "set", "minMemAvailableMB=0", "--reason", "test"]);
         withProject(m1, "x");
         withProject(m2, "x");
         for (const n of [1, 2, 3]) {

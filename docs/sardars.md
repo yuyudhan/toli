@@ -470,7 +470,7 @@ Rules that keep the list consistent without locks across machines:
     bin/toli fleet queues [--json]       # every machine's queue, lightest per jawan slot first
     bin/toli lead full [--reason "..."] [--until 2h] | --clear | --status
     bin/toli lead decline [<project> [--clear]] [--json]
-    bin/toli pick [--project <p>] [--shape ship|scout] [--json]
+    bin/toli pick [--project <p>] [--shape ship|scout] [--verify] [--title "<t>"] [--brief <file>] [--force] [--json]
 
 Each machine publishes its queue in `bin/toli resources --json` (`queue`: queued, active and held tasks, `slotWaits`,
 running jawans, queued jawan runs, and `full` when its lead is full). The queue depth is queued tasks waiting for a
@@ -485,16 +485,46 @@ with no jawan here (a lead's bookkeeping, work delegated elsewhere, a task waiti
 free slot here) and held tasks are not queue. A machine on an older toli publishes no `slotWaits`; its depth stands as
 it reported it. `pick` and
 `fleet queues` rank machines by depth per jawan slot (`capacity.maxRuns`), lightest first; on equal load a machine
-with the project's clone wins, then this machine, then name order. CPU load, memory and disk are shown for
-information and are never a reason to pass a machine over: a machine busy with builds but with an empty queue gets
-work first. Left out: an unreachable machine, a full one (below), one that declines the project (below), one without
-the project's clone when its URL is unknown here, or, for ship work, one that marked the project verify-only (below).
+with the project's clone wins, then this machine, then name order. CPU load is shown for information and is never a
+reason to pass a machine over: a machine busy with builds but with an empty queue gets work first. Left out: an
+unreachable machine, a full one (below), one that declines the project (below), for ship work one that marked the
+project verify-only (below), one without the project's clone when its URL is unknown here, and one that fails a
+placement check (below).
+
+**Placement checks.** With its queue (`queue` in `resources --json`, beside `full` and `declines`), each machine
+publishes what `pick` and `delegate` check before placing work there: `minMemAvailableMB` (its own
+`capacity.minMemAvailableMB`), `diskEmergencyGB` (the
+free disk under which its disk keeper deletes build output in use, [disk.md](disk.md)), `busyClones` (each
+branch-per-task project whose clone a live jawan holds: a new task there cannot switch the clone to its branch until
+that work lands; same-branch jawans share their clone and worktree-per-task ones get their own, so neither is ever
+busy), and `openWork` (each queued, active or held task not delegated away: its project, shape, whether it is verify
+work, its ticket key and its brief hash). A machine whose free memory is under its floor or free disk under its
+emergency level, or (with `--project`) whose clone of the project is busy, is passed over by `pick`, which moves on to
+the next machine, and refused by `delegate`, naming the next machine by queue (`fleet queues` lists it after the
+machines that take work). A machine on an older toli publishes none of these and passes these checks. A release rail
+(below) is one more check on the same path: `pick` passes it over for ship work, while `delegate` only warns, whatever
+`--force` says, and `--rail-ok` silences the warning.
+
+The same work is never placed twice. `pick --title "<t>" --brief <file>` and every `delegate` compare the work with
+every other machine's `openWork` of the same project, shape and kind (verify work or not): the same ticket key (the
+first Jira-style key such as `ABC-123` in the title, else in the brief; standards such as `SHA-256` or `UTF-8` are not
+keys) or the same brief hash (the brief's text with its task ids, trailing spaces and surrounding blank lines left
+out, so a brief whose ids a receiver rewrote still matches). `pick` then exits 2 with `not placed: already on <m>:
+<m>/T<n> (<status>) has <key>`, and `delegate` refuses with `not sent: already on ...`; `--force` places it anyway.
+This machine's own tasks are never compared (the work being placed is usually one of them). Nor is a copy on the
+target that arrived as the same delegation (the same delegator, `--for` task, project, title and brief): the receiver
+answers that one with the task it already made. Work this machine delegated itself is not compared by brief (one lead
+sending the same brief twice means it, such as one brief split across machines), and work it delegated for the same
+`--for` task not by ticket either (a slice or split of that task). `delegate` asks every fleet machine at once within
+the few seconds it already waits for the target; a machine that does not answer in time is not compared. `delegate`
+checks no clone: a target without one gets the project's URL and clones it (above).
 
 **A full machine.** A lead whose machine cannot take more (builds killed for memory, a long job running) says so:
 `bin/toli lead full --reason "<why>" [--until 30m|2h|<ISO time>]`, ended by `--until` or `bin/toli lead full
 --clear` (`--status` shows it). `bin/toli task handback T<n> --reason "<why>" --full` hands work back and marks the
 machine full for two hours. While full, `pick` and every other lead's balancing pass it over (no offers go to it,
-no work is asked of it), `fleet queues` shows `full: <why>`, and it asks no one for work itself; it may still offer
+no work is asked of it), `delegate` to it is refused naming the next machine (`--force` sends it anyway),
+`fleet queues` shows `full: <why>`, and it asks no one for work itself; it may still offer
 its own queued work away.
 
 **A verify-only machine.** A lead whose machine only reviews a project's work, and no longer builds or ships it, marks
@@ -512,9 +542,10 @@ other work, whether or not it has the clone) says so on that machine: `bin/toli 
 <p>` (`bin/toli lead decline <p> --clear` undoes it; `bin/toli lead decline` lists them). Each lead sets only its own
 machine's list, kept as `lead.declines` in its `config/machine.json` and published with its queue (`queue.declines`
 in `resources --json`, beside `full`). `pick --project <p>` then passes it over for every shape (ship, scout and
-verify work alike), the other leads' balancing offers never list a task of that project for it (an offer goes to
-the next machine that takes it, or none is posted), `fleet queues` shows `declines <p>`, and its own ask for work
-names the projects it declines. Unlike verify-only, this needs no registered project there.
+verify work alike), `delegate --project <p>` to it is refused naming the next machine (`--force` sends it anyway), the
+other leads' balancing offers never list a task of that project for it (an offer goes to the next machine that takes
+it, or none is posted), `fleet queues` shows `declines <p>`, and its own ask for work names the projects it declines.
+Unlike verify-only, this needs no registered project there.
 
 **A release rail.** A machine that cuts and ships releases and takes no builds or verifies is marked on that machine
 with `bin/toli lead rail on` (every project) or `bin/toli lead rail on --project <p>` (only those; `off` ends it),

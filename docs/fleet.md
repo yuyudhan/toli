@@ -179,7 +179,8 @@ while one is running.
     bin/toli resources [--json]               # this machine: queue, load, memory/disk, runs, build slots, clones
     bin/toli fleet status [--json]            # every machine, probed over ssh in parallel; unreachable is not fatal
     bin/toli fleet queues [--json]            # every machine's queue, lightest per jawan slot first
-    bin/toli pick [--project <p>] [--shape s] [--json]   # the machine for one unit of work; exit 2 with reasons when none
+    bin/toli pick [--project <p>] [--shape s] [--verify] [--title "<t>"] [--brief <file>] [--force] [--json]
+                                              # the machine for one unit of work; exit 2 with reasons when none
 
 `pick` and `fleet queues` rank machines by queue per jawan slot: queued tasks plus tasks parked for a free slot here
 (below) plus running jawans (spawn runs and native subagents recorded with `task start --agent`) plus waiting runs,
@@ -188,14 +189,19 @@ wait on anything but a slot here, and held tasks are not queue). Lightest first;
 on equal load a machine with the project's clone wins, then this machine, then name
 order. Left out: an unreachable machine, one whose lead said it is full (`bin/toli lead full`), one whose lead
 declines the project (`bin/toli lead decline <p>`), for ship work (builds and verifies) a release rail for the
-project ([below](#release-rails)), or one without the
-project's clone when its URL is unknown here; when none is left, `pick` exits 2. Every `lead.balanceMinutes` the
+project ([below](#release-rails)), one without the
+project's clone when its URL is unknown here, one whose branch-per-task clone of the project a live jawan holds, and
+one whose free memory is under its own `minMemAvailableMB` or free disk under its own disk emergency level; when none
+is left, `pick` exits 2. With `--title` or `--brief`, work another machine already has open (the same ticket key or
+brief) is not placed again: `pick` exits 2 naming that machine and task, unless `--force`
+([sardars.md](sardars.md#queues-decide-where-work-goes), "Placement checks"). Every `lead.balanceMinutes` the
 lead service compares the queues and wakes its lead with an offer or an ask for work
 ([sardars.md](sardars.md#queues-decide-where-work-goes)).
 
 The thresholds in `config/machine.json` (defaults shown; `maxRuns` defaults to `max(1, floor(cpus / 4))`) are shown
-for information and never pass a machine over. Free disk is never a threshold either. Under `diskKeepGB`, the disk
-keeper frees build output before work starts instead ([disk.md](disk.md)):
+for information; only `minMemAvailableMB` passes a machine over in `pick` and `delegate`, as does free disk under the
+disk keeper's emergency level. Above that, under `diskKeepGB`, the disk keeper frees build output before work starts
+instead ([disk.md](disk.md)):
 
 ```json
 { "capacity": { "maxRuns": 2, "maxLoadPerCpu": 0.8, "minMemAvailableMB": 2048, "diskKeepGB": 60 } }
@@ -208,8 +214,8 @@ running, a new spawn (or an automatic continuation) is queued and starts when on
 `resources`, `fleet queues` and the digest say `jawans at cap N/N (...): queue instead`. `capacity.autoResume`
 (default 3) is how many times a chain of runs that stalled (no progress for `capacity.stallMinutes`, default 30) or
 used an explicit `--max-time` without a report is resumed in the same session
-([harnesses.md](harnesses.md#jawans-on-any-harness-bintoli-spawn)). Apart from that spawn queue and the build slots
-below, nothing is locked or refused because a machine is busy.
+([harnesses.md](harnesses.md#jawans-on-any-harness-bintoli-spawn)). Apart from that spawn queue, the build slots
+below and the placement checks above, nothing is locked or refused because a machine is busy.
 
 ### Release rails
 

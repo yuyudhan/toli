@@ -68,7 +68,10 @@ type QueueRow = {
 /** A machine with a known queue, for comparing depths. */
 type Known = { machine: string; local: boolean; queue: Queue };
 
-/** Every machine, lightest queue per slot first (the pick ranking without a project), full and unreachable last. */
+/**
+ * Every machine, lightest queue per slot first (the pick ranking without a project), then the ones it rejects: full,
+ * past their own memory or disk threshold, unreachable.
+ */
 function queueRows(entries: FleetEntry[]): QueueRow[] {
     const ranking = rankMachines(entries);
     const order = [...ranking.candidates, ...ranking.rejected].map((entry) => entry.machine);

@@ -143,7 +143,7 @@ const USAGE = `usage: bin/toli <command> [args]
   fleet check [--json] [--wake | --dry-run] [--local]
   fleet reboot [--drain [--wait <minutes>] [--back <minutes>]] [--self] [--json]
   fleet drain pause [--minutes <n>] [--json] | status [--json] | resume [--json]
-  pick [--project <name>] [--shape ship|scout] [--json]
+  pick [--project <name>] [--shape ship|scout] [--verify] [--title "<t>"] [--brief <file>] [--force] [--json]
   exec [--task <id>] (prompt on stdin; runs here only)
   session start|end --pid <n>
   spawn --brief <file>|- [--harness omp|claude|codex|cursor|grok|pi] [--task T<n>] [--project <p>] [--model <m>]
