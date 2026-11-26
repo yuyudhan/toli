@@ -12,7 +12,7 @@ stopped.
 
 | id             | closes it       | fix                                                                                         |
 | -------------- | --------------- | ------------------------------------------------------------------------------------------- |
-| `tools`        | jawan           | install git (Bun is present when `bin/toli` runs)                                           |
+| `tools`        | jawan           | install bun first when missing (below), then git                                            |
 | `machine`      | user, then lead | ask name and role, then `bin/toli init --name <m> --role coordinator\|worker [...]`         |
 | `persona`      | user (optional) | defaults are fine; custom names go in `config/persona.json`                                 |
 | `first-name`   | user, then lead | ask their first name, then `bin/toli setup first-name <name>` (nobody sits here: `--none`)  |
@@ -26,7 +26,11 @@ stopped.
 
 ## Flow
 
-1. Run `bin/toli setup status --json` and read every item that is not `done`.
+1. Run `bin/toli setup status --json` and read every item that is not `done`. Without bun it still answers, with only
+   the `tools` item (`docs/setup.md` "Before bun"); installing bun is then the first step, before any question: no
+   `bin/toli` command (`spawn` included) runs until it is in, so do it in this session (your harness's own subagent,
+   or the user runs the line): `curl -fsSL https://bun.sh/install | bash`, then
+   `bun install --production --frozen-lockfile`, and start again at step 1.
 2. Ask the user **one batched message** covering every `user` item still open, numbered, each with its default so
    "defaults" is a complete answer:
     - this machine's name (default: the short hostname) and role: coordinator (the machine they talk to) or worker

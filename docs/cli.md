@@ -99,7 +99,7 @@ the reason on stderr, 2 an unknown command or, for `pick`, no machine reachable 
 
 ### Tasks
 
-    task add <project> "<title>" [--shape ship|scout] [--tier light|standard|deep] [--note "..."]
+    task add <project> "<title>" [--shape ship|scout] [--tier light|standard|deep] [--note "..."] [--brief <file>|- (saved as its brief)]
     task list [--json] [--status queued|active|held|done|dropped] [--project <p>] [--fleet [--cached]]
     task start <id> [--agent <id>] [--reopen] | done <id> [--report <path>] [--commit <sha>] [--note "..."]
     task wait <id> --on "<what it waits on>"   ("slot ..." when only a free slot here: it is queue)
@@ -107,7 +107,7 @@ the reason on stderr, 2 an unknown command or, for `pick`, no machine reachable 
     task hold <id> --question "..." --option "<choice> => <what happens then>" (2-4 times) [--recommend <n|choice>] [--blocks "..."] [--reversible]
     task answer <id|machine/T<n>|Q<n>> "<answer>" [--from <machine>] | drop <id>
     task link <id> <machine>/T<n> | escalate <machine>/T<n> | handback <id> --reason "..." [--full] | rehome <machine>/T<n> [--reason "..."]
-    delegate <machine> "<title>" --brief <file> [--project <p>] [--note "..."] [--for T<n>] [--shape ship|scout] [--verify] [--tier <t>] [--force] [--rail-ok]
+    delegate <machine> "<title>" --brief <file>|- [--project <p>] [--note "..."] [--for T<n>] [--shape ship|scout] [--verify] [--tier <t>] [--force] [--rail-ok]
     delegation receive|update|link [--from <machine>] (JSON on stdin)
     talk <machine> [--run <id>] [--for-user] ["<words>"]
     share "<learning>" [--to <machine>]... [--all] [--project <p>] [--source "..."] [--from-user] | share --list [--json]
@@ -151,6 +151,19 @@ or a hold whose answer is recorded), `re-home:` (a delegation whose owner was re
 whose delegations all closed: close or continue it). After the Next block's five stale lines, `N more orphans (T<a>,
 ...)` counts the other actives whose last run ended with no task update since; a task shown as stale is never listed
 as an orphan too.
+
+`task add --brief`, `delegate --brief` and `spawn --brief` take a brief file, or `-` to read it from stdin; either way
+toli takes the text byte for byte and never passes it through a shell. Hand a brief over from the shell with a quoted
+heredoc, so its backticks, `$(...)` and `$VARS` stay text:
+
+    bin/toli task add app "<title>" --brief - <<'EOF'
+    TOLI_BRIEF v1
+    ...
+    EOF
+
+An unquoted `<<EOF`, or the brief pasted into a double-quoted argument, runs every backtick in it as a command before
+toli sees it. `task add --brief` saves the brief as `data/projects/<project>/briefs/T<n>.md` (the file re-dispatches
+and stale-task hints name); a brief whose first line is not `TOLI_BRIEF v1`, or an empty stdin, adds no task.
 
 Task ids are unique across the fleet as `<machine>/T<n>`; a bare `T<n>` is this machine's. `task list --fleet` shows
 every machine's open tasks (refreshed over ssh, `--cached` reads the last copies). `task answer <machine>/T<n>` is
@@ -252,7 +265,7 @@ verifies of them, and `delegate` to it warns, naming the next machine by queue, 
 
 ### Jawans and harnesses
 
-    spawn --brief <file> [--harness omp|claude|codex|cursor|grok|pi] [--task T<n>] [--project <p>] [--model <m>]
+    spawn --brief <file>|- [--harness omp|claude|codex|cursor|grok|pi] [--task T<n>] [--project <p>] [--model <m>]
           [--tier light|standard|deep] [--work scout|qa|desk|mechanical|ship|verify|release] [--cwd <dir>] [--max-time <minutes>]
           [--now] [--first] [--replace] [--dry-run] [--json]
     runs [--json] [--active]

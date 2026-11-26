@@ -65,7 +65,7 @@ const USAGE = `usage: bin/toli <command> [args]
   project set --all --workspace <strategy> [--keep]
   project drop <name> [--delete-clone] [--delete-data] | import [--dir projects]
   project setup <name> [--json] | setup --all [--json]
-  task add <project> "<title>" [--shape ship|scout] [--tier light|standard|deep] [--note "..."]
+  task add <project> "<title>" [--shape ship|scout] [--tier light|standard|deep] [--note "..."] [--brief <file>|- (saved as its brief)]
   task list [--json] [--status queued|active|held|done|dropped] [--project <p>] [--fleet [--cached]]
   task start <id> [--agent <id>] [--reopen] | done <id> [--report <path>] [--commit <sha>] [--note "..."]
   task wait <id> --on "<what it waits on>"   ("slot ..." when only a free slot here: it is queue)
@@ -73,7 +73,7 @@ const USAGE = `usage: bin/toli <command> [args]
   task hold <id> --question "..." --option "<choice> => <what happens then>" (2-4 times) [--recommend <n|choice>] [--blocks "..."] [--reversible]
   task answer <id|machine/T<n>|Q<n>> "<answer>" [--from <machine>] | drop <id>
   task link <id> <machine>/T<n> | escalate <machine>/T<n> | handback <id> --reason "..." [--full] | rehome <machine>/T<n> [--reason "..."]
-  delegate <machine> "<title>" --brief <file> [--project <p>] [--note "..."] [--for T<n>] [--shape ship|scout] [--verify] [--tier <t>] [--force] [--rail-ok]
+  delegate <machine> "<title>" --brief <file>|- [--project <p>] [--note "..."] [--for T<n>] [--shape ship|scout] [--verify] [--tier <t>] [--force] [--rail-ok]
   delegation receive|update|link [--from <machine>] (JSON on stdin)
   talk <machine> [--run <id>] [--for-user] ["<words>"]
   share "<learning>" [--to <machine>]... [--all] [--project <p>] [--source "..."] [--from-user] | share --list [--json]
@@ -142,7 +142,7 @@ const USAGE = `usage: bin/toli <command> [args]
   pick [--project <name>] [--shape ship|scout] [--json]
   exec [--task <id>] (prompt on stdin; runs here only)
   session start|end --pid <n>
-  spawn --brief <file> [--harness omp|claude|codex|cursor|grok|pi] [--task T<n>] [--project <p>] [--model <m>]
+  spawn --brief <file>|- [--harness omp|claude|codex|cursor|grok|pi] [--task T<n>] [--project <p>] [--model <m>]
         [--tier light|standard|deep] [--work scout|qa|desk|mechanical|ship|verify|release] [--cwd <dir>] [--max-time <minutes>]
         [--now] [--first] [--replace] [--dry-run] [--json]
   runs [--json] [--active]

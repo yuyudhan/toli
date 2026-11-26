@@ -180,3 +180,91 @@ describe("the bin/toli launcher", () => {
         expect(run.stdout.toString().trim()).toBe(PATH);
     });
 });
+
+describe("bin/toli on a machine without bun", () => {
+    const bin = join(import.meta.dir, "..", "bin");
+    // The launcher also tries these fixed install paths; a host that has bun there never reaches the no-bun path.
+    const hostBun = ["/opt/homebrew/bin/bun", "/usr/local/bin/bun"].some((path) => existsSync(path));
+
+    /** A sandbox copy of bin/toli and bin/no-bun, a HOME with no ~/.bun, and a PATH with no bun but git's. */
+    function noBun(): { toli: string; noBunScript: string; env: Record<string, string>; git: string } {
+        const box = sandbox();
+        mkdirSync(join(box.root, "bin"));
+        const toli = join(box.root, "bin", "toli");
+        const noBunScript = join(box.root, "bin", "no-bun");
+        writeFileSync(toli, readFileSync(join(bin, "toli"), "utf8"));
+        writeFileSync(noBunScript, readFileSync(join(bin, "no-bun"), "utf8"));
+        const git = Bun.which("git") ?? "";
+        const tools = join(box.root, "tools");
+        mkdirSync(tools);
+        symlinkSync(git, join(tools, "git"));
+        for (const tool of ["dirname", "sed"]) {
+            const found = Bun.which(tool);
+            if (found) symlinkSync(found, join(tools, tool));
+        }
+        return { toli, noBunScript, env: { HOME: join(box.root, "home"), PATH: tools }, git: join(tools, "git") };
+    }
+
+    test.skipIf(hostBun)("the launcher prints the one-line bun install and exits 127", () => {
+        const { toli, env } = noBun();
+        const run = Bun.spawnSync(["/bin/sh", toli, "version"], { env });
+        expect(run.exitCode).toBe(127);
+        const stderr = run.stderr.toString();
+        expect(stderr).toContain("toli: bun is not installed");
+        expect(stderr).toContain("curl -fsSL https://bun.sh/install | bash");
+        expect(stderr).toContain("bin/toli setup status");
+        expect(run.stdout.toString()).toBe("");
+    });
+
+    test.skipIf(hostBun)("setup status runs through the launcher and shows bun as the first step", () => {
+        const { toli, env } = noBun();
+        const run = Bun.spawnSync(["/bin/sh", toli, "setup", "status"], { env });
+        expect(run.exitCode).toBe(0);
+        expect(run.stdout.toString()).toContain("missing  tools - Bun and git: bun not found");
+    });
+
+    test("setup status: the tools step is missing, its fix the bun install, the rest waits for bun", () => {
+        const { noBunScript, env, git } = noBun();
+        const run = Bun.spawnSync(["/bin/sh", noBunScript, "setup", "status"], { env });
+        expect(run.exitCode).toBe(0);
+        expect(run.stderr.toString()).toBe("");
+        const lines = run.stdout.toString().split("\n");
+        expect(lines[0]).toBe('toli setup: bun is missing, so only the first step is checked - say "set up toli"');
+        expect(lines).toContain(
+            `missing  tools - Bun and git: bun not found (PATH, ~/.bun/bin, /opt/homebrew/bin, /usr/local/bin); git ${git}`,
+        );
+        expect(lines).toContain(
+            "           jawan: curl -fsSL https://bun.sh/install | bash (Linux needs unzip first; macOS also: brew install oven-sh/bun/bun), then: bun install --production --frozen-lockfile && bin/toli setup status",
+        );
+    });
+
+    test("setup status --json: one missing tools item, so setup reads it the same way", () => {
+        const { noBunScript, env, git } = noBun();
+        const run = Bun.spawnSync(["/bin/sh", noBunScript, "setup", "status", "--json"], { env });
+        expect(run.exitCode).toBe(0);
+        const status = JSON.parse(run.stdout.toString()) as {
+            remaining: number;
+            items: Array<{ id: string; status: string; who: string; detail: string; fix: string }>;
+            notice: null;
+        };
+        expect(status.remaining).toBe(1);
+        expect(status.notice).toBeNull();
+        expect(status.items).toHaveLength(1);
+        expect(status.items[0]).toMatchObject({ id: "tools", status: "missing", who: "jawan" });
+        expect(status.items[0]?.detail).toContain(`git ${git}`);
+        expect(status.items[0]?.fix).toStartWith("curl -fsSL https://bun.sh/install | bash");
+    });
+
+    test("without git either, the tools step names both", () => {
+        const { noBunScript, env } = noBun();
+        const run = Bun.spawnSync(["/bin/sh", noBunScript, "setup", "status"], {
+            env: { ...env, PATH: "/nonexistent" },
+        });
+        expect(run.stdout.toString()).toContain(
+            "bun not found (PATH, ~/.bun/bin, /opt/homebrew/bin, /usr/local/bin); git is not on PATH",
+        );
+        expect(run.stdout.toString()).toContain(
+            "then install git (macOS: xcode-select --install; Debian/Ubuntu: sudo apt install git)",
+        );
+    });
+});

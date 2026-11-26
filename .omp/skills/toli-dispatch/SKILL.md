@@ -94,7 +94,9 @@ rules block unchanged, the Browser line (the user's signed-in profile from data/
 Every brief keeps `TOLI_BRIEF v1` as its exact first line; AGENTS.md uses that line to tell jawans apart from Sardar,
 so a brief without it makes the jawan act as Sardar. Save the filled brief as
 `data/projects/<project>/briefs/T<n>.md` (verifier and fix briefs as `T<n>-verify.md`, `T<n>-fix<k>.md`) so a
-re-dispatch or a later question can reuse it.
+re-dispatch or a later question can reuse it. `task add ... --brief - <<'EOF'` records the task and saves its brief in
+one step, byte for byte; from a shell, only ever pass a brief through a quoted heredoc (`<<'EOF'`) or a file: an
+unquoted `<<EOF` or a double-quoted argument runs the brief's backticks as commands (docs/cli.md "Tasks").
 
 If `bin/toli project setup <project>` would flag the delivery mode or the notes as missing (digest says the project
 needs setup), still dispatch the request, and offer `/setup-project <project>` in the same reply.

@@ -33,6 +33,7 @@ import { findProject, isLiveStack } from "../projects/projects.ts";
 import { plannedWorkspacePath, prepareWorkspace } from "../projects/workspace.ts";
 import { workspaceBrief } from "../projects/workspace-brief.ts";
 import { loadBacklog } from "../records/backlog.ts";
+import { briefLabel, readJawanBrief } from "./brief-input.ts";
 import { continueRun } from "./continue.ts";
 import { jawanSlots, startOrQueue, stopRun, stopRunLocked } from "./launch.ts";
 import { heldHost } from "./network.ts";
@@ -51,7 +52,7 @@ import {
 import { superviseRun } from "./supervise.ts";
 import { refuseOwnedTag } from "./tag-owner.ts";
 
-const BRIEF_HEADER = "TOLI_BRIEF v1";
+const NO_BRIEF = "spawn needs --brief <file> (or --brief - to read it from stdin)";
 
 export type SpawnOptions = {
     harness?: Harness | undefined;
@@ -77,14 +78,6 @@ export type SpawnOptions = {
     catchUp?: string | undefined;
 };
 
-function readBrief(path: string): string {
-    if (!existsSync(path) || !statSync(path).isFile()) throw new ToliError(`brief file not found: ${path}`);
-    const brief = readFileSync(path, "utf8");
-    if ((brief.split("\n", 1)[0] ?? "").trim() !== BRIEF_HEADER)
-        throw new ToliError(`the brief's first line must be "${BRIEF_HEADER}" (see docs/brief-template.md): ${path}`);
-    return brief;
-}
-
 /** What a spawn resolves to; nothing is written (`spawn --dry-run` prints it). */
 export type SpawnPlan = {
     harness: Harness;
@@ -98,7 +91,7 @@ export type SpawnPlan = {
 
 /** Resolve options against the backlog, project registry and harness config; nothing is written. */
 export function planSpawn(options: SpawnOptions): SpawnPlan {
-    const brief = options.briefPath === undefined ? "" : readBrief(options.briefPath);
+    const brief = options.briefPath === undefined ? "" : readJawanBrief(options.briefPath);
     let project = options.project ?? null;
     let work = options.work ?? briefWork(brief);
     let taskTier: Tier | null = null;
@@ -162,7 +155,7 @@ function liveRunsToReplace(task: string, replace: boolean): JawanRun[] {
  * naming the path and branch.
  */
 export function spawnJawan(options: SpawnOptions): JawanRun {
-    if (options.briefPath === undefined) throw new ToliError("spawn needs --brief <file>");
+    if (options.briefPath === undefined) throw new ToliError(NO_BRIEF);
     const resolved = planSpawn(options);
     loadMachine();
     const superseded = resolved.task === null ? [] : liveRunsToReplace(resolved.task, options.replace === true);
@@ -176,12 +169,12 @@ export function spawnJawan(options: SpawnOptions): JawanRun {
     // Ship briefs carry a goal contract (docs/brief-template.md `## Goal`); a missing one is warned about, not refused.
     if (resolved.work === "ship" && !/^## Goal\b/m.test(resolved.brief))
         warn(
-            `the ship brief ${options.briefPath} has no "## Goal" section (Objective, Validate, Stop when; docs/brief-template.md); spawning anyway`,
+            `the ship brief ${briefLabel(options.briefPath)} has no "## Goal" section (Objective, Validate, Stop when; docs/brief-template.md); spawning anyway`,
         );
     // A live-stack project's code brief carries the live-stack rules (docs/brief-template.md `## Live stack`).
     if (resolved.work !== "scout" && isLiveStack(resolved.project) && !/^## Live stack\b/m.test(resolved.brief))
         warn(
-            `${resolved.project} runs in live-stack mode but the brief ${options.briefPath} has no "## Live stack" section (docs/brief-template.md); spawning anyway`,
+            `${resolved.project} runs in live-stack mode but the brief ${briefLabel(options.briefPath)} has no "## Live stack" section (docs/brief-template.md); spawning anyway`,
         );
     if (!/^Browser:/m.test(resolved.brief))
         warn(`the brief ${options.briefPath} has no "Browser:" line (docs/brief-template.md); spawning anyway`);
@@ -222,7 +215,7 @@ export function spawnJawan(options: SpawnOptions): JawanRun {
     return run;
 }
 
-/** `toli spawn --brief <file> [--harness h] [--task T<n>] [--project p] [--model m] [--tier t] [--work w] [--cwd d] [--max-time min] [--now] [--first] [--replace] [--dry-run]`. */
+/** `toli spawn --brief <file|-> [--harness h] [--task T<n>] [--project p] [--model m] [--tier t] [--work w] [--cwd d] [--max-time min] [--now] [--first] [--replace] [--dry-run]`. */
 export function spawnCommand(argv: string[]): void {
     const args = new Args(argv, {
         booleans: ["json", "now", "first", "replace", "dry-run"],

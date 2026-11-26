@@ -1,0 +1,42 @@
+#!/bin/sh
+# What bin/toli runs when it finds no bun (its line 2 hands over here): a fresh install's first step is bun itself.
+# Every command prints the one-line bun install and exits 127, except `setup status [--json]`, which prints the setup
+# checklist's first step (tools) the way `bin/toli setup status` does, so setup reads what to do before bun exists.
+# Plain sh only: bun is missing by definition. See docs/setup.md "Before bun".
+install='curl -fsSL https://bun.sh/install | bash'
+platforms='(Linux needs unzip first; macOS also: brew install oven-sh/bun/bun)'
+after='bun install --production --frozen-lockfile && bin/toli setup status'
+looked='PATH, ~/.bun/bin, /opt/homebrew/bin, /usr/local/bin'
+
+if [ "$1" != setup ] || [ "$2" != status ]; then
+    {
+        echo "toli: bun is not installed (looked on $looked); toli runs on bun. Install it with:"
+        echo "  $install"
+        echo "$platforms, then in toli's folder: $after"
+    } >&2
+    exit 127
+fi
+
+git_path=$(command -v git)
+fix="$install $platforms, then: $after"
+if [ -n "$git_path" ]; then
+    detail="bun not found ($looked); git $git_path"
+else
+    detail="bun not found ($looked); git is not on PATH"
+    fix="$fix; then install git (macOS: xcode-select --install; Debian/Ubuntu: sudo apt install git)"
+fi
+
+if [ "$3" = --json ]; then
+    # Only the git path can carry a character JSON escapes; the rest is fixed text above.
+    json_detail=$(printf '%s' "$detail" | sed 's/\\/\\\\/g; s/"/\\"/g')
+    printf '{"remaining":1,"items":[{"id":"tools","title":"Bun and git","status":"missing","who":"jawan","detail":"%s","fix":"%s"}],"notice":null}\n' \
+        "$json_detail" "$fix"
+    exit 0
+fi
+
+echo 'toli setup: bun is missing, so only the first step is checked - say "set up toli"'
+echo
+echo "missing  tools - Bun and git: $detail"
+echo "           jawan: $fix"
+echo
+echo "the other steps are checked once bun runs bin/toli"

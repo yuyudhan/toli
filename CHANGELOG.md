@@ -8,6 +8,12 @@ one. See docs/releasing.md.
 
 ### Added
 
+- `task add --brief <file>|-`, `delegate --brief -` and `spawn --brief -`: a brief read from stdin (or a file), byte
+  for byte and never through a shell, so a brief handed over with a quoted heredoc (`--brief - <<'EOF'`) keeps its
+  backticks and `$(...)` as text. `task add --brief` saves it as the task's `briefs/T<n>.md` and refuses one without
+  the `TOLI_BRIEF v1` header; the usage, docs/cli.md "Tasks" and the brief template show the quoted-heredoc form
+  (T681).
+
 - `bin/toli needs --table [--batch N] [--size 5]` prints the Needs-you queue as one markdown table the lead pastes to
   the user as is: `Q#` | `Ask` | `Question` | `Project` | `Context` | `My pick`, five rows a batch numbered across
   batches (batch 2 is Q6-Q10), and a reply line. `bin/toli task answer Q<n> "<words>"` answers the task that row of
@@ -40,6 +46,10 @@ one. See docs/releasing.md.
   Needs-you queue (docs/cli.md "Tasks", docs/fleet.md "Oversight", T3108).
 
 ### Fixed
+
+- A fresh install without bun no longer dead-ends at `bun not found`: `bin/toli` prints the one-line bun install
+  (`curl -fsSL https://bun.sh/install | bash`) and the next commands, and `bin/toli setup status [--json]` answers
+  without bun with installing bun as setup's first step (`bin/no-bun`, docs/setup.md "Before bun", T681).
 
 - `bin/toli commit --merge` no longer commits the branch tip's old copy of files only the merged ref changed. With no
   `git merge` in progress the checkout still holds the tip's copies, so naming such a file (one by one, or a folder

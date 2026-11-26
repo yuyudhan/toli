@@ -24,6 +24,10 @@ silently longer, such as a release that watches a remote CI pipeline, adds a lin
 Live-stack projects (`liveStack: true` in `bin/toli project list --json`, docs/projects.md "Live-stack mode"): keep
 the `## Live stack` section and fill its commands from the notes' `## Live stack mode`; drop it for every other
 project and for scouts. `bin/toli spawn` warns when a live-stack project's code brief lacks it.
+Handing the filled brief to toli from a shell: `bin/toli task add <project> "<title>" --brief - <<'EOF'` (it saves
+it as the task's brief file), or `spawn`/`delegate` with `--brief <file>` or `--brief -`. Keep the heredoc's EOF
+quoted: an unquoted `<<EOF`, or the brief in a double-quoted argument, runs its backticks before toli reads it
+(docs/cli.md "Tasks").
 -->
 
 # Task <T-id>: <short title>

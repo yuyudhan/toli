@@ -40,6 +40,28 @@ Each item has a stable id, a status, who closes it, and the exact fix command or
 
 The harness check stops at the first ready harness, starting with the default jawan harness, so it stays fast.
 
+### Before bun
+
+`bin/toli` runs on Bun. On a machine without it (not on PATH, nor in `~/.bun/bin`, `/opt/homebrew/bin` or
+`/usr/local/bin`) the launcher hands over to `bin/no-bun`, plain sh: every command prints the one-line install and
+exits 127,
+
+    toli: bun is not installed (looked on PATH, ~/.bun/bin, /opt/homebrew/bin, /usr/local/bin); toli runs on bun. Install it with:
+      curl -fsSL https://bun.sh/install | bash
+    (Linux needs unzip first; macOS also: brew install oven-sh/bun/bun), then in toli's folder: bun install --production --frozen-lockfile && bin/toli setup status
+
+except `bin/toli setup status [--json]`, which still answers (exit 0) with the checklist's first step, the same item
+shape as always, so setup starts there:
+
+```
+toli setup: bun is missing, so only the first step is checked - say "set up toli"
+
+missing  tools - Bun and git: bun not found (PATH, ~/.bun/bin, /opt/homebrew/bin, /usr/local/bin); git /usr/bin/git
+           jawan: curl -fsSL https://bun.sh/install | bash (Linux needs unzip first; ...), then: bun install --production --frozen-lockfile && bin/toli setup status
+```
+
+Installing bun is the first setup step; the other steps are checked once bun runs `bin/toli`.
+
 ## Told once
 
 At session start the lead (and you) see one line, only when it is new:

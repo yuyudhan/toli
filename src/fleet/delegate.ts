@@ -3,13 +3,14 @@
 // `delegatedBy` naming this machine), saves the brief, and posts it to that machine's inbox, which wakes its lead; that
 // lead dispatches its own jawans. The task's results and questions come back by themselves
 // (src/records/delegation-report.ts).
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { Args } from "../core/args.ts";
 import { type FleetMachine, fleetMachine, loadMachine } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
 import { out, requireName, stamp, ToliError, warn } from "../core/util.ts";
 import { parseOptionalTier } from "../harness/models.ts";
+import { readBriefText } from "../jawans/brief-input.ts";
 import { type Delivered, queuedText, sendNow } from "../jobs/outbox.ts";
 import { queuedItems, sendingItems } from "../jobs/outbox-queue.ts";
 import { QUICK_MS } from "../peer/client.ts";
@@ -153,7 +154,7 @@ function queuedCopy(target: string, key: string): { delegation: Delegation; send
 }
 
 /**
- * `delegate <machine> "<title>" --brief <file> [--project p] [--note "..."] [--for T<n>] [--shape s] [--verify]
+ * `delegate <machine> "<title>" --brief <file|-> [--project p] [--note "..."] [--for T<n>] [--shape s] [--verify]
  * [--tier t] [--force] [--rail-ok]`. Prints the fleet id, or that the delegation is queued for the tick while the
  * target is unreachable. Ship work (the default shape, or the `--for` task's) for a project the target marked
  * verify-only is refused naming the next machine, unless `--force`; verify work (`--verify`, or a `--for` task that is
@@ -180,11 +181,11 @@ export async function delegateCommand(argv: string[]): Promise<number> {
             "that is this machine: add the task here (`bin/toli task add`) and dispatch your own jawan",
         );
     const target = fleetMachine(targetName);
-    const briefFile = args.str("brief");
-    if (briefFile === undefined) throw new ToliError("delegate needs --brief <file>");
-    if (!existsSync(briefFile)) throw new ToliError(`no brief at ${briefFile}`);
-    const brief = readFileSync(briefFile, "utf8");
-    if (brief.trim() === "") throw new ToliError(`${briefFile} is empty`);
+    const briefSource = args.str("brief");
+    if (briefSource === undefined)
+        throw new ToliError("delegate needs --brief <file> (or --brief - to read it from stdin)");
+    const brief = readBriefText(briefSource);
+    if (brief.trim() === "") throw new ToliError(`${briefSource} is empty`);
     const project = args.str("project");
     if (project !== undefined) requireName("project", project);
     const forTask = args.str("for")?.toUpperCase();

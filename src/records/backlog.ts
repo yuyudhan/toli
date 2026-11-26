@@ -2,6 +2,7 @@ import { Args } from "../core/args.ts";
 import { paths } from "../core/paths.ts";
 import { isValidName, now, out, printJson, readJson, ToliError, withLock, writeJsonAtomic } from "../core/util.ts";
 import { parseOptionalTier, type Tier } from "../harness/models.ts";
+import { readJawanBrief, saveTaskBrief } from "../jawans/brief-input.ts";
 import { cancelQueuedRuns } from "../jawans/runs.ts";
 import { findProject } from "../projects/projects.ts";
 import type { Workspace } from "../projects/strategy.ts";
@@ -25,6 +26,7 @@ import { pinTaskCommand } from "./pin.ts";
 import { raiseHoldsNowIfUnattended } from "./raise-holds.ts";
 import { rehomeTaskCommand } from "./rehome.ts";
 import { briefPath } from "./stale.ts";
+import { dropTaskCommand } from "./task-drop.ts";
 import { isClosed, runTaskEnd } from "./task-end.ts";
 import { holderName, ownTask, requireOwnReport } from "./task-guard.ts";
 import { describeTask } from "./task-line.ts";
@@ -142,14 +144,17 @@ export function updateTask(id: string, fn: (task: Task) => void): Task {
     return after;
 }
 
+/** `task add`; `--brief <file|->` saves the brief, read literally, as the task's brief file (src/jawans/brief-input.ts). */
 function add(argv: string[]): void {
-    const args = new Args(argv, { values: ["shape", "note", "tier"] });
+    const args = new Args(argv, { values: ["shape", "note", "tier", "brief"] });
     args.maxPositional(2);
     const project = findProject(args.pos(0, "project")).name;
     const title = args.pos(1, "title");
     const shape = parseShape(args.str("shape"), "ship");
     const tier = parseOptionalTier(args.str("tier"));
     const note = args.str("note");
+    const briefSource = args.str("brief");
+    const brief = briefSource === undefined ? undefined : readJawanBrief(briefSource);
     const id = updateBacklog((backlog) => {
         const taskId = `T${backlog.nextId}`;
         backlog.nextId += 1;
@@ -167,6 +172,7 @@ function add(argv: string[]): void {
         });
         return taskId;
     });
+    if (brief !== undefined) saveTaskBrief(project, id, brief);
     out(id);
 }
 
@@ -354,27 +360,14 @@ function answer(argv: string[]): void {
     forwardEscalatedAnswer(heldFrom, reply);
 }
 
-/**
- * `task drop <id>`: the task is dropped and its queued jawan runs are cancelled (never started), each named in the
- * output; a run already started is left to finish, never signalled.
- */
-function drop(argv: string[]): void {
-    const args = new Args(argv);
-    args.maxPositional(1);
-    const task = updateTask(ownTask(args.pos(0, "id")), (entry) => {
-        entry.status = "dropped";
-    });
-    out(describeTask(task));
-    cancelQueuedRunsOf(task.id, "dropped");
-}
-
 /** Run one `task` subcommand; only `list --fleet` returns a promise (callers await it), so the rest throw synchronously. */
 export function taskCommand(argv: string[]): Promise<void> | undefined {
     const [sub, ...rest] = argv;
     // `task answer Q<n>`: the row the last `needs --table` printed stands for its task id.
     if (sub === "answer" && rest[0] !== undefined && isQuestionRef(rest[0])) rest[0] = resolveQuestionRef(rest[0]);
     const delegated = [routeToOwner, delegationTaskCommand, rehomeTaskCommand, deferTaskCommand];
-    if (sub !== undefined && [...delegated, pinTaskCommand, startTaskCommand].some((fn) => fn(sub, rest))) return;
+    const local = [pinTaskCommand, startTaskCommand, dropTaskCommand];
+    if (sub !== undefined && [...delegated, ...local].some((fn) => fn(sub, rest))) return;
     switch (sub) {
         case "add":
             add(rest);
@@ -389,9 +382,6 @@ export function taskCommand(argv: string[]): Promise<void> | undefined {
             break;
         case "answer":
             answer(rest);
-            break;
-        case "drop":
-            drop(rest);
             break;
         default:
             throw new ToliError("usage: toli task add|list|start|wait|done|hold|answer|drop|pin|unpin|link|escalate");
