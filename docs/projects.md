@@ -534,12 +534,13 @@ installed only warn. A repo that declares no hooks gets no `hooks` line, item or
 `bin/toli push` also refuses a checkout a release train owns (T2232), since the project's pre-push hook may run its
 full check there and hold the train for hours: one on a `release/*` branch (`refusing to push <p>: projects/<p> is on
 release/<v>, a release train's branch; only the train pushes it (--release-train)`), or one a live jawan holds, by the
-release catch-up's own check (a spawn run working in it, not one still queued, or a live native subagent whose open
-task records it as its workspace; never the pushing run itself, `TOLI_RUN_ID`, nor the task named with `--task`).
-A subagent stops holding its checkout the moment it finishes: its harness reports its end, or it writes its task
-report (`data/projects/<p>/reports/T<n>.md`, its brief's Record) after it was recorded. Only one with neither signal
-holds on the grace minutes (`oversight.staleTaskMinutes`) from when it was recorded, or while the lead session that
-recorded it runs. Refused with
+release catch-up's own check (a spawn run working in it, not one still queued, or a native subagent whose open task
+records it as its workspace; never the pushing run itself, `TOLI_RUN_ID`, nor the task named with `--task`). A task
+holds the clone only while its subagent works: the task is active, its subagent live, waiting on nothing (`task wait`)
+with an agent still named (`task start <id> --agent none` clears it), and it has not finished: its harness reports its
+end, or it writes its task report (`data/projects/<p>/reports/T<n>.md`, its brief's Record) after it was recorded. Only
+one with neither signal holds on the grace minutes (`oversight.staleTaskMinutes`) from when it was recorded, or while
+the lead session that recorded it runs. Refused with
 `refusing to push <p>: projects/<p> is held (<who> works in it); ...`. The train itself passes `--release-train`. This
 covers every push toli makes, the catch-up jawan's included. toli keeps no separate train or tag lock.
 

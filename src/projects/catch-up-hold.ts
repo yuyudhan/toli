@@ -10,7 +10,7 @@ import { paths } from "../core/paths.ts";
 import { now } from "../core/util.ts";
 import { activeRuns } from "../jawans/runs.ts";
 import { namesTag, tagOwner } from "../jawans/tag-owner.ts";
-import { agentRecordedAt, agentState, nativeAgent, workingSubagent } from "../records/agents.ts";
+import { agentRecordedAt, liveSubagent, workingSubagent } from "../records/agents.ts";
 import { loadBacklog, type Task } from "../records/backlog.ts";
 import { briefPath, staleTaskMinutes } from "../records/stale.ts";
 import { refExists } from "./base-branch.ts";
@@ -21,8 +21,9 @@ import { LIVE } from "./workspace-toggle.ts";
 
 /**
  * Who holds checkout `dir`, or null: a live `bin/toli spawn` run working in it (never the calling run, TOLI_RUN_ID;
- * a queued run works nowhere yet), or a live task's native subagent whose recorded workspace it is (never `ownTask`,
- * the task the caller acts for) and that has not finished (`subagentFinished`). The catch-up and `bin/toli push`
+ * a queued run works nowhere yet), or an active or held task's native subagent whose recorded workspace it is and
+ * that works now (`liveSubagent`: live, waiting on nothing) and has not finished (`subagentFinished`; never `ownTask`,
+ * the task the caller acts for). The catch-up and `bin/toli push`
  * (src/forge/forge.ts) both read it.
  */
 export function checkoutHolder(dir: string, at: Date = now(), ownTask: string | null = null): string | null {
@@ -38,9 +39,8 @@ export function checkoutHolder(dir: string, at: Date = now(), ownTask: string | 
             LIVE.includes(entry.status) &&
             entry.workspace !== undefined &&
             samePath(entry.workspace.path, dir) &&
-            nativeAgent(entry) &&
             !subagentFinished(entry) &&
-            agentState(entry, at, grace).state === "live",
+            liveSubagent(entry, at, grace),
     );
     return task === undefined ? null : `${task.id}'s jawan ${task.agent} works in it`;
 }

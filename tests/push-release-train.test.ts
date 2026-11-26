@@ -111,8 +111,8 @@ describe("push guards for release trains", () => {
         expect(refused.stderr).toContain(`projects/alpha is held (jawan run ${TRAIN} works in it)`);
     });
 
-    test("a live native jawan's task pinned to the clone holds it, except for a push naming that task", () => {
-        const { box, clone } = machine("nightly");
+    /** Task T1, active with workspace pinned to `clone` and live native agent AlphaTrain, plus `fields`. */
+    function pinnedTask(box: Sandbox, clone: string, fields: Record<string, unknown> = {}): void {
         box.ok(["task", "add", "alpha", "Release train"]);
         const backlogFile = join(box.root, "data", "backlog.json");
         const backlog = JSON.parse(readFileSync(backlogFile, "utf8")) as { tasks: Record<string, unknown>[] };
@@ -122,12 +122,42 @@ describe("push guards for release trains", () => {
             agentSession: { agent: "AlphaTrain", pid: process.pid },
             dispatchedAt: new Date().toISOString(),
             workspace: { strategy: "same-branch", path: clone, branch: "nightly", base: "main" },
+            ...fields,
         });
         writeFileSync(backlogFile, JSON.stringify(backlog));
+    }
+
+    test("a live native jawan's task pinned to the clone holds it, except for a push naming that task", () => {
+        const { box, clone } = machine("nightly");
+        pinnedTask(box, clone);
 
         const refused = box.toli(["push", "alpha"]);
         expect(refused.code).not.toBe(0);
         expect(refused.stderr).toContain("projects/alpha is held (T1's jawan AlphaTrain works in it)");
         expect(box.ok(["push", "alpha", "--task", "T1"])).toContain("push log:");
+    });
+
+    // T308: a task in `task wait` held its pinned checkout, so a push was refused while its jawan only waited.
+    test("a pinned task whose jawan waits on something holds no checkout", () => {
+        const { box, clone, origin } = machine("nightly");
+        pinnedTask(box, clone, { waitingOn: "T281 to finish" });
+
+        expect(box.ok(["push", "alpha"])).toContain("push log:");
+        expect(onOrigin(box, origin, "nightly")).toContain("nightly");
+    });
+
+    // T308: `task start <id> --agent none` recorded an agent named "none", read as a live native subagent.
+    test("a pinned task whose agent was cleared with --agent none holds no checkout", () => {
+        const { box, clone, origin } = machine("nightly");
+        pinnedTask(box, clone);
+        box.ok(["task", "start", "T1", "--agent", "none"]);
+        const backlog = JSON.parse(readFileSync(join(box.root, "data", "backlog.json"), "utf8")) as {
+            tasks: Record<string, unknown>[];
+        };
+        expect(backlog.tasks[0]?.agent).toBeUndefined();
+        expect(backlog.tasks[0]?.agentSession).toBeUndefined();
+
+        expect(box.ok(["push", "alpha"])).toContain("push log:");
+        expect(onOrigin(box, origin, "nightly")).toContain("nightly");
     });
 });

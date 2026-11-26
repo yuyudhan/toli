@@ -216,16 +216,18 @@ export function agentState(task: Task & { agent: string }, at: Date, graceMinute
 }
 
 /**
- * Whether a native harness subagent works on `task` now: the task is active, its jawan a native agent (`nativeAgent`)
- * whose `agentState` is live, and it waits on nothing (`task wait`). The signal capacity.maxRuns counts native
- * subagents by (src/fleet/queue.ts subagentJawans); the release catch-up stands down for one on its project
- * (src/projects/catch-up.ts).
+ * Whether `task`'s jawan is a native harness subagent (`nativeAgent`) that works now: its `agentState` is live and it
+ * waits on nothing (`task wait`). A waiting jawan holds no checkout and takes no run slot.
+ */
+export function liveSubagent(task: Task, at: Date, graceMinutes: number): task is Task & { agent: string } {
+    return nativeAgent(task) && task.waitingOn === undefined && agentState(task, at, graceMinutes).state === "live";
+}
+
+/**
+ * Whether a native harness subagent works on `task` now: the task is active and its jawan a `liveSubagent`. The
+ * signal capacity.maxRuns counts native subagents by (src/fleet/queue.ts subagentJawans); the release catch-up stands
+ * down for one on its project (src/projects/catch-up.ts).
  */
 export function workingSubagent(task: Task, at: Date, graceMinutes: number): task is Task & { agent: string } {
-    return (
-        task.status === "active" &&
-        nativeAgent(task) &&
-        task.waitingOn === undefined &&
-        agentState(task, at, graceMinutes).state === "live"
-    );
+    return task.status === "active" && liveSubagent(task, at, graceMinutes);
 }

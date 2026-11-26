@@ -90,7 +90,8 @@ while its last report is younger than `oversight.staleTaskMinutes`, so the lead 
 An agent no harness reports (a label naming who works on it) counts only for
 `oversight.staleTaskMinutes` after it was recorded; a `bin/toli remote` run (`remote:<machine>:...`) is the target's
 jawan, never one here, and so is a label naming another fleet machine (the task waits on that machine,
-docs/fleet.md). `task start --agent` also records the lead session that runs it (the extension-registered
+docs/fleet.md). `task start <id> --agent none` clears the task's agent, so nothing counts it as a running subagent.
+`task start --agent` also records the lead session that runs it (the extension-registered
 session, the `lead attach` omp or a headless turn's omp, whichever is an ancestor of the command). A subagent recorded
 from a live lead session runs until its report says it ended or that session's pid is gone (its subagents died with
 it): a report that lapsed, or never came (a harness whose subagents this machine cannot see), never makes it stale,

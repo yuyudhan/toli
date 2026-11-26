@@ -145,6 +145,10 @@ one. See docs/releasing.md.
 
 ### Fixed
 
+- `bin/toli push` no longer refuses a clone because a task in `task wait` is pinned to it or a task whose agent was
+  cleared still names a jawan: a task holds the clone only if it is active (or held), its subagent is live, waiting on
+  nothing and not finished (its report or end written). `task start <id> --agent none` now clears the task's agent
+  instead of recording an agent named `none` (docs/projects.md, docs/harnesses.md, T308).
 - A long task title no longer breaks the status updates back to its delegator: each update's title is clipped to 200
   characters with an ellipsis (the task's own title travels whole), and `delegate` trims a title over 191 characters
   with an ellipsis instead of refusing it, sending the whole title as the first line of the task's note

@@ -12,9 +12,13 @@ import { isClosed } from "./task-end.ts";
 import { holderName } from "./task-guard.ts";
 import { describeTask } from "./task-line.ts";
 
+/** The `--agent` value that clears a task's jawan instead of naming one. */
+const CLEAR_AGENT = "none";
+
 /**
  * `task start <id> [--agent <id>] [--reopen]`. A `bin/toli spawn` run id started without `--task` (by hand, or by a
  * private helper restarting it) gets the task recorded on its run too, so the run and the task always name each other.
+ * `--agent none` clears the task's jawan (CLEAR_AGENT): it names no agent, so nothing reads it as a live subagent.
  * `--reopen` makes a done or dropped task active again for a follow-up, with a note naming who reopened it; without it
  * a closed task is refused, naming the flag.
  */
@@ -35,7 +39,11 @@ function start(argv: string[]): void {
         }
         entry.status = "active";
         entry.startedAt ??= now().toISOString();
-        if (agent !== undefined) {
+        if (agent === CLEAR_AGENT) {
+            delete entry.agent;
+            delete entry.agentSession;
+            delete entry.dispatchedAt;
+        } else if (agent !== undefined) {
             entry.agent = agent;
             entry.dispatchedAt = now().toISOString();
             delete entry.waitingOn;
@@ -44,7 +52,7 @@ function start(argv: string[]): void {
             else entry.agentSession = { agent, pid: session };
         }
     });
-    if (agent !== undefined && isValidName(agent) && existsSync(paths.jawanRecord(agent)))
+    if (agent !== undefined && agent !== CLEAR_AGENT && isValidName(agent) && existsSync(paths.jawanRecord(agent)))
         updateRun(agent, (run) => {
             run.task ??= task.id;
             run.project ??= task.project;
