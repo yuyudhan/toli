@@ -1,7 +1,10 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { forgeBox, invocations } from "./forge-box.ts";
+
+// Each test runs real `bin/toli` processes against a stub gh: one bun start under load can use up Bun's 5 s default.
+setDefaultTimeout(60_000);
 
 describe("toli pr create, status and list", () => {
     test("pr create refuses until the branch is on origin, then calls gh with the right arguments", () => {

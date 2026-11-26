@@ -2,13 +2,17 @@
 // already has open (the same ticket key or brief), and pass over a machine that declines the project, is full, holds
 // its branch-per-task clone busy, or is past its own memory or disk threshold. The fleet's snapshots are fakes (the
 // ssh stub of tests/fleet-fixture.ts) or real sandboxes (tests/delegate-fixture.ts); nothing goes over the network.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { briefHash, ticketKey } from "../src/fleet/placement.ts";
 import { brief, pair, tasks, trio } from "./delegate-fixture.ts";
 import { ENV, fleet, m3Answers, remoteSnapshot } from "./fleet-fixture.ts";
 import { type Sandbox, withProject } from "./helpers.ts";
+
+// Each test runs real `bin/toli` processes against stub ssh or sandboxes: one bun start under load can use up Bun's
+// 5 s default.
+setDefaultTimeout(60_000);
 
 type Pick = {
     machine: string | null;

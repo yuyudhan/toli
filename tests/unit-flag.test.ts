@@ -1,13 +1,16 @@
 // Units installed by toli v0.7.5 or earlier run bun without --no-env-file (src/core/bun-argv.ts), so the tick and the
 // lead service keep loading toli's own `.env` into everything they start. `schedule status`, doctor and `upgrade`
 // notice them; a reinstall (`bin/toli schedule install`, `bin/toli lead install`) writes the flag.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { NO_ENV_FILE } from "../src/core/bun-argv.ts";
 import { unitLacksNoEnvFile } from "../src/jobs/unit-flag.ts";
 import { type Sandbox, sandbox, withCrontab, withSystemd } from "./helpers.ts";
 import { releaseInstall } from "./release-fixture.ts";
+
+// Each test runs real `bin/toli` installs and status checks: one bun start under load can use up Bun's 5 s default.
+setDefaultTimeout(60_000);
 
 const BUN = "/usr/local/bin/bun";
 const BIN = "/srv/toli/bin/toli";

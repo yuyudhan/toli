@@ -3,7 +3,7 @@
 // sitting at its prompt with no turn started for the wakes that arrived. The extension records what the session is
 // doing (src/harness/lead-activity.ts); `lead status`, the silent-lead alert and doctor name that cause, with the
 // unread count and the oldest one's age. Fake session, activity and inbox fixtures; no omp or tmux.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type LeadActivity, LeadActivityTracker, readLeadActivity } from "../src/harness/lead-activity.ts";
@@ -11,6 +11,10 @@ import type { Check } from "../src/setup/doctor.ts";
 import { idleSessionCheck } from "../src/setup/machine-checks.ts";
 import { inbox, pair } from "./delegate-fixture.ts";
 import { type Sandbox, sandbox } from "./helpers.ts";
+
+// Each test runs real `bin/toli` processes (lead status, inbox, doctor): one bun start under load can use up Bun's 5 s
+// default.
+setDefaultTimeout(60_000);
 
 const T0 = "2026-11-11T08:32:00.000Z";
 const at = (minutes: number): string => new Date(Date.parse(T0) + minutes * 60_000).toISOString();

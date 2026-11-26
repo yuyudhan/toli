@@ -318,6 +318,17 @@ status` print the same checks as warnings; a machine with no lead service or tic
   the working tree on a checkout whose installed snapshot is another version) is now replaced by the lead service
   after `upgrade`, beside the replaced-runtime and upgraded-under-it cases, and `doctor` and `fleet check` warn
   `still runs toli <running> (<installed> is installed)` (docs/peers.md "The listener", T392).
+- A cargo that bypassed toli's cargo shim no longer says `waiting for a heavy-build slot` for the slot its own holder
+  has just taken: the holder writes that it holds the slot only after pausing the stacks, and a waiter that looked in
+  between, as on a loaded machine, counted that slot as busy. The holder's pid now sits in the cargo's claim file, so
+  the waiter tells the slot apart.
+- Tests that failed only on a loaded machine pass there, still checking the same behaviour: build-slot tests on the
+  real process table count only the builds below their own test process as outside the slots (another test run's
+  compilers took their slots, `TOLI_OUTSIDE_BUILDS_UNDER`); the peer probe test reads the client's bytes so the
+  client's close reaches it and counts writes instead of seconds; a stall's wall-clock bound applies to the time
+  beyond the same run without the stall; and the peer-queue, delegate-resend, landing, lead-stall, placement, pr,
+  task-head and unit-flag tests set their own limit instead of Bun's 5 s default (docs/development.md "Tests on a
+  loaded machine").
 
 ### Changed
 

@@ -4,7 +4,7 @@
 // at once, as one wake; a peer without a listener pulls; status is asked over HTTPS; waiting alerts fire once. A peer
 // that accepts the connection and never answers costs a sender a few seconds, not minutes; a claim left by a dead
 // process goes back to the queue at once, and `outbox list` shows a claim still held.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pidAlive } from "../src/core/util.ts";
@@ -13,7 +13,10 @@ import type { Permission } from "../src/peer/store.ts";
 import { inProcess } from "./helpers.ts";
 import { type PeerBox, peerBox, pin } from "./peer-fixture.ts";
 import { type Listening, serve } from "./peer-serve-fixture.ts";
+import { stallMs } from "./stall.ts";
 
+// Real `bin/toli` runs, some waiting out a peer's budget: one bun start under load can use up Bun's 5 s default.
+setDefaultTimeout(60_000);
 const running: Listening[] = [];
 const stalls: Array<{ stop(closeActive?: boolean): void }> = [];
 afterEach(async () => {
@@ -251,13 +254,21 @@ describe("delivery to a paired peer over HTTPS", () => {
 });
 
 describe("a peer that does not answer (T2126)", () => {
+    /** `args` from an alpha whose beta refuses the connection at once: the stall-free twin a stall is timed against. */
+    const refusedRun = (args: string[]): (() => void) => {
+        const alpha = peerBox("alpha");
+        link(alpha, peerBox("beta"), { bAddr: `127.0.0.1:${freePort()}` });
+        return () => expect(alpha.box.ok(args)).toContain("queued for beta");
+    };
+
     test("talk to a peer that accepts and never answers is queued within seconds", () => {
         const alpha = peerBox("alpha");
         const beta = peerBox("beta");
         link(alpha, beta, { bAddr: `127.0.0.1:${stallingPort()}` });
-        const started = Date.now();
-        const sent = alpha.box.toli(["talk", "beta", "are you there?"]);
-        expect(Date.now() - started).toBeLessThan(15_000);
+        const talk = ["talk", "beta", "are you there?"];
+        const { ms, result: sent } = stallMs(refusedRun(talk), () => alpha.box.toli(talk));
+        // 15 s less the ~1 s bun start the twin's run now accounts for.
+        expect(ms).toBeLessThan(14_000);
         expect(sent.code).toBe(0);
         expect(sent.stdout).toContain("queued for beta");
         expect(queued(alpha).map((item) => [item.to, item.state])).toEqual([["beta", "queued"]]);
@@ -269,11 +280,11 @@ describe("a peer that does not answer (T2126)", () => {
         link(alpha, beta, { bAddr: `127.0.0.1:${stallingPort()}` });
         const brief = join(alpha.box.root, "brief.md");
         writeFileSync(brief, "TOLI_BRIEF v1\n# no-op\nReply done.\n");
-        const started = Date.now();
-        const sent = alpha.box.toli(["delegate", "beta", "later", "--brief", brief]);
-        // talk's budget over HTTPS (QUICK_MS, 5 s) + 1 s, + ~1 s to start bun: the verify-only check and the send
-        // share that budget, so a check that got no answer leaves the item queued without a second wait.
-        expect(Date.now() - started).toBeLessThan(7_000);
+        const delegate = ["delegate", "beta", "later", "--brief", brief];
+        const { ms, result: sent } = stallMs(refusedRun(delegate), () => alpha.box.toli(delegate));
+        // talk's budget over HTTPS (QUICK_MS, 5 s) + 1 s beyond the same delegation to a peer that refuses it at once:
+        // the verify-only check and the send share that budget, so a check with no answer queues without a second wait.
+        expect(ms).toBeLessThan(6_000);
         expect(sent.code).toBe(0);
         expect(sent.stdout).toContain("queued for beta");
         expect(queued(alpha).map((item) => [item.to, item.kind, item.state])).toEqual([

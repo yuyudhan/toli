@@ -10,7 +10,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileS
 import { dirname, join } from "node:path";
 import { paths } from "../src/core/paths.ts";
 import { jawanEnv } from "../src/jawans/env.ts";
-import { CARGO_SHIM, type Run, runs, slotBox, start, until } from "./build-slot-fixture.ts";
+import { CARGO_SHIM, LOADED_MS, type Run, runs, slotBox, start, until } from "./build-slot-fixture.ts";
 import { type Sandbox, withProject } from "./helpers.ts";
 
 /** An executable `/bin/sh` script at `file`. */
@@ -95,9 +95,6 @@ function pushTestProject(box: Sandbox, real: string): string {
 /** The holder files the rustc wrapper's slot holders leave in state/build-slots. */
 const holderFiles = (box: Sandbox): string[] =>
     readdirSync(join(box.root, "state", "build-slots")).filter((name) => name.startsWith("cargo-"));
-
-/** How long a wait on a real process event may take on a machine under load (a full `just check` beside it). */
-const LOADED_MS = 120_000;
 
 /** The host's own build variables, cleared so only the jawan's environment decides what the hook's cargo gets. */
 const HOST_CLEARED = { RUST_TEST_THREADS: "", NEXTEST_TEST_THREADS: "", CARGO_CACHE_RUSTC_INFO: "" };

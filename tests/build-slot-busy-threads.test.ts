@@ -11,11 +11,18 @@ import { join } from "node:path";
 import { idleSlots } from "../src/fleet/idle-slots.ts";
 import { processTable } from "../src/fleet/outside-builds.ts";
 import type { Resources } from "../src/fleet/resources.ts";
-import { holdSlot, runs, type Started, slotBox, spinUntil, start, toliArgs, until } from "./build-slot-fixture.ts";
+import {
+    holdSlot,
+    LOADED_MS,
+    runs,
+    type Started,
+    slotBox,
+    spinUntil,
+    start,
+    toliArgs,
+    until,
+} from "./build-slot-fixture.ts";
 import { tempDir } from "./helpers.ts";
-
-/** How long the lent-slot test waits for any one of its events before it calls it missed. */
-const EVENT_MS = 60_000;
 
 /** A process table in `ps -o pid=,ppid=,stat=,args=` format. */
 const table = (rows: [number, number, string, string][]): string =>
@@ -52,44 +59,48 @@ afterEach(() => {
 });
 
 describe("at most capacity.buildSlots heavy builds at once (T2050)", () => {
-    test("a second build waits for a slot whose rustc works on a thread, past every idle window", async () => {
-        const { box, log } = slotBox(1, 3);
-        const proc = join(box.root, ".proc");
-        const tableFile = join(box.root, ".process-table");
-        const started: Started[] = [await holdSlot(box, log)];
-        try {
-            const lock = join(box.root, "state", "build-slots", "1.lock");
-            const { pid } = JSON.parse(readFileSync(lock, "utf8")) as { pid: number };
-            writeFileSync(tableFile, table(compiling(pid)));
-            // The rustc's main thread sleeps; its compiler thread runs.
-            threads(proc, 900_002, [
-                [900_002, "rustc", "S"],
-                [900_003, "opt cgu.00 (x)", "R"],
-            ]);
-            const waiter = start(box, ["cargo", "build"], {
-                STUB_LABEL: "b",
-                TOLI_PROC_DIR: proc,
-                TOLI_SLOT_IDLE_MS: "1000",
-            });
-            started.push(waiter);
-            // Real slot processes and flocks, so only wall time shows the waiter staying put: three idle windows, past
-            // which a build that counted the slot idle would have taken slot 2.
-            await Bun.sleep(3500);
-            expect(waiter.stderr.join("")).toContain("waiting for a heavy-build slot (1 busy)");
-            expect((JSON.parse(box.ok(["resources", "--json"])) as Resources).buildSlotsBusy).toBe(1);
-            expect(runs(log).map((run) => run.label)).toEqual(["a"]);
-            writeFileSync(`${log}.done-a`, "");
-            const held = await started[0]?.done;
-            // The build is over: its rustc is gone from the table too, or it would count as a build outside the slots.
-            writeFileSync(tableFile, "");
-            const waited = await waiter.done;
-            expect([held?.code, waited.code]).toEqual([0, 0]);
-            expect(waited.stderr).not.toContain("has run nothing");
-            expect(runs(log)[1]).toMatchObject({ label: "b", slot: "1" });
-        } finally {
-            for (const proc of started) proc.proc.kill("SIGKILL");
-        }
-    }, 40_000);
+    test(
+        "a second build waits for a slot whose rustc works on a thread, past every idle window",
+        async () => {
+            const { box, log } = slotBox(1, 3);
+            const proc = join(box.root, ".proc");
+            const tableFile = join(box.root, ".process-table");
+            const started: Started[] = [await holdSlot(box, log)];
+            try {
+                const lock = join(box.root, "state", "build-slots", "1.lock");
+                const { pid } = JSON.parse(readFileSync(lock, "utf8")) as { pid: number };
+                writeFileSync(tableFile, table(compiling(pid)));
+                // The rustc's main thread sleeps; its compiler thread runs.
+                threads(proc, 900_002, [
+                    [900_002, "rustc", "S"],
+                    [900_003, "opt cgu.00 (x)", "R"],
+                ]);
+                const waiter = start(box, ["cargo", "build"], {
+                    STUB_LABEL: "b",
+                    TOLI_PROC_DIR: proc,
+                    TOLI_SLOT_IDLE_MS: "1000",
+                });
+                started.push(waiter);
+                // Real slot processes and flocks, so only wall time shows the waiter staying put: three idle windows, past
+                // which a build that counted the slot idle would have taken slot 2.
+                await Bun.sleep(3500);
+                expect(waiter.stderr.join("")).toContain("waiting for a heavy-build slot (1 busy)");
+                expect((JSON.parse(box.ok(["resources", "--json"])) as Resources).buildSlotsBusy).toBe(1);
+                expect(runs(log).map((run) => run.label)).toEqual(["a"]);
+                writeFileSync(`${log}.done-a`, "");
+                const held = await started[0]?.done;
+                // The build is over: its rustc is gone from the table too, or it would count as a build outside the slots.
+                writeFileSync(tableFile, "");
+                const waited = await waiter.done;
+                expect([held?.code, waited.code]).toEqual([0, 0]);
+                expect(waited.stderr).not.toContain("has run nothing");
+                expect(runs(log)[1]).toMatchObject({ label: "b", slot: "1" });
+            } finally {
+                for (const proc of started) proc.proc.kill("SIGKILL");
+            }
+        },
+        2 * LOADED_MS,
+    );
 
     test("a slot whose every thread sleeps still counts as idle once the window passes (T1660)", () => {
         const dir = tempDir("idle-threads");
@@ -137,13 +148,13 @@ describe("at most capacity.buildSlots heavy builds at once (T2050)", () => {
                     { ...real, TOLI_SLOT_IDLE_MS: "60000", STUB_LABEL: "a" },
                 );
                 started.push(gate);
-                // Events, each bounded only by the test's own limit: on a loaded machine (a full `just check` at load 25)
-                // starting each `build-slot` alone can take longer than `until`'s default 15 s.
+                // Events, each waited for up to LOADED_MS: on a loaded machine (a full `just check` at load 25) starting
+                // each `build-slot` alone can take over 15 s.
                 const slotOne = join(box.root, "state", "build-slots", "1.lock");
                 await until(
                     "the gate holding the slot",
                     () => existsSync(slotOne) && readFileSync(slotOne, "utf8").includes(`"pid":${gate.proc.pid},`),
-                    EVENT_MS,
+                    LOADED_MS,
                 );
                 // A build that waits a window, takes a slot beside the idle one, and works until told to stop.
                 const beside = start(box, toliArgs("build-slot", "--", "sh", "-c", `${spinUntil(stop)}; cargo build`), {
@@ -154,13 +165,13 @@ describe("at most capacity.buildSlots heavy builds at once (T2050)", () => {
                 await until(
                     "the build beside the idle slot",
                     () => beside.stderr.join("").includes("building beside it"),
-                    EVENT_MS,
+                    LOADED_MS,
                 );
                 mkdirSync(wake);
                 await until(
                     "the gate's cargo waiting",
                     () => gate.stderr.join("").includes("lent to a build beside it"),
-                    EVENT_MS,
+                    LOADED_MS,
                 );
                 // Real processes: only wall time shows the gate's cargo staying put past two of the beside build's windows.
                 await Bun.sleep(2500);
@@ -183,6 +194,6 @@ describe("at most capacity.buildSlots heavy builds at once (T2050)", () => {
                 for (const proc of started) proc.proc.kill("SIGKILL");
             }
         },
-        3 * EVENT_MS,
+        3 * LOADED_MS,
     );
 });

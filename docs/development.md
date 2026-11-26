@@ -256,6 +256,22 @@ The command under `build-slot` gets its caller's environment plus toli's slot va
 `TOLI_BUILD_SLOT`, the rustc wrapper and shims), nothing more: `bin/toli` runs Bun with `--no-env-file`, so Bun never
 loads the working folder's `.env` files into toli and on into the command.
 
+## Tests on a loaded machine
+
+`just check` runs beside jawans' builds and other test runs, often at a load of 20 or more. A test must pass there as
+it does alone, checking the same behaviour:
+
+- A test file whose tests run real processes (`bin/toli`, git, a stub ssh or cargo, a socket the client must time out
+  on) sets its own limit with `setDefaultTimeout(...)` at the top, with a comment saying why: a direct
+  `bun test <file>` otherwise gets Bun's 5 s default, which one process start under load can use up.
+- Wait for the event, not for a guessed time: poll for what the processes report (`until` in
+  `tests/build-slot-fixture.ts`), or count events (writes, retries) rather than milliseconds.
+- A wall-clock bound on a stall (a peer that never answers, an ssh that hangs) applies to the time beyond the same run
+  without the stall (`stallMs`, `tests/stall.ts`), so what the load adds to every bun start cancels out.
+- A build-slot test on the real process table (`TOLI_PROCESS_TABLE: ""`) counts only builds below its own test
+  process as outside the slots (`TOLI_OUTSIDE_BUILDS_UNDER`, set by `start` in `tests/build-slot-fixture.ts`): another
+  test run's or a real build's compilers on the same machine would otherwise take its slots.
+
 ## Formatters
 
 Every file type has one formatter, all at 4-space indentation, driven by `scripts/format.ts`:

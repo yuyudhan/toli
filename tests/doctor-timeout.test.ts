@@ -1,11 +1,18 @@
 // doctor never hangs (T1339): each section runs under a time limit and one that never finishes is reported as timed
 // out while the rest still run; and the peer client never leaves its connection probe half-open, which kept every
 // command that reached a peer behind a resetting firewall alive for good.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { createServer, type Socket } from "node:net";
 import { postPeer, Unreachable } from "../src/peer/client.ts";
 import type { Peer } from "../src/peer/store.ts";
 import { sandbox, withSystemd } from "./helpers.ts";
+
+// doctor runs real checks as subprocesses, and the probe waits out the client's 5 s handshake limit: both pass Bun's 5 s
+// default, the more so on a loaded machine.
+setDefaultTimeout(60_000);
+
+/** Writes a half-closed probe takes without a reset; a fully closed one draws its reset within the first two. */
+const HALF_OPEN_WRITES = 20;
 
 describe("doctor time limits", () => {
     test("a check that never returns is marked timed out and doctor still finishes", () => {
@@ -32,8 +39,10 @@ describe("peer client connection probe", () => {
         const { promise: probeClosed, resolve: closed } = Promise.withResolvers<boolean>();
         let connections = 0;
         // The first connection is the probe: kept open from this side after the client's FIN, as a peer behind a
-        // firewall that drops the reset does. Writing to it once the client is gone draws a reset that closes it; a
-        // client that only half-closed takes the bytes and the connection stays up. Later connections (the HTTPS
+        // firewall that drops the reset does. Its bytes (the client's TLS hello) are read and dropped, or the client's
+        // FIN would wait behind them unseen. Writing to it once the client is gone draws a reset that closes it within
+        // a write or two; a client that only half-closed takes every write and the connection stays up. Counting
+        // writes rather than wall time keeps the bound the same on a loaded machine. Later connections (the HTTPS
         // request) are reset at once.
         const server = createServer({ allowHalfOpen: true }, (socket: Socket) => {
             connections += 1;
@@ -42,9 +51,19 @@ describe("peer client connection probe", () => {
                 return;
             }
             socket.on("error", () => undefined);
+            socket.resume();
             socket.once("close", () => closed(true));
             socket.once("end", () => {
-                const poke = setInterval(() => socket.write("x"), 50);
+                let writes = 0;
+                const poke = setInterval(() => {
+                    if (writes === HALF_OPEN_WRITES) {
+                        closed(false);
+                        socket.destroy();
+                        return;
+                    }
+                    writes += 1;
+                    socket.write("x");
+                }, 50);
                 socket.once("close", () => clearInterval(poke));
             });
         });
@@ -72,11 +91,7 @@ describe("peer client connection probe", () => {
                 (error: unknown) => error,
             );
             expect(failure).toBeInstanceOf(Unreachable);
-            // Real sockets, real time: how long a half-open probe lingers is the behaviour under test, so the bound
-            // is a wall-clock one (a closed probe is reset within milliseconds).
-            const timer = setTimeout(() => closed(false), 3_000);
             expect(await probeClosed).toBe(true);
-            clearTimeout(timer);
         } finally {
             server.close();
         }

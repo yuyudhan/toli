@@ -8,7 +8,7 @@ import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { paths } from "../src/core/paths.ts";
 import { jawanEnv } from "../src/jawans/env.ts";
-import { holdSlot, runs, slotBox, start, toliArgs, until } from "./build-slot-fixture.ts";
+import { holdSlot, LOADED_MS, runs, slotBox, start, toliArgs, until } from "./build-slot-fixture.ts";
 import { type Sandbox, withProject } from "./helpers.ts";
 
 /** An executable `/bin/sh` script at `file`. */
@@ -24,7 +24,9 @@ function script(file: string, body: string): void {
  * (a directory, `lock`, made atomically), and with AFTER set waits until the build labelled AFTER started. With CRATE
  * set it then compiles a registry crate (CRATE_NAME, default chrono_tz) through the wrapper from that crate's folder
  * (cargo runs rustc in a non-local package's own root), under a child shell standing for a build script's process
- * when BUILD_SCRIPT is set, frees the lock and logs its end. Returns its bin folder.
+ * when BUILD_SCRIPT is set, notes its end time, frees the lock and logs that end. The end is timed before the lock goes:
+ * timed after, a bun start (seconds on a loaded machine) could stamp it later than the next holder's. Returns its bin
+ * folder.
  */
 function lockingCargo(box: Sandbox, log: string, lock: string): string {
     const bin = join(box.root, ".cargo", "bin");
@@ -43,8 +45,9 @@ function lockingCargo(box: Sandbox, log: string, lock: string): string {
             '    if [ -n "${BUILD_SCRIPT:-}" ]; then (cd "$CRATE" && sh -c \'"$RUSTC_WRAPPER" "$@"\' build "$@") >/dev/null || exit 1',
             '    else (cd "$CRATE" && "$RUSTC_WRAPPER" "$@") >/dev/null || exit 1; fi',
             "fi",
+            "end=$(ms)",
             `rmdir "${lock}"`,
-            `echo "end \${STUB_LABEL:-x} $(ms)" >> ${log}`,
+            `echo "end \${STUB_LABEL:-x} $end" >> ${log}`,
         ].join("\n"),
     );
     return bin;
@@ -56,9 +59,6 @@ function jawan(box: Sandbox): Record<string, string> {
     const env = jawanEnv({ PATH: path.join(":"), CARGO_HOME: join(box.root, ".cargo") }, "r1", 3);
     return Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined));
 }
-
-/** How long a wait on a real process event may take on a machine under load (a full `just check` beside it). */
-const LOADED_MS = 120_000;
 
 describe("a build in a slot and a cargo holding the build-folder lock (T1426)", () => {
     test(

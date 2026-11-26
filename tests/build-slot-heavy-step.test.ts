@@ -7,14 +7,15 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Resources } from "../src/fleet/resources.ts";
-import { holdSlot, runs, slotBox, start, toliArgs, until } from "./build-slot-fixture.ts";
+import { holdSlot, LOADED_MS, runs, slotBox, start, toliArgs, until } from "./build-slot-fixture.ts";
 import { type Sandbox, TOLI_BIN, withProject } from "./helpers.ts";
 
 /** toli's rustc wrapper, cargo's RUSTC_WRAPPER for a cargo that bypasses the shim. */
 const RUSTC_WRAPPER = resolve(import.meta.dir, "..", "bin", "shims", "toli-rustc-wrapper");
 
-// Each test runs a real detached gate runner or git push beside a real slot holder.
-setDefaultTimeout(60_000);
+// Each test runs a real detached gate runner or git push beside a real slot holder, each step a bun start that a
+// loaded machine can stretch past a minute.
+setDefaultTimeout(2 * LOADED_MS);
 
 /** No slot of its own and an uncapped compile-jobs value, as a jawan's push check could see. */
 const UNCAPPED = { CARGO_BUILD_JOBS: "99", TOLI_BUILD_SLOT: "" };

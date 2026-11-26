@@ -1,10 +1,13 @@
 // `push --task T<n> --head <branch>` and `pr create --task T<n> --head <branch>` act on one named branch whose history
 // carries the task worktree's commits, and `pr create` never shows, edits or re-titles a pull request that is not in
 // the project's repository with the head it asked for.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type ForgeBox, forgeBox, invocations } from "./forge-box.ts";
+
+// Each test runs real `bin/toli` commits, pushes and PRs: one bun start under load can use up Bun's 5 s default.
+setDefaultTimeout(60_000);
 
 type TaskBox = ForgeBox & { wt: string; sha: string };
 

@@ -1,9 +1,14 @@
 // `delegate` against a target that stops answering (T2126): it returns within seconds with the item queued, a run
 // killed mid-send leaves nothing locked, and running it again sends the copy already queued instead of another.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { brief, inbox, pair, tasks } from "./delegate-fixture.ts";
+import { stallMs } from "./stall.ts";
+
+// Each test runs real `bin/toli` processes against a stub ssh, and the stall tests wait out talk's ssh budget: one bun
+// start under load can use up Bun's 5 s default.
+setDefaultTimeout(60_000);
 
 describe("delegate to a target that stops answering", () => {
     test("delegating again after a run that died while sending reuses its copy, sends it, and leaves no second", () => {
@@ -60,10 +65,16 @@ describe("delegate to a target that stops answering", () => {
     test("a target whose ssh connects and never answers gets the delegation queued as fast as talk", () => {
         const { m1, m2 } = pair();
         m1.stub("ssh", "exec sleep 300");
-        const started = Date.now();
-        const run = m1.toli(["delegate", "m2", "later", "--brief", brief(m1)]);
-        // Within talk's ssh budget (10 s) + 1 s: the verify-only check got no answer within its 5 s, so no send waits.
-        expect(Date.now() - started).toBeLessThan(11_000);
+        // The same delegation to a target whose ssh is refused at once: the stall-free twin the run is timed against.
+        const twin = pair();
+        twin.down();
+        const { ms, result: run } = stallMs(
+            () => expect(twin.m1.ok(["delegate", "m2", "later", "--brief", brief(twin.m1)])).toContain("queued"),
+            () => m1.toli(["delegate", "m2", "later", "--brief", brief(m1)]),
+        );
+        // Within talk's ssh budget (10 s) beyond the twin (bun's start and the command's own work): the verify-only
+        // check got no answer within its 5 s, so no send waits.
+        expect(ms).toBeLessThan(10_000);
         expect(run.code).toBe(0);
         expect(run.stdout).toContain("queued: m2 is unreachable");
         expect(run.stderr).toContain("no answer from host2 within 5s");

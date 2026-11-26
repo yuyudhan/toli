@@ -9,7 +9,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { dirname, join } from "node:path";
 import { paths } from "../src/core/paths.ts";
 import { jawanEnv } from "../src/jawans/env.ts";
-import { slotBox, start, toliArgs } from "./build-slot-fixture.ts";
+import { LOADED_MS, slotBox, start, toliArgs } from "./build-slot-fixture.ts";
 import type { Sandbox } from "./helpers.ts";
 
 /** An executable `/bin/sh` script at `file`. */
@@ -117,9 +117,6 @@ function jawan(box: Sandbox): Record<string, string> {
 
 /** The crates `labels`' cargos compile, CRATES (2) each. */
 const crates = (...labels: string[]): string[] => labels.flatMap((label) => [`${label}_1`, `${label}_2`]).sort();
-
-/** How long a build of these tests may take on a machine under load (a full `just check` beside it). */
-const LOADED_MS = 120_000;
 
 describe("the cargos in one heavy-build slot compile at most the slot's share of crates (T1500)", () => {
     test(

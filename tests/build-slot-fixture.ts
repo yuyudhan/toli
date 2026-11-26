@@ -42,7 +42,8 @@ export type Started = {
 /**
  * Start `argv` (a toli command or the shim) asynchronously in `cwd`, with the sandbox's environment and the shim on
  * PATH. Builds start without a systemd scope unless `env` turns it on (`TOLI_BUILD_SCOPE: ""`), so no test creates a
- * real unit.
+ * real unit. A test on the real process table (`TOLI_PROCESS_TABLE: ""`) counts only the builds below this test
+ * process as outside the slots: another test run's or a real build's compilers on a busy machine are not its own.
  */
 export function start(box: Sandbox, argv: string[], env: Record<string, string> = {}, cwd = box.root): Started {
     const path = [paths.buildShimsDir(), box.stubs, dirname(process.execPath), "/usr/bin", "/bin", "/usr/sbin"];
@@ -56,6 +57,7 @@ export function start(box: Sandbox, argv: string[], env: Record<string, string> 
             TOLI_BUILD_SLOT: "",
             TOLI_BUILD_SCOPE: "off",
             TOLI_PROCESS_TABLE: join(box.root, ".process-table"),
+            TOLI_OUTSIDE_BUILDS_UNDER: env.TOLI_PROCESS_TABLE === "" ? String(process.pid) : "",
             ...env,
         },
         stdin: "ignore",
@@ -74,9 +76,13 @@ export function start(box: Sandbox, argv: string[], env: Record<string, string> 
     return { proc, stderr, done };
 }
 
+/** How long a wait on a real process event may take on a machine under load (a full `just check` beside it). */
+export const LOADED_MS = 120_000;
+
 // These tests run real processes that hold real file locks, so they poll for what those processes report (a log
-// line, a stderr message) rather than driving a fake clock.
-export async function until(what: string, ready: () => boolean, timeoutMs = 15_000): Promise<void> {
+// line, a stderr message) rather than driving a fake clock. A wait with no deadline of its own to prove gets
+// LOADED_MS: on a loaded machine one `bin/toli build-slot` start alone (or a `nice`d one) can take over 15 s.
+export async function until(what: string, ready: () => boolean, timeoutMs = LOADED_MS): Promise<void> {
     const deadline = Date.now() + timeoutMs;
     while (!ready()) {
         if (Date.now() > deadline) throw new Error(`${what} never happened`);

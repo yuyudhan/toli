@@ -1,10 +1,14 @@
 // The landing guard in `bin/toli fleet check` (src/fleet/landing.ts): work pushed, done, bundled or left in a clone
 // that is not in its project's integration branch is offered, verified, PR-asked or told once per tip, and named.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ENV, fleet, remoteSnapshot } from "./fleet-fixture.ts";
 import { type Sandbox, SSH_STUB_ARGS, withProject } from "./helpers.ts";
+
+// Each test runs real `bin/toli fleet check` processes beside git repos and a stub ssh: one bun start under load can
+// use up Bun's 5 s default.
+setDefaultTimeout(60_000);
 
 const HOUR = 3_600_000;
 /** When each test starts: commits get this machine's clock, so the check runs hours after it. */

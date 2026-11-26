@@ -6,10 +6,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { runs, type Started, slotBox, spinUntil, start, toliArgs, until } from "./build-slot-fixture.ts";
-
-/** How long the test waits for any one of its events before it calls it missed. */
-const EVENT_MS = 60_000;
+import { LOADED_MS, runs, type Started, slotBox, spinUntil, start, toliArgs, until } from "./build-slot-fixture.ts";
 
 /** Every process below `root` (not `root` itself), from the real process table. */
 function descendants(root: number): number[] {
@@ -71,7 +68,7 @@ describe("a woken slot's command is never starved by builds lent its slot (T2620
                 await until(
                     "the holder in slot 1",
                     () => existsSync(slotOne) && readFileSync(slotOne, "utf8").includes(`"pid":${holder.proc.pid},`),
-                    EVENT_MS,
+                    LOADED_MS,
                 );
                 // L1: lent slot 1 once it has run nothing for the window, working until told to stop.
                 const first = start(
@@ -83,13 +80,13 @@ describe("a woken slot's command is never starved by builds lent its slot (T2620
                     },
                 );
                 started.push(first);
-                await until("L1 beside slot 1", () => first.stderr.join("").includes("building beside it"), EVENT_MS);
+                await until("L1 beside slot 1", () => first.stderr.join("").includes("building beside it"), LOADED_MS);
                 // H wakes: its nested cargo waits for L1.
                 mkdirSync(wake);
                 await until(
                     "H's nested cargo waiting for L1",
                     () => holder.stderr.join("").includes("lent to a build beside it"),
-                    EVENT_MS,
+                    LOADED_MS,
                 );
                 // L2: waits in line, watching slot 1 for longer than its window.
                 const second = start(
@@ -101,7 +98,7 @@ describe("a woken slot's command is never starved by builds lent its slot (T2620
                 await until(
                     "L2 waiting in line",
                     () => second.stderr.join("").includes("waiting for a heavy-build slot"),
-                    EVENT_MS,
+                    LOADED_MS,
                 );
                 // Real processes: only wall time lets L2 watch slot 1 past its one-second window.
                 await Bun.sleep(2000);
@@ -117,7 +114,7 @@ describe("a woken slot's command is never starved by builds lent its slot (T2620
                 signalAll(frozen, "SIGCONT");
                 frozen = [];
                 // H's nested cargo runs shortly after L1 ended, while L2 still waits.
-                await until("H's nested cargo running", () => runs(log).some((run) => run.label === "a"), EVENT_MS);
+                await until("H's nested cargo running", () => runs(log).some((run) => run.label === "a"), LOADED_MS);
                 expect(runs(log).some((run) => run.label === "c")).toBe(false);
                 mkdirSync(stopSecond);
                 const [held, waited] = await Promise.all([holder.done, second.done]);
@@ -133,6 +130,6 @@ describe("a woken slot's command is never starved by builds lent its slot (T2620
                 for (const proc of started) proc.proc.kill("SIGKILL");
             }
         },
-        4 * EVENT_MS,
+        4 * LOADED_MS,
     );
 });

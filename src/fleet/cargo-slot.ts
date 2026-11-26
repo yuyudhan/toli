@@ -10,14 +10,22 @@
 // starts, of its build scripts) through the process ancestry. The holder frees the slot once the cargo exits or is
 // killed, and a killed holder frees it with its flock.
 import { spawn as spawnChild } from "node:child_process";
-import { closeSync, mkdirSync, openSync, readdirSync, rmSync } from "node:fs";
+import { closeSync, ftruncateSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { ancestry } from "../core/ancestry.ts";
 import { bunCommand } from "../core/bun-argv.ts";
 import { paths } from "../core/paths.ts";
 import { pidAlive, run, warn, writeTextAtomic } from "../core/util.ts";
 import { placeInLine } from "./build-line.ts";
-import { buildsOutsideSlots, busyBuildSlots, heldByText, POLL_MS, slotHolder, takeInTurn } from "./build-queue.ts";
+import {
+    buildsOutsideSlots,
+    busyBuildSlots,
+    busySlots,
+    heldByText,
+    POLL_MS,
+    slotHolder,
+    takeInTurn,
+} from "./build-queue.ts";
 import { FORWARDED_SIGNALS, liveStackProjectAt, resumeDevStacksWhenIdle } from "./build-slots.ts";
 import { type Flock, flock, LOCK_EX, LOCK_NB, LOCK_UN } from "./cargo-lock.ts";
 import { enclosingSlot } from "./enclosing-slot.ts";
@@ -34,7 +42,7 @@ import { pauseDevStacks } from "./stack-pause.ts";
 const TOLI_SCRIPT = resolve(import.meta.dir, "..", "..", "bin", "toli");
 /** How often a cargo's `rustc -vV` probe looks again for the holder of its slot. */
 const HOLDER_POLL_MS = 100;
-/** Flocked by the one holder of a cargo's slot while it waits for and holds it. */
+/** Flocked by the one holder of a cargo's slot while it waits for and holds it, and holding that holder's pid. */
 const claimFile = (cargoPid: number): string => join(paths.buildSlotsDir(), `cargo-${cargoPid}.claim`);
 const HOLDER_FILE = /^cargo-(\d+)\.(held|claim)$/;
 
@@ -126,6 +134,20 @@ function claimed(cargoPid: number, lock: Flock): boolean {
     }
 }
 
+/**
+ * Whether `cargoPid`'s holder has taken a slot (a busy slot's lock file records the pid its claim file holds) before it
+ * says so in `cargo-<pid>.held`, which it writes only once it has paused the stacks.
+ */
+function holderTookSlot(cargoPid: number): boolean {
+    let holder: number;
+    try {
+        holder = Number(readFileSync(claimFile(cargoPid), "utf8").trim());
+    } catch {
+        return false;
+    }
+    return holder > 0 && busySlots().some((slot) => slot.pid === holder);
+}
+
 /** Remove the held and claim files of holders that are gone (a SIGKILLed holder cannot remove its own). */
 function sweepHolderFiles(lock: Flock): void {
     for (const name of readdirSync(paths.buildSlotsDir())) {
@@ -164,6 +186,12 @@ export async function holdForCargo(
     if (lock(claimFd, LOCK_EX | LOCK_NB) !== 0) {
         closeSync(claimFd); // Another holder has it.
         return 0;
+    }
+    try {
+        ftruncateSync(claimFd, 0);
+        writeSync(claimFd, `${process.pid}\n`);
+    } catch {
+        // A full disk: its waiter may then say it waits while this holder pauses the stacks.
     }
     sweepHolderFiles(lock);
     const capacity = capacityWhileWaiting(machineCapacity());
@@ -271,7 +299,8 @@ async function slotForProcess(pid: number): Promise<number | null> {
         if (ahead !== null) {
             if (ahead.id !== toldRelease) warn(priorityReleaseText(ahead));
             toldRelease = ahead.id;
-        } else if (!told && busyBuildSlots() + buildsOutsideSlots(pid).length >= slots) {
+        } else if (!told && busyBuildSlots() + buildsOutsideSlots(pid).length >= slots && !holderTookSlot(owner)) {
+            // Read after the busy count: a slot counted busy because this holder just took it is not one it waits for.
             warn(`toli: waiting for a heavy-build slot (${slots} busy)${heldByText()}`);
             told = true;
         }

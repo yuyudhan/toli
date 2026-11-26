@@ -13,7 +13,8 @@
 // idle while the daemon compiles for it (T2244). Stopped processes (SIGSTOP) and processes in a frozen cgroup (a
 // `docker pause`d container, src/fleet/stack-pause.ts) use no CPU and are never counted, or a stack a build paused
 // would hold up the next build. The process table is `ps`'s; `TOLI_PROCESS_TABLE` names a file in its format instead
-// (tests).
+// (tests). `TOLI_OUTSIDE_BUILDS_UNDER` (tests on the real table) counts only the builds below that pid, so another test
+// run's or a real build's compilers on the same machine never take a test's slots.
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { paths } from "../core/paths.ts";
@@ -297,6 +298,7 @@ export function outsideBuilds(
     table: ProcessTable = processTable(),
 ): OutsideBuild[] {
     const insideSet = new Set(inside);
+    const under = Number(process.env.TOLI_OUTSIDE_BUILDS_UNDER ?? "");
     const inSlot = (chain: number[]): boolean => chain.some((pid) => insideSet.has(pid));
     const askedInSlots = compilesAskedBy(table, inSlot);
     const clientBuilds = outsideClientBuilds(table, inSlot);
@@ -306,6 +308,7 @@ export function outsideBuilds(
         const crate = compiledCrate(proc);
         if (crate === null || /^[TtZ]/.test(proc.stat)) continue;
         const chain = lineage(table, proc.pid);
+        if (under > 0 && !chain.includes(under)) continue;
         if (inSlot(chain) || daemonCompiles(table, proc, chain, askedInSlots)) continue;
         const root = cargosAbove(table, chain).at(-1) ?? clientBuilds.get(compileKey(proc.argv) ?? "") ?? proc.pid;
         if (waiterLine.has(root) || frozen(proc.pid)) continue;
