@@ -43,6 +43,17 @@ running then is left alone and the install fails, saying to run it again. Inside
 unchanged loaded agent restarts after the turn, and a changed plist is refused until an install outside it. The
 service started after a request is that restart and clears it.
 
+An installed service is not a running one: launchd keeps restarting an agent it cannot start, and a toli checkout in
+Desktop, Documents, Downloads or iCloud Drive is refused by macOS folder protection (`last exit code = 126:
+Operation not permitted` in `launchctl print`), so no turn runs while the agent still reads as loaded. `bin/toli
+doctor` probes the service (`launchctl print`; `systemctl --user show` ActiveState, SubState, Result and
+ExecMainStatus) and fails when it is installed but not running, naming the last exit status and the fix: for exit
+126, Full Disk Access for the bun the agent starts (System Settings > Privacy & Security > Full Disk Access) or a
+checkout outside those folders, then `bin/toli lead install`. A running service whose last run exited non-zero is
+a warning. A crontab line has no process between runs, so nothing is probed; nothing installed is no alarm either.
+The end of `bin/toli upgrade` and `bin/toli setup status` print the same check (and the tick's, docs/jobs.md) as
+warnings.
+
 Every 15 seconds the service makes one pass:
 
 1. One claim on the inbox at a time, so two Sardars never act on the same items: a headless turn in progress (its

@@ -5,6 +5,7 @@ import { currentBranch, git, gitOk, isGitRepo } from "../core/git.ts";
 import { paths } from "../core/paths.ts";
 import { out, printJson, runInherit, ToliError } from "../core/util.ts";
 import { ensureDependencies } from "../peer/deps.ts";
+import { serviceHealthWarnings } from "../setup/service-health.ts";
 import {
     changelogBetween,
     compareVersions,
@@ -191,5 +192,7 @@ export async function upgradeCommand(argv: string[]): Promise<number> {
         if (notes !== "") out(`\nWhat changed since ${fromVersion}:\n\n${notes}`);
     }
     out(`toli upgraded: ${fromVersion} -> ${target}`);
+    // A service reinstalled above can still be down (launchd failing to start it, exit 126) or the tick stopped.
+    for (const warning of serviceHealthWarnings()) out(`toli: warning: ${warning}`);
     return 0;
 }

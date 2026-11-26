@@ -201,6 +201,11 @@ export type Machine = {
      * (default 30 minutes).
      */
     reboot?: { command?: string; drainWaitMinutes?: number };
+    /**
+     * The minute tick (src/jobs/tick.ts, docs/jobs.md): doctor fails, and `upgrade` and `setup status` warn, when the
+     * scheduler last started one more than `staleMinutes` ago (default 10, src/setup/service-health.ts).
+     */
+    tick?: { staleMinutes?: number };
 };
 
 /** Optional settings from config/machine.json, readable before `init` (every field may be absent). */

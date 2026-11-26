@@ -33,6 +33,7 @@ import { redispatchDeadRuns } from "../records/redispatch.ts";
 import { surfaceStaleTasks } from "../records/stale.ts";
 import { holdInboxWords } from "../records/word-holds.ts";
 import { startDueUpdateCheck } from "../release/update-check.ts";
+import { recordTick } from "../setup/service-health.ts";
 import { jobMaxMinutes, runHeadless } from "./headless.ts";
 import {
     type BegunRun,
@@ -339,6 +340,8 @@ export async function jobCommand(argv: string[]): Promise<void> {
             return runDueJobs("session");
         case "tick":
             new Args(rest).maxPositional(0);
+            // First, so doctor sees the scheduler still starts ticks even when this one fails (service-health.ts).
+            recordTick();
             runHook("pre-tick");
             try {
                 return await tick();

@@ -209,6 +209,8 @@ export const paths = {
     networkLog: () => join(repoRoot(), "logs", "network.log"),
     logsDir: () => join(repoRoot(), "logs"),
     tickLog: () => join(repoRoot(), "logs", "tick.log"),
+    /** When the scheduler last started a tick, written first thing by each one (src/setup/service-health.ts). */
+    tickLast: () => join(repoRoot(), "state", "tick-last.json"),
     /** The disk keeper's actions (src/fleet/disk.ts). */
     diskLog: () => join(repoRoot(), "logs", "disk.log"),
     /** A live pid here (first line; the rest is a free-text reason) tells the disk keeper not to delete right now. */

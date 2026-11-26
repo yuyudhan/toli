@@ -5,6 +5,7 @@ import { availableParallelism } from "node:os";
 import { coordinatorTarget, inboundOff, loadFleet, loadMachine, type Machine } from "../core/config.ts";
 import { isGitRepo } from "../core/git.ts";
 import { paths } from "../core/paths.ts";
+import { now } from "../core/util.ts";
 import { fleetStatus } from "../fleet/fleet-probe.ts";
 import { idleSessionText, sessionPresence } from "../fleet/idle-session.ts";
 import { leadServiceStatus } from "../fleet/lead-service.ts";
@@ -17,6 +18,7 @@ import { loadProjects } from "../projects/projects.ts";
 import { describeRuntime, runtimeStatus } from "../release/runtime.ts";
 import type { Check } from "./doctor.ts";
 import { outboxCheck, pullCheck } from "./outbox-check.ts";
+import { lastTickAt, leadHealthCheck, tickAgeCheck, tickStaleMinutes } from "./service-health.ts";
 
 /**
  * Whether cargo's user config caps build jobs at the machine's `capacity.cargoJobs`, one heavy-build slot's share of
@@ -138,18 +140,25 @@ export function schedulerChecks(): Check[] {
     if (schedule.missingBun !== null)
         checks.push({ level: "warn", name: "scheduler", detail: missingBunWarning(schedule.missingBun) });
     if (schedule.cronLeftover) checks.push({ level: "warn", name: "scheduler", detail: CRON_LEFTOVER_WARNING });
+    const tick = tickAgeCheck(schedule, lastTickAt(), now(), tickStaleMinutes());
+    if (tick !== null) checks.push(tick);
     return checks;
 }
 
-/** The lead is served when its service is installed in the scheduler in use, or an interactive lead is open. */
+/**
+ * The lead is served when its service is installed in the scheduler in use and running (src/setup/service-health.ts
+ * fails one that launchd or systemd shows stopped or failing to start), or an interactive lead is open.
+ */
 export function leadCheck(): Check {
     const service = leadServiceStatus();
     if (service.installed)
-        return {
-            level: "ok",
-            name: "lead",
-            detail: `${service.scheduler} lead service installed${service.running ? " and running" : ", not running"}`,
-        };
+        return (
+            leadHealthCheck(service) ?? {
+                level: "ok",
+                name: "lead",
+                detail: `${service.scheduler} lead service installed${service.running ? " and running" : ", not running"}`,
+            }
+        );
     const interactive = interactiveLeadPid();
     if (interactive !== null)
         return { level: "ok", name: "lead", detail: `interactive lead session open (pid ${interactive})` };

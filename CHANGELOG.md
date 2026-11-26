@@ -41,6 +41,14 @@ one. See docs/releasing.md.
 
 ### Fixed
 
+- `bin/toli doctor` no longer says OK while the lead service or the tick is down: it fails when the lead service is
+  installed but not running (`launchctl print` state and last exit code; `systemctl --user show` ActiveState,
+  SubState, Result, ExecMainStatus), and when the last tick started more than `tick.staleMinutes` ago (new
+  config/machine.json setting, default 10; each tick now records its start in `state/tick-last.json`). Exit 126 is
+  named as macOS folder protection with the Full Disk Access fix. The end of `bin/toli upgrade` and `bin/toli setup
+status` print the same checks as warnings; a machine with no lead service or tick installed gets no alarm
+  (docs/sardars.md, docs/jobs.md, T931).
+
 - A `.env` no longer leaks into the commands toli's own Bun processes run: the jawan supervisor, the gate runner, the
   detached holders and keepers, the scheduled tick and lead service and one-off probes all start Bun with
   `--no-env-file`, so toli's root `.env` (forge credentials) and a project's no longer reach jawans, gate recipes or

@@ -47,6 +47,14 @@ Jobs never run inside your chat. Every minute something checks for due jobs and 
   starts in the background keep running after it exits; a unit written before T1128 kills them with the tick, and
   `bin/toli schedule install` rewrites it.
 
+Each tick first records when it started, in `state/tick-last.json`. `bin/toli doctor` fails (`fail tick`) when the
+tick is installed and the last one started more than `tick.staleMinutes` ago (config/machine.json, default 10): the
+scheduler stopped starting it. On macOS, when launchd's `com.toli.tick` last exited 126, it names macOS folder
+protection and the fix (Full Disk Access for bun, or a checkout outside Desktop, Documents, Downloads and iCloud
+Drive, then `bin/toli schedule install`). Installed with none recorded yet is a warning; no tick installed, no
+check. The end of `bin/toli upgrade` and `bin/toli setup status` print it as a warning, beside the lead service's
+check (docs/sardars.md).
+
 A machine that was asleep through a scheduled minute runs the job once to catch up, not once per missed window. A
 claimed job is never run twice, and a run still marked running after 3 hours is recorded as failed so the schedule
 resumes. Each headless run is stopped at its job's deadline (`maxMinutes`, 30 minutes unless set; a rate-limit retry

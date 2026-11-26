@@ -10,6 +10,7 @@ import { now, out, printJson, readJson, ToliError, writeJsonAtomic } from "../co
 import { seedLocal } from "../helpers/local.ts";
 import { setupRemaining } from "../records/next.ts";
 import { pendingIds, type SetupItem, setupChecklist } from "./checklist.ts";
+import { serviceHealthWarnings } from "./service-health.ts";
 
 /** state/setup-shown.json: the pending set the user was last told about (or snoozed). */
 export type SetupMarker = { pending: string[]; hash: string; at: string; snoozed: boolean };
@@ -129,8 +130,10 @@ export function setupCommand(argv: string[]): void {
             args.maxPositional(0);
             const items = setupChecklist();
             const marker = readMarker();
-            if (args.bool("json")) printJson({ remaining: pendingIds(items).length, items, notice: marker });
-            else out(renderStatus(items, marker));
+            // A finished setup can still have a lead service that is down or a tick that stopped running.
+            const warnings = serviceHealthWarnings();
+            if (args.bool("json")) printJson({ remaining: pendingIds(items).length, items, notice: marker, warnings });
+            else out([renderStatus(items, marker), ...warnings.map((warning) => `warn: ${warning}`)].join("\n"));
             return;
         }
         case "notice": {

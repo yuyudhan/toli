@@ -142,6 +142,25 @@ describe("bin/toli upgrade and the installed services", () => {
         );
         expect(stepsOf(output)).toEqual(["bin/toli migrate", "bin/toli harness sync", "bin/toli peer init"]);
     });
+
+    test("ends with a warning when the lead service it left installed is not running", () => {
+        const { box, env } = withServices();
+        box.stub(
+            "systemctl",
+            `case "$2 $3" in
+    "show toli-lead.service") printf 'ActiveState=failed\\nSubState=failed\\nResult=exit-code\\nExecMainStatus=203\\n' ;;
+    "is-active "*) echo active ;;
+esac`,
+        );
+        const output = box.ok(["upgrade"], { env });
+        expect(output).toContain("toli upgraded: v0.1.0 -> v0.2.0");
+        expect(output.split("\n").filter((line) => line.startsWith("toli: warning: "))).toEqual([
+            expect.stringContaining(
+                "lead: systemd lead service installed but not running (failed/failed), result exit-code, exit status 203",
+            ),
+            expect.stringContaining("tick: no tick recorded yet"),
+        ]);
+    });
 });
 
 describe("bin/toli sync on a release install", () => {

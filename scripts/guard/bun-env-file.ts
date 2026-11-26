@@ -10,6 +10,7 @@ const HELPER = "src/core/bun-argv.ts";
 const STARTS_NO_BUN: Readonly<Record<string, string>> = {
     "src/setup/doctor.ts": "prints the running bun's path",
     "src/jobs/os-scheduler.ts": "defines bunPath(), which its callers pass to bunArgv",
+    "src/setup/service-health.ts": "names the scheduler's bun in the Full Disk Access fix it prints",
 };
 
 const RUNNING_BUN = /\bprocess\.execPath\b/;
