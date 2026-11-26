@@ -82,6 +82,16 @@ Every 15 seconds the service makes one pass:
    `logs/tick.log`. The episode ends when the session takes a wake or closes; the next silence alerts again. Wakes
    reach the session by polling (the extension runs `toli wake` on its tick), never by a file watch, so a lost
    inotify watch cannot silence it.
+   A session that takes its wakes can still leave them unread when it is stuck: blocked inside a tool call (a
+   `wait` on its jawans, which the lead guard refuses, or any other long call: wakes taken meanwhile queue
+   behind it as follow-ups), or at its prompt with no turn started for them. Its extension records what it is doing
+   in `state/lead/activity/<pid>.json` (at its prompt, in a turn, or inside which tool call, and since when). Once
+   an unacknowledged item that arrived during such a stall is `lead.silentSessionMinutes` old, and the stall has
+   lasted that long, the session is silent too, and `lead status`, the coordinator's alert and doctor's
+   `lead-session` check name the cause (blocked in a `wait`, or whichever tool call, since when; or no turn started
+   since when) with the unread count and the oldest one's age. One stall is one episode however many wakes the
+   extension takes during it; it ends when the stall does or its wakes are read. A busy turn (the model working, no
+   tool call) is no stall.
 2. Otherwise it takes the new wake items (`bin/toli wake`: inbox items such as delegations, delegated-task results,
    messages from other leads and finished jawans, plus job results) exactly once, and runs one headless turn of the
    lead conversation (`omp -p --resume <the conversation>`) with the wake message, the lead guidance, and the

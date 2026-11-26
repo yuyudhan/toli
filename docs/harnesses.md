@@ -324,7 +324,10 @@ than toli's root; they are never guarded.
   Claude plan files) and may not read, grep, or glob under `projects/` or the real checkout of any project there (a
   linked project's target directory). Paths compare by their symlink-resolved real location, so a toli reached
   through a symlink (macOS `/tmp`) or a linked checkout in temp is never treated as scratch. Shell commands are not
-  blocked, so `bin/toli` bookkeeping always works. omp: the extension's `tool_call` handler. Claude Code: `PreToolUse` hook
+  blocked, so `bin/toli` bookkeeping always works. omp also refuses the lead a blocking `wait`: the wakes the
+  extension takes while a tool call runs queue behind that call as follow-ups, so a lead waiting on its jawans reads no
+  inbox until the wait returns; the refusal tells it to end its turn, and each result then starts the next one. omp:
+  the extension's `tool_call` handler. Claude Code: `PreToolUse` hook
   (`bin/toli hook claude-pre-tool`). Hooks fail open: an internal error allows the call. Codex, Cursor and Grok have
   hook systems, but none reliably tells the lead from its subagents, so they rely on `AGENTS.md`.
 - **Guidance** (`bin/toli guidance`): reply in 1-3 short lines unless asked for detail (the first rule), record every

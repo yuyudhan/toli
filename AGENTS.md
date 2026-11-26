@@ -375,6 +375,7 @@ which models each kind runs on. Either way the jawan runs on this machine and re
 machine is that machine's Sardar's to start (`bin/toli delegate`, section 2). A prompt starting with `[toli lead
 <machine>] headless turn` means you are this machine's Sardar served by its lead service while no one is attached:
 follow its rules (dispatch only with `bin/toli spawn`, never ask, holds go to the Needs-you queue). On omp and Claude
-Code a lead guard blocks you from editing outside `data/`, `state/`, `config/` and from reading `projects/`; jawans
+Code a lead guard blocks you from editing outside `data/`, `state/`, `config/` and from reading `projects/`, and on
+omp from a blocking `wait` (end your turn instead: results arrive as new turns); jawans
 are never blocked. `bin/toli doctor` shows which harness CLIs are installed and logged in. Details:
 `docs/harnesses.md`.

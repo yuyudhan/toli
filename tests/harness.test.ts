@@ -195,6 +195,14 @@ describe("lead guard", () => {
         ).toBe(true);
     });
 
+    test("the lead may not block in a wait: wakes cannot reach it there; jawans may wait", () => {
+        expect(ompAction("wait", { jobs: ["Scout1"] })).toEqual({ kind: "wait" });
+        const refused = guardDecision(lead, ompAction("wait", {}));
+        expect(refused).toEqual({ allow: false, reason: expect.stringContaining("end your turn") });
+        expect(guardDecision({ ...lead, jawan: true }, { kind: "wait" }).allow).toBe(true);
+        expect(guardDecision({ ...lead, cwd: join(root, "projects", "alpha") }, { kind: "wait" }).allow).toBe(true);
+    });
+
     test("harness tool calls map to paths: Claude fields, omp hashline headers and ;-lists", () => {
         expect(claudeAction("Edit", { file_path: "/a/b.ts" })).toEqual({ kind: "write", paths: ["/a/b.ts"] });
         expect(claudeAction("Glob", { pattern: "projects/**" })).toEqual({ kind: "read", paths: ["projects/**"] });

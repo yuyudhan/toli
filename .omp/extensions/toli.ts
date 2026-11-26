@@ -11,7 +11,11 @@
 //     bin/toli and the skills) to the system prompt for that turn only;
 //   - every tool call goes through the lead guard (src/harness/lead-guard.ts): the lead
 //     may write only toli's records (data/, state/, config/) and may not read
-//     projects/; bash (bin/toli bookkeeping) is never blocked;
+//     projects/; bash (bin/toli bookkeeping) is never blocked; a blocking `wait`
+//     is refused, since wakes taken during it queue unread behind the call;
+//   - it records what the session is doing (at its prompt, in a turn, inside which
+//     tool call, since when) in state/lead/activity.json (src/harness/lead-activity.ts),
+//     so doctor and the silent-lead alert can name why its wakes go unread;
 //   - every 60 s it asks bin/toli which jobs are due for this machine and, if
 //     any are, starts `bin/toli job run-due` as a detached background process:
 //     each job runs in its own headless omp, never inside the lead's chat;
@@ -43,6 +47,7 @@ import { execFile, execFileSync, spawn } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CliHealth } from "../../src/harness/cli-health.ts";
+import { LeadActivityTracker } from "../../src/harness/lead-activity.ts";
 import { guardDecision, isBrief, jawanEnv, ompAction } from "../../src/harness/lead-guard.ts";
 import { wakeDelivery } from "../../src/harness/wake-delivery.ts";
 import {
@@ -67,6 +72,7 @@ type Context = {
 };
 type BeforeAgentStartEvent = { prompt: string; systemPrompt: string[] };
 type ToolCallEvent = { toolName: string; input: Record<string, unknown> };
+type ToolExecutionEvent = { toolCallId: string; toolName: string };
 type ExtensionAPI = {
     on(
         event: "before_agent_start",
@@ -75,6 +81,10 @@ type ExtensionAPI = {
     on(
         event: "tool_call",
         handler: (event: ToolCallEvent, ctx: Context) => { block: true; reason: string } | undefined,
+    ): void;
+    on(
+        event: "tool_execution_start" | "tool_execution_end",
+        handler: (event: ToolExecutionEvent, ctx: Context) => void,
     ): void;
     on(event: string, handler: (event: unknown, ctx: Context) => unknown): void;
     setLabel(label: string): void;
@@ -164,6 +174,9 @@ export default function toliExtension(pi: ExtensionAPI): void {
     let setupContext = "";
 
     const health = new CliHealth();
+    const activity = new LeadActivityTracker(REPO_ROOT, process.pid);
+    /** The lead itself: the main interactive session, not one a pasted brief made a jawan. */
+    const isLead = (ctx: Context): boolean => !briefed && isMainInteractiveSession(ctx);
 
     /** Run CLI work; a failure is shown once per distinct error, a success clears it silently. */
     async function guarded(ctx: Context, work: () => Promise<void>): Promise<void> {
@@ -225,6 +238,7 @@ export default function toliExtension(pi: ExtensionAPI): void {
                 setupContext = setup.context;
             }
         });
+        activity.opened(new Date());
         ctx.setInterval(() => tick(ctx), TICK_MS);
     });
 
@@ -246,6 +260,19 @@ export default function toliExtension(pi: ExtensionAPI): void {
             ompAction(event.toolName, event.input),
         );
         return decision.allow ? undefined : { block: true, reason: decision.reason };
+    });
+
+    pi.on("agent_start", (_event, ctx) => {
+        if (isLead(ctx)) activity.turnStarted(new Date());
+    });
+    pi.on("tool_execution_start", (event, ctx) => {
+        if (isLead(ctx)) activity.toolStarted(event.toolCallId, event.toolName, new Date());
+    });
+    pi.on("tool_execution_end", (event, ctx) => {
+        if (isLead(ctx)) activity.toolEnded(event.toolCallId, new Date());
+    });
+    pi.on("agent_end", (_event, ctx) => {
+        if (isLead(ctx)) activity.idle(new Date());
     });
 
     pi.on("session_shutdown", async () => {

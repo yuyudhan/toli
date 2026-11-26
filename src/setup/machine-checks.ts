@@ -7,7 +7,13 @@ import { isGitRepo } from "../core/git.ts";
 import { paths } from "../core/paths.ts";
 import { now } from "../core/util.ts";
 import { fleetStatus } from "../fleet/fleet-probe.ts";
-import { idleSessionText, sessionPresence } from "../fleet/idle-session.ts";
+import {
+    idleSessionText,
+    sessionPresence,
+    silentSession,
+    silentSessionText,
+    stallAdvice,
+} from "../fleet/idle-session.ts";
 import { leadServiceStatus } from "../fleet/lead-service.ts";
 import { interactiveLeadPid } from "../fleet/lead-state.ts";
 import { availabilityLine } from "../fleet/pick.ts";
@@ -212,8 +218,19 @@ export function leadCheck(): Check {
     };
 }
 
-/** A warning when the live interactive session has left its wakes unread past `lead.idleSessionMinutes`, else null. */
+/**
+ * A warning when the live interactive session is stalled while its wakes arrive (blocked in a tool call such as
+ * `wait`, or no turn started: src/fleet/idle-session.ts silentSession), naming that cause; else when it has left its
+ * wakes unread past `lead.idleSessionMinutes`; else null.
+ */
 export function idleSessionCheck(): Check | null {
+    const silent = silentSession();
+    if (silent?.stall)
+        return {
+            level: "warn",
+            name: "lead-session",
+            detail: `interactive session ${silentSessionText(silent)}: ${stallAdvice(silent.stall)}`,
+        };
     const idle = sessionPresence()?.idle ?? null;
     if (idle === null) return null;
     return {

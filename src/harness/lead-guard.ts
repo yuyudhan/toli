@@ -1,13 +1,15 @@
 // The lead-only tool guard shared by every harness adapter (the omp extension and the Claude Code PreToolUse
 // hook). It is pure: callers pass the tool call and where it runs, and get back allow or a reason to deny.
 // The lead (the session the user starts in toli's root) keeps to bookkeeping: it may write toli's private
-// records (data/, state/, config/) and scratch files, and never reads or edits project code. Jawans are never
-// blocked, whatever harness they run on.
+// records (data/, state/, config/) and scratch files, and never reads or edits project code. Nor does it ever block
+// in a `wait`: the wakes its extension takes while a tool call runs queue behind that call as follow-ups, so a lead
+// waiting on its jawans reads no inbox until the wait returns; it ends its turn and the wakes start the next one.
+// Jawans are never blocked, whatever harness they run on.
 import { readdirSync, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 
-export type GuardAction = { kind: "write" | "read"; paths: string[] } | { kind: "other" };
+export type GuardAction = { kind: "write" | "read"; paths: string[] } | { kind: "wait" } | { kind: "other" };
 
 export type GuardContext = {
     /** toli's root directory. */
@@ -79,6 +81,11 @@ export function guardDecision(context: GuardContext, action: GuardAction): Guard
     if (context.jawan || action.kind === "other") return ALLOW;
     const root = realPath(resolve(context.root));
     if (realPath(resolve(context.cwd)) !== root) return ALLOW;
+    if (action.kind === "wait")
+        return {
+            allow: false,
+            reason: "toli lead guard: the lead never blocks in a wait, since wakes (finished jawans, inbox items) queue unread behind it: end your turn now; each result reaches you as a new turn ([toli wake]).",
+        };
     const projects = projectDirs(root);
     const targets = action.paths.flatMap((raw) => {
         const path = resolveToolPath(raw, context.cwd);
@@ -163,6 +170,8 @@ export function ompAction(toolName: string, input: Record<string, unknown>): Gua
         case "find":
         case "ast_grep":
             return { kind: "read", paths: pathList };
+        case "wait":
+            return { kind: "wait" };
         default:
             return { kind: "other" };
     }
