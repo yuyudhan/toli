@@ -170,6 +170,11 @@ export type Applied = {
     peer: string;
     /** One line for the log and the inbox: who now trusts whom, through whom. */
     note: string;
+    /**
+     * Whether it changed a key, a permission, the TLS certificate, the addresses or who owns the pin: worth a notice to
+     * the lead. A re-pin that only moves the expiry (a roster push, `peer introduce --sync`) is logged, never noticed.
+     */
+    changed: boolean;
 };
 
 type Seen = Record<string, number>;
@@ -229,7 +234,8 @@ function cappedGrants(grants: string[]): Permission[] {
 /** Revoke the subject's pin, only when this introducer made it. */
 function revoke(cert: Introduction, sender: Peer, peers: Peer[]): Applied {
     const peer = peers.find((entry) => entry.fingerprint === cert.subject.fingerprint && entry.status === "active");
-    if (peer === undefined) return { status: "revoked", peer: cert.subject.name, note: "it was not pinned here" };
+    if (peer === undefined)
+        return { status: "revoked", peer: cert.subject.name, note: "it was not pinned here", changed: false };
     if (peer.introducedBy !== sender.fingerprint)
         throw new ToliError(
             `${peer.name} was not introduced here by ${sender.name}: its pin stays (not mine to revoke)`,
@@ -237,7 +243,7 @@ function revoke(cert: Introduction, sender: Peer, peers: Peer[]): Applied {
     peer.status = "revoked";
     peer.revokedAt = now().toISOString();
     peer.allow = [];
-    return { status: "revoked", peer: peer.name, note: `${sender.name} revoked ${peer.name}` };
+    return { status: "revoked", peer: peer.name, note: `${sender.name} revoked ${peer.name}`, changed: true };
 }
 
 /**
@@ -271,21 +277,36 @@ function pinSubject(cert: Introduction, sender: Peer, peers: Peer[]): Applied {
                 addrs: subject.cert === "" ? [] : subject.addrs.length > 0 ? subject.addrs : existing.addrs,
                 ...stamp,
             });
-            return { status: "rotated", peer: subject.name, note: `${subject.name}'s new key pinned ${through}` };
+            return {
+                status: "rotated",
+                peer: subject.name,
+                note: `${subject.name}'s new key pinned ${through}`,
+                changed: true,
+            };
         }
         // The same key: fill what is missing; its permissions stay what this machine's owner set. A pin this machine
         // made by pairing (a certificate it checked itself) stays its own: never stamped, so the introducer can
         // neither expire nor revoke it. A hand-made `peer trust` pin (no certificate) is taken over.
         const handMade = existing.cert === "" && existing.introducedBy === undefined;
+        let changed = handMade;
         if (existing.cert === "" && subject.cert !== "") {
             existing.cert = subject.cert;
             existing.certSig = subject.certSig;
+            changed = true;
         }
-        if (existing.addrs.length === 0 && existing.cert !== "") existing.addrs = reachable(subject);
+        if (existing.addrs.length === 0 && existing.cert !== "") {
+            existing.addrs = reachable(subject);
+            changed ||= existing.addrs.length > 0;
+        }
         existing.via ??= sender.name;
         if (mine || handMade) Object.assign(existing, stamp);
         const status = mine ? "renewed" : "upgraded";
-        return { status, peer: subject.name, note: `${subject.name} (already pinned here) ${status} ${through}` };
+        return {
+            status,
+            peer: subject.name,
+            note: `${subject.name} (already pinned here) ${status} ${through}`,
+            changed,
+        };
     }
     if (
         existing !== undefined &&
@@ -315,6 +336,7 @@ function pinSubject(cert: Introduction, sender: Peer, peers: Peer[]): Applied {
         status: "pinned",
         peer: subject.name,
         note: `${subject.name} (${subject.fingerprint.slice(0, 16)}) pinned ${through}; it may: ${peer.allow.join(", ") || "nothing"}`,
+        changed: true,
     };
 }
 
@@ -330,7 +352,7 @@ export function applyIntroduction(raw: unknown, from: string): Applied {
     const identity = loadIdentity();
     if (cert.audience !== identity.fingerprint) throw new ToliError("this introduction is for another machine");
     if (seenBefore(cert.id))
-        return { status: "duplicate", peer: cert.subject.name, note: `${cert.id} already applied` };
+        return { status: "duplicate", peer: cert.subject.name, note: `${cert.id} already applied`, changed: false };
     if (cert.notAfter !== null) {
         const until = Date.parse(cert.notAfter);
         if (!Number.isFinite(until) || until + SKEW_SLACK_MS <= now().getTime())

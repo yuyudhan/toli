@@ -196,6 +196,14 @@ status` print the same checks as warnings; a machine with no lead service or tic
 - A Node script that starts Vitest or Jest through their APIs (`vitest/node`, `jest`, `jest-cli`, `@jest/core`) now
   takes a heavy-build slot like the runners' CLIs, instead of running its suite beside the busy slots: toli's Node
   preload takes the slot as the API first loads, on Node 22.15+ and 23.5+ (docs/fleet.md "Heavy-build slots", T558).
+- A re-introduction that changes nothing on a pin (a roster push or `peer introduce --sync` renewing its expiry) no
+  longer posts an `introduced <peer>: upgraded`/`renewed` inbox item that wakes the lead; it is logged in
+  `logs/peer.log` only. A certificate that pins, rotates or revokes a key, or fills a pin's certificate, addresses
+  or owner, still posts one (docs/peers.md "Security", T392).
+- A peer listener running another toli version than the installed code (started from a snapshot since pruned, or from
+  the working tree on a checkout whose installed snapshot is another version) is now replaced by the lead service
+  after `upgrade`, beside the replaced-runtime and upgraded-under-it cases, and `doctor` and `fleet check` warn
+  `still runs toli <running> (<installed> is installed)` (docs/peers.md "The listener", T392).
 
 ### Changed
 

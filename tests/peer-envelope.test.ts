@@ -5,7 +5,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Envelope } from "../src/peer/envelope.ts";
 import type { Identity } from "../src/peer/identity.ts";
-import { introId, pinExpiry, signIntroduction } from "../src/peer/introduce.ts";
+import { introId, pinExpiry, type Subject, signIntroduction } from "../src/peer/introduce.ts";
 import { GRANTS, type Grant, INTRODUCED_GRANTS, PERMISSIONS } from "../src/peer/store.ts";
 import { applyIn, envelope, peerBox, pin, resign, sender } from "./peer-fixture.ts";
 
@@ -281,28 +281,40 @@ describe("the ssh commands hold the sender to its task", () => {
 });
 
 describe("an introduction envelope", () => {
-    /** A box that pins `coord` with `allow`, and a certificate from coord introducing a new machine to it. */
-    function introduced(allow: Grant[]) {
+    /**
+     * A box that pins `coord` with `allow`, and a certificate from coord introducing a new machine to it; `again` is a
+     * later certificate for the same machine (a roster push or renewal), with `subject` fields changed.
+     */
+    function introduced(allow: Grant[], mac: { key: string; fingerprint: string } = sender()) {
         const recv = peerBox("box");
         const coord = sender();
         pin(recv.box, [{ name: "coord", identity: coord, allow }]);
-        const mac = sender();
-        const cert = signIntroduction(coord, {
-            id: introId(),
-            op: "introduce",
-            audience: recv.fingerprint,
-            subject: { name: "mac", key: mac.key, fingerprint: mac.fingerprint, cert: "", certSig: "", addrs: [] },
-            grants: [...INTRODUCED_GRANTS],
-            notAfter: pinExpiry(),
-            replaces: null,
-            approval: { by: "owner", why: "Chirag joins", at: new Date().toISOString() },
-        });
-        const signed = envelope(coord, "coord", recv.fingerprint, {
-            kind: "introduction",
-            title: "introducing mac",
-            body: JSON.stringify(cert),
-        });
-        return { recv, coord, signed };
+        const base: Subject = {
+            name: "mac",
+            key: mac.key,
+            fingerprint: mac.fingerprint,
+            cert: "",
+            certSig: "",
+            addrs: [],
+        };
+        const again = (subject: Partial<Subject> = {}) => {
+            const cert = signIntroduction(coord, {
+                id: introId(),
+                op: "introduce",
+                audience: recv.fingerprint,
+                subject: { ...base, ...subject },
+                grants: [...INTRODUCED_GRANTS],
+                notAfter: pinExpiry(),
+                replaces: null,
+                approval: { by: "owner", why: "Chirag joins", at: new Date().toISOString() },
+            });
+            return envelope(coord, "coord", recv.fingerprint, {
+                kind: "introduction",
+                title: "introducing mac",
+                body: JSON.stringify(cert),
+            });
+        };
+        return { recv, coord, signed: again(), again };
     }
 
     function pinnedNames(root: string): string[] {
@@ -334,6 +346,28 @@ describe("an introduction envelope", () => {
         expect(applyIn(recv.box, [signed])[0]?.status).toBe("applied");
         expect(applyIn(recv.box, [signed])[0]?.status).toBe("duplicate");
         expect(inboxFiles(recv.box.root)).toHaveLength(1);
+    });
+
+    test("a later certificate that changes nothing on the pin is applied without another notice", () => {
+        const { recv, signed, again } = introduced([...GRANTS]);
+        expect(applyIn(recv.box, [signed])[0]?.status).toBe("applied");
+        expect(inboxFiles(recv.box.root)).toHaveLength(1);
+        for (let push = 0; push < 3; push++) {
+            const [receipt] = applyIn(recv.box, [again()]);
+            expect(receipt?.status).toBe("applied");
+            expect(receipt?.stdout).toContain("renewed mac");
+        }
+        expect(inboxFiles(recv.box.root)).toHaveLength(1);
+        expect(readFileSync(join(recv.box.root, "logs", "peer.log"), "utf8")).toContain("renewed mac");
+    });
+
+    test("a later certificate that fills what the pin lacked is still a notice", () => {
+        const mac = peerBox("mac");
+        const { recv, signed, again } = introduced([...GRANTS], mac);
+        expect(applyIn(recv.box, [signed])[0]?.status).toBe("applied");
+        const [receipt] = applyIn(recv.box, [again({ cert: mac.cert, certSig: mac.certSig, addrs: ["127.0.0.1:1"] })]);
+        expect(receipt?.stdout).toContain("renewed mac");
+        expect(inboxFiles(recv.box.root)).toHaveLength(2);
     });
 
     test("a refused certificate is refused with its reason and noted in the inbox", () => {

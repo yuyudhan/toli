@@ -68,21 +68,22 @@ delegated that task here, and `delegation receive|update|link --from <m>` unless
 `bin/toli peer serve` serves HTTPS with this installation's certificate. The lead service (`bin/toli lead run`)
 starts it, detached, whenever `peer.listen` is on (the default), this installation has its identity (`peer init`,
 which `upgrade` runs) and none runs. The lead checks every 5 seconds on a timer of its own, so a listener that died
-is back within seconds even while a long headless turn runs, and it always starts the listener from the checkout's
-active runtime. A listener exits by itself when a newer runtime is installed (at its next 15-second rescan) and when
-the checkout's `config/machine.json` is gone; after `upgrade` restarts the lead service, the new lead does not wait
-for that rescan: it asks a listener still running the replaced runtime to stop over the control socket and starts
-the new one at once. A listener run from the working tree has no snapshot to be behind, but keeps the code it loaded
-while an upgrade moves the files under it; the lead replaces it the same way once the version it serves differs from
-the one its files now hold. `bin/toli doctor` warns (`peer-listener`) and the coordinator's hourly `fleet check` names
-a machine when `peer.listen` is on and no listener runs, or one is stuck on a replaced runtime or an older version.
-A machine whose lead runs from crontab has no listener unless `peer serve` is run, and pulls from its peers instead.
-One listener runs per checkout (`state/peer-listener.lock`, and its record `state/peer/listener.json`); a lock or
-record that survived a reboot names no listener once its pid belongs to another program or to a process started
-after the file was written, so `peer serve` and the lead take over instead of refusing. A listener whose lock now
-names another listener exits at its next rescan without touching that one's lock, record or control socket, and the
-lock's holder binds the port it frees, so the record always names the listener that serves. Settings live in
-`config/machine.json` `peer`:
+is back within seconds even while a long headless turn runs, and it always starts the listener from the installed code
+(the checkout's active runtime). A listener exits by itself when a newer runtime is installed (at its next 15-second
+rescan) and when the checkout's `config/machine.json` is gone; after `upgrade` restarts the lead service, the new lead
+does not wait for that rescan: it asks a listener still behind the installed code to stop over the control socket and
+starts the new one at once. Behind means it runs a runtime `self sync` replaced; or the files it was started from now
+hold another version than the one it loaded (a listener run from the working tree keeps the code it loaded while an
+upgrade moves the files under it); or another toli version than the installed one (a listener started from a snapshot
+since pruned, or a working-tree listener on a checkout whose installed snapshot is another version). `bin/toli doctor`
+warns (`peer-listener`) and the coordinator's hourly `fleet check` names a machine when `peer.listen` is on and no
+listener runs, or one is behind (`still runs toli <running> (<installed> is installed)`). A machine whose lead runs
+from crontab has no listener unless `peer serve` is run, and pulls from its peers instead. One listener runs per
+checkout (`state/peer-listener.lock`, and its record `state/peer/listener.json`); a lock or record that survived a
+reboot names no listener once its pid belongs to another program or to a process started after the file was written,
+so `peer serve` and the lead take over instead of refusing. A listener whose lock now names another listener exits at
+its next rescan without touching that one's lock, record or control socket, and the lock's holder binds the port it
+frees, so the record always names the listener that serves. Settings live in `config/machine.json` `peer`:
 
 | Setting          | Default   | Meaning                                                                                                                                        |
 | ---------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -430,7 +431,9 @@ refuses the new key until it pairs again; the command names it. The listener res
   of another key or name, and it can revoke only what it introduced. A compromised introducer can pin an attacker on
   every box with those capped permissions until `peer deny <it> introduce` and `peer remove --introduced-by <it>`;
   every pin it makes is logged with the certificate id and approval and posted to the inbox (one item per delivered
-  certificate, one item per roster).
+  certificate that pins, rotates or revokes a key or fills a pin's certificate, addresses or owner, one item per
+  roster). A certificate that only renews a pin's expiry (a roster push, `peer introduce --sync`) is logged in
+  `logs/peer.log` alone, so it wakes no one.
 - **Limits.** 512 KiB a request, 50 envelopes a batch, 60 envelopes a minute and 200 unread inbox items per peer;
   past them the sender keeps its items queued.
 - **Exposure.** The listener binds private addresses only (10/8, 172.16/12, 192.168/16, 100.64/10, fd00::/8),

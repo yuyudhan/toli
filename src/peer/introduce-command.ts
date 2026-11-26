@@ -133,7 +133,8 @@ export function removeCommand(argv: string[]): void {
 
 /**
  * `peer introduction --from <introducer>` (certificate JSON on stdin): apply it, and tell this machine's lead who now
- * trusts whom. A refusal is noted in the inbox too, and ends in `toli: <reason>`, so its sender cancels the item.
+ * trusts whom when it changed something; a re-pin that only renews the expiry is in logs/peer.log alone, so a roster
+ * push is no wake. A refusal is noted in the inbox too, and ends in `toli: <reason>`, so its sender cancels the item.
  */
 export function receiveIntroduction(argv: string[]): void {
     const args = new Args(argv, { values: ["from"] });
@@ -149,7 +150,7 @@ export function receiveIntroduction(argv: string[]): void {
     const self = loadMachine().name;
     try {
         const applied = applyIntroduction(raw, from);
-        if (applied.status !== "duplicate")
+        if (applied.changed)
             addInboxItem(
                 self,
                 `${from} introduced ${applied.peer}: ${applied.status}`,

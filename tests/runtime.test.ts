@@ -244,4 +244,71 @@ describe("installed runtime", () => {
             if (left !== null) process.kill(left, "SIGTERM");
         }
     }, 60_000);
+
+    test("a listener whose snapshot was pruned is flagged by doctor and replaced by the lead when the installed version differs", async () => {
+        const live = checkout();
+        expect(live.toli(["peer", "init"]).code).toBe(0);
+        const first = String(JSON.parse(live.toli(["self", "sync", "--json"]).stdout).runtime);
+        const env = {
+            ...process.env,
+            ...GIT_ENV,
+            TOLI_RUNTIME_HOME: live.runtimeHome,
+            TOLI_ROOT: undefined,
+            TOLI_DEV: undefined,
+            TOLI_DRY_RUN: undefined,
+            TOLI_PEER_BIND: "127.0.0.1",
+            TOLI_PEER_PORT: "0",
+            TOLI_PEER_RESCAN_MS: "600000",
+        };
+        const spawnIn = (args: string[], extra: Record<string, string> = {}) =>
+            Bun.spawn([process.execPath, join(live.dir, "bin", "toli"), ...args], {
+                cwd: live.dir,
+                env: { ...env, ...extra },
+                stdin: "ignore",
+                stdout: "ignore",
+                stderr: "ignore",
+            });
+        const listenerFile = join(live.dir, "state", "peer", "listener.json");
+        const manifest = join(live.dir, "package.json");
+        const before = String(JSON.parse(readFileSync(manifest, "utf8")).version);
+        // It runs from the first snapshot; once that is pruned there is no marker to call it superseded and no files
+        // to compare its version with, so only the installed code's version tells it is behind.
+        const old = spawnIn(["peer", "serve"]);
+        let lead: Bun.Subprocess | null = null;
+        try {
+            await until("the old listener", 20_000, () => (livePid(live.dir) === old.pid ? old.pid : null));
+
+            // `upgrade` to a new version: the checkout moves and `self sync` installs its snapshot.
+            writeFileSync(
+                manifest,
+                JSON.stringify({ ...JSON.parse(readFileSync(manifest, "utf8")), version: "99.0.0" }),
+            );
+            live.git(["commit", "--quiet", "-am", "release 99.0.0"]);
+            expect(live.toli(["self", "sync"]).code).toBe(0);
+            rmSync(first, { recursive: true, force: true });
+
+            const reason = `toli ${before} (99.0.0 is installed)`;
+            const doctor = JSON.parse(live.toli(["doctor", "--json"]).stdout) as { name: string; detail: string }[];
+            expect(doctor.find((check) => check.name === "peer-listener")?.detail).toContain(
+                `the peer listener (pid ${old.pid}) still runs ${reason}`,
+            );
+
+            lead = spawnIn(["lead", "run"], { TOLI_LEAD_POLL_MS: "600000", TOLI_LEAD_LISTENER_MS: "100" });
+            expect(await old.exited).toBe(0);
+            const replacement = await until("the new listener", 20_000, () => {
+                const pid = livePid(live.dir);
+                return pid !== null && pid !== old.pid ? pid : null;
+            });
+            expect(JSON.parse(readFileSync(listenerFile, "utf8")).version).toBe("99.0.0");
+            expect(readFileSync(join(live.dir, "logs", "lead.log"), "utf8")).toContain(
+                `stopped the peer listener on ${reason} (pid ${old.pid}); started the peer listener (pid ${replacement})`,
+            );
+        } finally {
+            old.kill();
+            lead?.kill();
+            await Promise.all([old.exited, lead?.exited]);
+            const left = livePid(live.dir);
+            if (left !== null) process.kill(left, "SIGTERM");
+        }
+    }, 60_000);
 });
