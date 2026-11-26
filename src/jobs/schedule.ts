@@ -30,6 +30,7 @@ import {
     systemdWord,
     writeCrontab,
 } from "./os-scheduler.ts";
+import { TICK_NO_ENV_FILE_WARNING, unitLacksNoEnvFile } from "./unit-flag.ts";
 
 export const LABEL = "com.toli.tick";
 export const CRON_TAG = "# toli tick";
@@ -221,6 +222,8 @@ export type ScheduleStatus = {
     otherBin: string | null;
     /** The absolute bun this checkout's installed tick runs when that file is gone (a cleared temp dir); else null. */
     missingBun: string | null;
+    /** The installed tick runs bun without --no-env-file (a unit written by toli v0.7.5 or earlier). */
+    lacksNoEnvFile: boolean;
     /** launchd or systemd runs the tick and the crontab still holds a toli tick line: two ticks a minute. */
     cronLeftover: boolean;
 };
@@ -281,6 +284,7 @@ export function scheduleStatus(): ScheduleStatus {
             detail: launchdDetail(LABEL),
             otherBin: installed ? otherTickBin(text, ours) : null,
             missingBun: missingTickBun(text, ours, /<string>([^<]*)<\/string>\s*$/, unxml),
+            lacksNoEnvFile: unitLacksNoEnvFile("launchd", text, bin),
             cronLeftover,
         };
     }
@@ -299,6 +303,7 @@ export function scheduleStatus(): ScheduleStatus {
             detail: files.timer,
             otherBin: installed ? otherTickBin(text, ours) : null,
             missingBun: missingTickBun(text, ours, /ExecStart=(?:"((?:[^"\\]|\\.)*)"|(\S+))$/, unsystemd),
+            lacksNoEnvFile: unitLacksNoEnvFile("systemd", text, bin),
             cronLeftover,
         };
     }
@@ -312,6 +317,7 @@ export function scheduleStatus(): ScheduleStatus {
         detail: installed ? "crontab line present" : "no crontab line",
         otherBin: installed ? otherTickBin(text, ours) : null,
         missingBun: missingTickBun(text, ours, / (?:'([^']*)'|(\S+))$/, (word) => word),
+        lacksNoEnvFile: unitLacksNoEnvFile("crontab", text, bin),
         cronLeftover,
     };
 }
@@ -348,6 +354,7 @@ export function scheduleCommand(argv: string[]): void {
                         `warn: the tick runs ${status.otherBin}, not this checkout (bin/toli schedule install moves it here)`,
                     );
                 if (status.missingBun !== null) out(`warn: ${missingBunWarning(status.missingBun)}`);
+                if (status.lacksNoEnvFile) out(`warn: ${TICK_NO_ENV_FILE_WARNING}`);
                 if (status.cronLeftover) out(`warn: ${CRON_LEFTOVER_WARNING}`);
             }
             break;

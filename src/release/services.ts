@@ -4,6 +4,7 @@
 // good. Jawans run in their own systemd scopes, outside the lead unit's cgroup, so that restart leaves them alone; an
 // upgrade run inside a headless lead turn only reloads the lead unit (src/fleet/lead-service.ts).
 import { existsSync } from "node:fs";
+import { NO_ENV_FILE } from "../core/bun-argv.ts";
 import { leadServiceStatus, leadUnitPath } from "../fleet/lead-service.ts";
 import { osScheduler } from "../jobs/os-scheduler.ts";
 import { scheduleStatus, tickUnitFiles } from "../jobs/schedule.ts";
@@ -18,9 +19,19 @@ export type ServiceRefresh = { steps: string[][]; notes: string[] };
  */
 export function serviceRefresh(): ServiceRefresh {
     const steps: string[][] = [];
-    if (leadServiceStatus().installed) steps.push(["lead", "install"]);
-    if (scheduleStatus().installed) steps.push(["schedule", "install"]);
     const notes: string[] = [];
+    const lead = leadServiceStatus();
+    const tick = scheduleStatus();
+    if (lead.installed) steps.push(["lead", "install"]);
+    if (tick.installed) steps.push(["schedule", "install"]);
+    for (const [name, stale] of [
+        ["lead service", lead.lacksNoEnvFile],
+        ["tick", tick.lacksNoEnvFile],
+    ] as const)
+        if (stale)
+            notes.push(
+                `the ${name} unit runs bun without ${NO_ENV_FILE} (installed by toli v0.7.5 or earlier); it is installed again below`,
+            );
     if (osScheduler() === "crontab") {
         const units = [leadUnitPath(), tickUnitFiles().timer].filter((file) => existsSync(file));
         if (units.length > 0)

@@ -106,7 +106,7 @@ describe("an installed tick whose bun no longer exists", () => {
         const { box, gone, bin, warning } = setup();
         withCrontab(
             box,
-            `* * * * * cd ${box.root} && PATH=/usr/bin ${gone} ${bin} job tick >> /dev/null 2>&1 ${TAG}\n`,
+            `* * * * * cd ${box.root} && PATH=/usr/bin ${gone} --no-env-file ${bin} job tick >> /dev/null 2>&1 ${TAG}\n`,
         );
         expect(box.ok(["schedule", "status"], { env: linux })).toContain(`warn: ${warning}`);
         expect(JSON.parse(box.ok(["schedule", "status", "--json"], { env: linux }))).toMatchObject({
@@ -125,7 +125,7 @@ describe("an installed tick whose bun no longer exists", () => {
         const darwin = { TOLI_PLATFORM: "darwin", TOLI_DRY_RUN: "0", TOLI_LAUNCH_AGENTS_DIR: box.root };
         writeFileSync(
             join(box.root, "com.toli.tick.plist"),
-            `<plist><array>\n<string>${gone}</string>\n<string>${bin}</string>\n</array></plist>\n`,
+            `<plist><array>\n<string>${gone}</string>\n<string>--no-env-file</string>\n<string>${bin}</string>\n</array></plist>\n`,
         );
         expect(box.ok(["schedule", "status"], { env: darwin })).toContain(`warn: ${warning}`);
         expect(doctorWarnings(box, darwin)).toEqual([expect.stringContaining(warning)]);
@@ -136,7 +136,10 @@ describe("an installed tick whose bun no longer exists", () => {
         const systemd = withSystemd(box);
         box.ok(["schedule", "install"], { env: systemd.env });
         expect(box.ok(["schedule", "status"], { env: systemd.env })).not.toContain("warn");
-        writeFileSync(join(systemd.units, "toli-tick.service"), `[Service]\nExecStart=${gone} ${bin} job tick\n`);
+        writeFileSync(
+            join(systemd.units, "toli-tick.service"),
+            `[Service]\nExecStart=${gone} --no-env-file ${bin} job tick\n`,
+        );
         expect(box.ok(["schedule", "status"], { env: systemd.env })).toContain(`warn: ${warning}`);
         expect(doctorWarnings(box, systemd.env)).toEqual([expect.stringContaining(warning)]);
     });

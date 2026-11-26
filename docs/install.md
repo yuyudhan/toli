@@ -101,7 +101,8 @@ Off a release tag (a development clone on `develop`) it prints `0.2.0 (untagged:
   running jawan is stopped (the lead unit stops only its own process, [sardars.md](sardars.md)). Where systemd units
   exist but `systemctl --user` is not reachable from the shell (ssh without a user bus) it names them and leaves them
   alone: run both commands from a login shell. An upgrade run by the code of an older release lacks this step: run
-  both commands after it;
+  both commands after it. It first names a unit that runs bun without `--no-env-file` (written by v0.7.5 or earlier,
+  so it keeps loading toli's own `.env`); the reinstall rewrites it;
 - prints the CHANGELOG.md sections between your old version and the new one.
 
 Your `data/`, `state/`, `config/`, `logs/`, `projects/`, and `local/` are gitignored, so the checkout never touches

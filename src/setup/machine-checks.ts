@@ -22,6 +22,7 @@ import { cargoConfigPath } from "../jawans/env.ts";
 import { jobHealth, jobHealthItems } from "../jobs/health.ts";
 import { loadJobs } from "../jobs/jobs.ts";
 import { CRON_LEFTOVER_WARNING, missingBunWarning, scheduleStatus } from "../jobs/schedule.ts";
+import { LEAD_NO_ENV_FILE_WARNING, TICK_NO_ENV_FILE_WARNING } from "../jobs/unit-flag.ts";
 import { loadProjects } from "../projects/projects.ts";
 import { describeRuntime, runtimeStatus } from "../release/runtime.ts";
 import type { Check } from "./doctor.ts";
@@ -156,6 +157,7 @@ export function schedulerChecks(): Check[] {
         );
     if (schedule.missingBun !== null)
         checks.push({ level: "warn", name: "scheduler", detail: missingBunWarning(schedule.missingBun) });
+    if (schedule.lacksNoEnvFile) checks.push({ level: "warn", name: "scheduler", detail: TICK_NO_ENV_FILE_WARNING });
     if (schedule.cronLeftover) checks.push({ level: "warn", name: "scheduler", detail: CRON_LEFTOVER_WARNING });
     const tick = tickAgeCheck(schedule, lastTickAt(), now(), tickStaleMinutes());
     if (tick !== null) checks.push(tick);
@@ -216,6 +218,13 @@ export function leadCheck(): Check {
         name: "lead",
         detail: `${service.scheduler} lead service not installed: run bin/toli lead install`,
     };
+}
+
+/** A warning when the installed lead unit runs bun without --no-env-file (a unit written by toli v0.7.5 or earlier). */
+export function leadUnitFlagCheck(): Check | null {
+    return leadServiceStatus().lacksNoEnvFile
+        ? { level: "warn", name: "lead", detail: LEAD_NO_ENV_FILE_WARNING }
+        : null;
 }
 
 /**

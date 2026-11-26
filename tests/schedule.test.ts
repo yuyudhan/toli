@@ -150,6 +150,7 @@ describe("schedule on Linux (systemd user units)", () => {
             detail: join(systemd.units, "toli-tick.timer"),
             otherBin: null,
             missingBun: null,
+            lacksNoEnvFile: false,
             cronLeftover: false,
         });
         const doctor = JSON.parse(box.toli(["doctor", "--json"], { env: systemd.env }).stdout) as {

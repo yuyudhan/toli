@@ -64,6 +64,9 @@ Jobs never run inside your chat. Every minute something checks for due jobs and 
   `schedule status`, doctor and the setup checklist warn about the leftover line (two ticks a minute). The tick and
   helpers record the bun and PATH found at install time, skipping bun's `bun-node-*` temp dirs (a reboot deletes
   them); those three also warn when the tick's recorded bun no longer exists (`bin/toli schedule install` fixes it).
+  `schedule status` and doctor also warn when the installed tick runs bun without `--no-env-file` (so does doctor, and
+  `lead status`, for the lead unit), as a unit from v0.7.5 or earlier does: it loads toli's own `.env` into everything
+  it starts until `bin/toli schedule install` (`bin/toli lead install`) rewrites it.
   `toli-tick.service` is `KillMode=process`, so the disk keeper, update check and `fleet check --wake` the tick
   starts in the background keep running after it exits; a unit written before T1128 kills them with the tick, and
   `bin/toli schedule install` rewrites it.

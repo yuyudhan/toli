@@ -117,6 +117,11 @@ one. See docs/releasing.md.
   the launcher, the gate runner, the supervisor and the login-shell capture, and the `bun-env-file` guard now also
   fails when `bin/toli`'s launcher line drops the flag. A tick or lead service installed before the flag keeps loading
   toli's own `.env` until `bin/toli schedule install` and `bin/toli lead install` rewrite it.
+- `bin/toli schedule status`, `bin/toli lead status` and `bin/toli doctor` now warn, naming `bin/toli schedule install`
+  or `bin/toli lead install`, when the installed tick or lead unit (launchd plist, systemd unit or crontab line) runs
+  bun without `--no-env-file` right before the toli bin, as units from v0.7.5 and earlier do; nothing warns when no
+  unit is installed or all carry the flag. `bin/toli upgrade` already installed both units again when they exist; it
+  now also says which of them were stale (T3303).
 - A commit hook (`bin/toli commit`'s pre-commit and commit-msg) or a `local/hooks/` script stopped at its time limit
   no longer leaves what it started running: only the hook itself was killed, so a `cargo test` under it kept its
   compilers (and the heavy-build slot its `bin/toli build-slot` held) busy, orphaned. The hook now runs in a process

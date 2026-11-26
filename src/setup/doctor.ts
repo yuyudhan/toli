@@ -18,6 +18,7 @@ import {
     idleSessionCheck,
     jobHealthChecks,
     leadCheck,
+    leadUnitFlagCheck,
     machineChecks,
     projectChecks,
     runtimeChecks,
@@ -240,7 +241,10 @@ const MACHINE_SECTIONS: Section[] = [
     { name: "scheduler", run: schedulerChecks },
     { name: "jobs", run: jobHealthChecks },
     { name: "build-place", run: buildPlaceChecks },
-    { name: "lead", run: () => [leadCheck(), idleSessionCheck()].filter((check) => check !== null) },
+    {
+        name: "lead",
+        run: () => [leadCheck(), leadUnitFlagCheck(), idleSessionCheck()].filter((check) => check !== null),
+    },
 ];
 
 /** Run one section by name (in src/setup/doctor-worker.ts); a section that throws reports a fail line. */

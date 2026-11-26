@@ -32,6 +32,7 @@ import {
     systemdWord,
     writeCrontab,
 } from "../jobs/os-scheduler.ts";
+import { installedLacksNoEnvFile, LEAD_NO_ENV_FILE_WARNING } from "../jobs/unit-flag.ts";
 import { LEAD_TURN_ENV } from "./full.ts";
 import { type SilentSession, silentSession, silentSessionText } from "./idle-session.ts";
 import {
@@ -306,18 +307,27 @@ export function uninstallLeadService(): void {
     out(kept.length !== lines.length ? "removed the toli lead crontab line" : "no lead crontab line installed");
 }
 
-export type LeadServiceStatus = { scheduler: Scheduler; installed: boolean; running: boolean; detail: string };
+export type LeadServiceStatus = {
+    scheduler: Scheduler;
+    installed: boolean;
+    running: boolean;
+    detail: string;
+    lacksNoEnvFile: boolean; // runs bun without --no-env-file (a unit written by toli v0.7.5 or earlier)
+};
 
 /** Whether the lead service is installed in the scheduler in use, and running (a crontab line runs every minute). */
 export function leadServiceStatus(): LeadServiceStatus {
+    const { scheduler, ...status } = installedState();
+    const unit = { file: scheduler === "launchd" ? leadPlistPath() : leadUnitPath(), cronTag: LEAD_CRON_TAG };
+    return { scheduler, ...status, lacksNoEnvFile: installedLacksNoEnvFile(scheduler, unit, paths.toliBin()) };
+}
+
+function installedState(): Omit<LeadServiceStatus, "lacksNoEnvFile"> {
     const scheduler = osScheduler();
-    if (scheduler === "launchd")
-        return {
-            scheduler,
-            installed: existsSync(leadPlistPath()),
-            running: launchctlLoaded(LEAD_LABEL),
-            detail: launchdDetail(LEAD_LABEL),
-        };
+    if (scheduler === "launchd") {
+        const detail = launchdDetail(LEAD_LABEL);
+        return { scheduler, installed: existsSync(leadPlistPath()), running: launchctlLoaded(LEAD_LABEL), detail };
+    }
     if (scheduler === "systemd") {
         const target = leadUnitPath();
         const running = run(systemctl("is-active", LEAD_UNIT)).stdout.trim() === "active";
@@ -386,4 +396,5 @@ export function printStatus(status: LeadStatus): void {
         out(`silent: interactive session ${silentSessionText(status.silent)}; ${alerted}`);
     }
     if (!status.installed) out("warn: the lead service is not installed (bin/toli lead install)");
+    if (status.lacksNoEnvFile) out(`warn: ${LEAD_NO_ENV_FILE_WARNING}`);
 }

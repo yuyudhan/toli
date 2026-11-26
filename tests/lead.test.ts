@@ -253,6 +253,7 @@ describe("lead status and attach", () => {
             installed: false,
             running: false,
             detail: "no crontab line",
+            lacksNoEnvFile: false,
             interactivePid: null,
             sessionFile: null,
             lastTurnAt: null,
