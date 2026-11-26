@@ -34,6 +34,15 @@ one. See docs/releasing.md.
 
 ### Fixed
 
+- A Sardar's status chase or order sent with `talk` ("hub rail chase 08:15Z: ... status? ... Reply 1-3 lines.",
+  "re-dispatch T957 or close it. Reply 1 line. Decided by hub Sardar.") is no longer held on the receiving machine as
+  "<peer> asks for the user's word", landing in the user's Needs-you queue for the sender to answer. Every `talk` now
+  carries a `- kind:` line: `sardar` by default, for the receiving lead to answer or do, never held for the user (a
+  hold is refused with a hint on arrival, and `talk` warns when such words read like a question for him), or
+  `user-question` with the new `talk --for-user`, the only kind held for his word and the only one the compact wake
+  marks `[needs you]`. A message from a toli before kinds is still read by its words, where an order "Decided by
+  <machine> Sardar" and `Reply 1-3 lines` no longer ask either. The headless lead's rules and AGENTS.md say the same
+  (docs/sardars.md "Questions for the user", T3171).
 - A file written into `data/inbox/` by hand under a name without a stamp (not `<stamp>-<from>.md`, as `inbox add`
   names it) no longer stays unread and re-wakes forever: it is listed from `unknown` with its modification time as its
   stamp, wakes once and is covered by `inbox ack`. A watermark in state/acks.json that is not a stamp (left by such a

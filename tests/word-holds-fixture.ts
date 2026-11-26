@@ -37,3 +37,11 @@ export function talkItem(box: Sandbox, from: string, words: string, minutesAgo: 
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, `${stamp}-${from}.md`), body);
 }
+
+/**
+ * A message `from` sends with `talk` from a toli before talk kinds (no `- kind:` line), delivered as such a toli
+ * delivers it (`inbox add`); returns what the delivery printed.
+ */
+export function olderTalk(box: Sandbox, from: string, words: string): string {
+    return box.ok(["inbox", "add", "--from", from, "--title", `message from ${from}`], { stdin: words });
+}

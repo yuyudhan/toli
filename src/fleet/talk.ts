@@ -1,9 +1,11 @@
-// `bin/toli talk <machine|person> [--run <id>] ["<words>"]`: talk to a machine's lead (docs/sardars.md). With words,
-// they go to that machine's inbox, which wakes its lead; this is also how leads message each other. Without, this
-// terminal opens that machine's lead conversation (`bin/toli lead attach`, over `ssh -t` for another machine). A person
-// is named by their first name, alone or with this installation's title ("Sam", "Sam <user>"), as their machine shared
-// it (docs/peers.md). A jawan run's talk names its run, and `--run <id>` sends the reply to that run on the target
-// machine instead of its lead (src/jawans/replies.ts, docs/sardars.md "Replies to a jawan's talk").
+// `bin/toli talk <machine|person> [--run <id>] [--for-user] ["<words>"]`: talk to a machine's lead (docs/sardars.md).
+// With words, they go to that machine's inbox, which wakes its lead; this is also how leads message each other. Without,
+// this terminal opens that machine's lead conversation (`bin/toli lead attach`, over `ssh -t` for another machine). A
+// person is named by their first name, alone or with this installation's title ("Sam", "Sam <user>"), as their machine
+// shared it (docs/peers.md). A jawan run's talk names its run, and `--run <id>` sends the reply to that run on the
+// target machine instead of its lead (src/jawans/replies.ts, docs/sardars.md "Replies to a jawan's talk").
+// A message is for the receiving lead (`- kind: sardar`: a status ask, a chase, an order) unless `--for-user` marks it
+// as a question for that machine's user (`- kind: user-question`), the only kind toli holds there for his word.
 // Words that are a jawan brief (`TOLI_BRIEF` first) or over 4 KB still go, with a warning to send work by
 // `bin/toli delegate <machine> "<title>" --brief <file>` instead.
 import { Args } from "../core/args.ts";
@@ -14,7 +16,8 @@ import { deliverRunReply, forRunLine, ownRun, runIdArg, runTalkLines } from "../
 import { queuedText, sendToMachine } from "../jobs/outbox.ts";
 import { loadPeers } from "../peer/store.ts";
 import { addInboxItem } from "../records/inbox.ts";
-import { isBriefText, noteTalkSent } from "../records/word-holds.ts";
+import { kindLine, type TalkKind } from "../records/talk-kind.ts";
+import { asksForWord, isBriefText, noteTalkSent } from "../records/word-holds.ts";
 import { attachLead } from "./lead.ts";
 
 /**
@@ -66,14 +69,23 @@ function talkBriefWarning(machine: string, words: string): string | null {
         : `talk: this message ${why}; send work with \`bin/toli delegate ${machine} "<title>" --brief <file>\` (it arrives as a task its lead runs, and its questions come back held)`;
 }
 
-/** The message a lead gets for `words` from `from`, with how to answer, and `lines` after (a run's tags). */
-export function talkMessage(from: string, words: string, lines: string[] = []): { title: string; body: string } {
+/**
+ * The message a lead gets for `words` from `from`, with what it is for (`kind`) and how to answer, and `lines` after
+ * (a run's tags).
+ */
+export function talkMessage(
+    from: string,
+    words: string,
+    lines: string[] = [],
+    kind: TalkKind = "sardar",
+): { title: string; body: string } {
     return {
         title: `message from ${from}`,
         body: [
             words.trim(),
             "",
             `- from: ${from} (its lead, or the user there)`,
+            kindLine(kind, from),
             `- reply: \`bin/toli talk ${from} "<reply>"\`; work to hand over: \`bin/toli delegate ${from} ...\``,
             ...lines,
         ].join("\n"),
@@ -81,22 +93,33 @@ export function talkMessage(from: string, words: string, lines: string[] = []): 
 }
 
 export async function talkCommand(argv: string[]): Promise<number> {
-    const args = new Args(argv, { values: ["run"] });
+    const args = new Args(argv, { values: ["run"], booleans: ["for-user"] });
     args.maxPositional(2);
     const self = loadMachine().name;
     const machineName = talkTarget(args.pos(0, "machine"), self);
     const words = args.positional[1];
     const forRun = args.str("run");
     if (forRun !== undefined && words === undefined) throw new ToliError("talk --run needs the reply's words");
+    const forUser = args.bool("for-user");
+    if (forUser && words === undefined) throw new ToliError("talk --for-user needs the question's words");
     if (words !== undefined) {
         if (words.trim() === "") throw new ToliError("talk: the message is empty");
         const warning = talkBriefWarning(machineName, words);
         if (warning !== null) warn(warning);
+        if (!forUser && asksForWord(words, true))
+            warn(
+                `talk: sent as a Sardar message: ${machineName}'s lead answers it or does it, and it is never held for its user; a question only that machine's user can answer goes with \`bin/toli talk ${machineName} --for-user "<question>"\``,
+            );
         const run = ownRun();
-        const { title, body } = talkMessage(self, words, [
-            ...(run === null ? [] : runTalkLines(self, run)),
-            ...(forRun === undefined ? [] : [forRunLine(runIdArg(forRun))]),
-        ]);
+        const { title, body } = talkMessage(
+            self,
+            words,
+            [
+                ...(run === null ? [] : runTalkLines(self, run)),
+                ...(forRun === undefined ? [] : [forRunLine(runIdArg(forRun))]),
+            ],
+            forUser ? "user-question" : "sardar",
+        );
         const replies =
             run === null
                 ? []

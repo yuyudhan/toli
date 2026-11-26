@@ -75,7 +75,7 @@ const USAGE = `usage: bin/toli <command> [args]
   task link <id> <machine>/T<n> | escalate <machine>/T<n> | handback <id> --reason "..." [--full] | rehome <machine>/T<n> [--reason "..."]
   delegate <machine> "<title>" --brief <file> [--project <p>] [--note "..."] [--for T<n>] [--shape ship|scout] [--verify] [--tier <t>] [--force] [--rail-ok]
   delegation receive|update|link [--from <machine>] (JSON on stdin)
-  talk <machine> [--run <id>] ["<words>"]
+  talk <machine> [--run <id>] [--for-user] ["<words>"]
   share "<learning>" [--to <machine>]... [--all] [--project <p>] [--source "..."] [--from-user] | share --list [--json]
   share answer <id> adopt|adapt|decline [--into learnings|preferences|notes] [--text "..."] [--note "..."]
   share receive (JSON on stdin)

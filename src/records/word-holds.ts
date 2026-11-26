@@ -1,17 +1,18 @@
-// Questions only the user can answer, asked by another machine (docs/sardars.md "Questions for the user"): a peer
-// message (`talk`, any `inbox add` from another machine) or a delegated task's held update that asks for the user's
-// word ("<name>'s word", "question for <name>", "needs his word", "Reply <option>", or toli's own hold format: a
-// `## Question` section, `task hold --question`) goes into this machine's Needs-you queue on arrival, not only the
-// inbox. A delegated question holds the `--for` task (src/records/delegation-sync.ts); anything else becomes a new
-// held task in the sender's project, with the question, and the options, recommendation and what it blocks when the
-// message names them. Each sender's question is held once (state/word-holds.json): a reminder repeating it, or one
-// already answered (`task answer`), never holds again. The tick's look over the inbox holds only unacknowledged
-// messages that arrived since it first looked, never older ones, and skips a message this machine already answered
-// with a `talk` reply quoting it (state/talk-sent.jsonl). A Sardar citing the user's word as authority ("on Asha's
-// word", "Asha's word (date): '...'", "questions for Asha go to hub") asks nothing of him, and neither does a jawan
-// brief sent as a message (`TOLI_BRIEF` first), a hold quoted as a template (`--option "<choice> => ..."`), or a
-// peer's rule or FYI asking only for an acknowledgement ("Reply 'ack camera' after your next run"), nor a peer's
-// instruction or status check asking for a short answer ("re-dispatch it now. Reply 1 line."): its reader acts on it.
+// Questions only the user can answer, asked by another machine (docs/sardars.md "Questions for the user"), go into
+// this machine's Needs-you queue on arrival: a delegated task's held update that asks for the user's word ("<name>'s
+// word", "question for <name>", "needs his word", "Reply <option>", toli's hold format: `## Question`, `task hold
+// --question`), and a peer message (`talk`, any `inbox add` from another machine) only when talk marked it
+// `- kind: user-question` (`talk --for-user`). A `- kind: sardar` message (a status ask, a chase, an order) is the
+// receiving lead's to answer or do, never held; one with no kind (a toli from before kinds) is read by the phrases
+// above. A delegated question holds the `--for` task (src/records/delegation-sync.ts); anything else becomes a new held
+// task in the sender's project, with the question, options, recommendation and what it blocks when named. Each
+// sender's question is held once (state/word-holds.json); a reminder, or one already answered, never holds again. The
+// tick holds only unacknowledged messages that arrived since it first looked, and skips one this machine answered with
+// a quoting `talk` (state/talk-sent.jsonl). With no kind, these ask nothing: a Sardar citing the user's word as
+// authority ("on Asha's word", "Asha's word (date): '...'", "questions for Asha go to hub"), a jawan brief
+// (`TOLI_BRIEF` first), a quoted hold template, a rule or FYI asking only for an acknowledgement ("Reply 'ack
+// camera'"), an instruction or status check asking for a short answer ("Reply 1-3 lines."), or an order "Decided by
+// <machine> Sardar".
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { loadMachine } from "../core/config.ts";
@@ -21,6 +22,7 @@ import { now, readJson, withLock, writeJsonAtomic } from "../core/util.ts";
 import { loadProjects } from "../projects/projects.ts";
 import { loadBacklog, type Task, updateBacklog } from "./backlog.ts";
 import { listInbox } from "./inbox.ts";
+import { talkKind } from "./talk-kind.ts";
 import { collapse, parseOptions, parseWordQuestion, quotesTemplateOnly, type WordQuestion } from "./word-question.ts";
 
 /** One held question: the task holding it and where it came from. */
@@ -112,11 +114,14 @@ function wordPhrases(user: Set<string> | null): WordPhrase[] {
 }
 
 /**
- * `Reply 2`, `Reply yes`: asks for a pick in itself. `Reply 1 line` (`2 lines`, `1-line`, `1 word`) asks for a short
- * answer, as a peer Sardar's instruction or status check does, and picks nothing.
+ * `Reply 2`, `Reply yes`: asks for a pick in itself. `Reply 1 line` (`2 lines`, `1-3 lines`, `1-line`, `1 word`) asks
+ * for a short answer, as a peer Sardar's instruction or status check does, and picks nothing.
  */
 const REPLY_PICK =
-    /(?:^|[.!?:;]\s+)Reply\s+(?:\(?\d\)?(?!\w)(?!\s*-?\s*(?:lines?|words?|sentences?|paragraphs?)\b)|yes\b|no\b)/m;
+    /(?:^|[.!?:;]\s+)Reply\s+(?:\(?\d\)?(?!\w)(?!\s*(?:[-–]\s*\d+)?\s*-?\s*(?:lines?|words?|sentences?|paragraphs?)\b)|yes\b|no\b)/m;
+
+/** An order a peer Sardar signs as decided ("Decided by hub Sardar."): its reader carries it out. */
+const DECIDED_BY_SARDAR = /\bDecided by \S+?(?:'s)? Sardar\b/i;
 
 /** `Reply "<option>"`: a pick when the message offers options, else an acknowledgement asked of its reader. */
 const REPLY_QUOTED = /(?:^|[.!?:;]\s+)Reply\s+[`"'][^`"'\n]+[`"']/m;
@@ -139,10 +144,11 @@ export function isBriefText(text: string): boolean {
  * quotes the hold template (no real option, its question a placeholder: quotesTemplateOnly). A peer's `Reply "<x>"`
  * asks only when the message offers 2-4 options: a rule or FYI ending "Reply 'ack camera' after your next run" asks
  * the receiving Sardar to confirm it, not the user to pick. A jawan brief sent as a peer message asks nothing: it is
- * work to run. A mention that cites his word as authority never asks.
+ * work to run, and an order "Decided by <machine> Sardar" is the receiving Sardar's to carry out. A mention that
+ * cites his word as authority never asks.
  */
 export function asksForWord(text: string, peer: boolean): boolean {
-    if (peer && isBriefText(text)) return false;
+    if (peer && (isBriefText(text) || DECIDED_BY_SARDAR.test(text))) return false;
     const user = knownUserNames();
     if (peer && user !== null && addressedElsewhere(text, user)) return false;
     if (REPLY_PICK.test(text)) return true;
@@ -177,9 +183,19 @@ export function questionKey(from: string, question: string): string {
 export function messageWords(body: string): string {
     return body
         .split("\n")
-        .filter((line) => !/^#\s|^- (?:from|via|received|reply): /.test(line))
+        .filter((line) => !/^#\s|^- (?:from|via|received|reply|kind): /.test(line))
         .join("\n")
         .trim();
+}
+
+/**
+ * Whether a peer message's `body` asks for the user's word: its `- kind:` line says so (`user-question`, unless a jawan
+ * brief) or not (`sardar`); with no kind (a toli from before kinds), by the phrases asksForWord reads.
+ */
+export function peerAsksForWord(body: string): boolean {
+    const kind = talkKind(body);
+    const words = messageWords(body);
+    return kind === null ? asksForWord(words, true) : kind === "user-question" && !isBriefText(words);
 }
 
 function loadRegistry(): Registry {
@@ -267,12 +283,18 @@ export function heldTask(project: string, title: string, word: WordQuestion, not
 }
 
 /**
- * A peer message from `from` (its words as sent, `source` its inbox file): when it asks for the user's word, hold it
- * as a new task in the sender's project. Returns what happened, or null when it asks nothing of the user.
+ * A peer message from `from` (its words as sent, `source` its inbox file): when it asks for the user's word
+ * (peerAsksForWord), hold it as a new task in the sender's project. A `- kind: sardar` message whose words read like
+ * a question for him is refused, with what the lead does instead. Returns what happened, or null when it asks nothing
+ * of the user.
  */
 export function holdPeerMessage(from: string, body: string, source: string): string | null {
     const words = messageWords(body);
-    if (words === "" || !asksForWord(words, true)) return null;
+    if (words === "") return null;
+    if (!peerAsksForWord(body))
+        return talkKind(body) === "sardar" && asksForWord(words, true)
+            ? `not held for the user's word: ${from} sent it as a Sardar message (a status ask, a chase or an order), so this machine's lead answers it with \`bin/toli talk ${from} "<reply>"\` or does it; only \`talk --for-user\` asks the user here`
+            : null;
     const word = parseWordQuestion(words);
     if (word.question === "") return null;
     const project = senderProject(from, words, loadBacklog().tasks);
@@ -322,10 +344,10 @@ export function answeredByTalk(from: string, receivedAt: string, question: strin
 /**
  * The tick's look over the inbox: every message another machine's lead sent with `talk` (`message from <machine>`)
  * that arrived since this toli first looked (`since`, at most SCAN_MS ago), is not acknowledged yet, was not read
- * before, asks for the user's word and was not answered with a quoting `talk` reply is held (holdPeerMessage). What
- * was in the inbox at the first look (an upgrade) was the lead's to handle already, so it is never backfilled. Other
- * items (a delegated task's report, a delegation's brief) are not messages to read that way: `delegation update`
- * holds a delegated question on arrival. Returns one line per hold.
+ * before, asks for the user's word (peerAsksForWord) and was not answered with a quoting `talk` reply is held
+ * (holdPeerMessage). What was in the inbox at the first look (an upgrade) was the lead's to handle already, so it is
+ * never backfilled. Other items (a delegated task's report, a delegation's brief) are not messages to read that way:
+ * `delegation update` holds a delegated question on arrival. Returns one line per hold.
  */
 export function holdInboxWords(): string[] {
     const self = loadMachine().name;
@@ -355,9 +377,9 @@ export function holdInboxWords(): string[] {
         if (read[item.file] !== undefined) continue;
         marked.push(item.file);
         const body = readFileSync(item.path, "utf8");
-        const words = messageWords(body);
         const received = /^- received: (\S+)$/m.exec(body)?.[1] ?? stampTime(item.stamp);
-        if (!asksForWord(words, true)) continue;
+        if (!peerAsksForWord(body)) continue;
+        const words = messageWords(body);
         if (answeredByTalk(item.from, received, parseWordQuestion(words).question, talks)) continue;
         const held = holdPeerMessage(item.from, body, item.path);
         if (held !== null) lines.push(held);

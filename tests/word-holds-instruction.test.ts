@@ -5,7 +5,7 @@
 import { describe, expect, test } from "bun:test";
 import { pair } from "./delegate-fixture.ts";
 import { withProject } from "./helpers.ts";
-import { held, talkItem, ticking } from "./word-holds-fixture.ts";
+import { held, olderTalk, talkItem, ticking } from "./word-holds-fixture.ts";
 
 describe("a peer Sardar's instruction or status question", () => {
     const CHECK =
@@ -29,8 +29,8 @@ describe("a peer Sardar's instruction or status question", () => {
 
         const push = "Push the app branch to main now? Asha's word needed. Reply 1 line: yes or no.";
         const pick = "The app release is ready. Release it today? Reply 1 to release, 2 to wait.";
-        m2.ok(["talk", "m1", push]);
-        m2.ok(["talk", "m1", pick]);
+        olderTalk(m1, "m2", push);
+        olderTalk(m1, "m2", pick);
         expect(held(m1).map((task) => task.question)).toEqual([push, pick]);
     });
 });

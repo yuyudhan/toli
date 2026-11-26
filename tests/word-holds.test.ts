@@ -7,7 +7,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { brief, pair, tasks } from "./delegate-fixture.ts";
 import { withProject } from "./helpers.ts";
-import { held, talkItem, ticking } from "./word-holds-fixture.ts";
+import { held, olderTalk, talkItem, ticking } from "./word-holds-fixture.ts";
 
 const PUSH = "Asha's word needed: push the release to main?";
 
@@ -87,7 +87,7 @@ describe("a peer message asking for the user's word", () => {
         const { m1, m2 } = pair();
         withProject(m1, "webshop");
         withProject(m1, "backend");
-        m2.ok(["talk", "m1", ASK]);
+        m2.ok(["talk", "m1", "--for-user", ASK]);
         const [task] = held(m1);
         expect(task).toMatchObject({
             project: "webshop",
@@ -102,7 +102,7 @@ describe("a peer message asking for the user's word", () => {
         expect(m1.ok(["needs"])).toContain("question for Asha");
 
         // The same question again (a reminder) holds nothing new; from another machine it is its own question.
-        m2.ok(["talk", "m1", ASK]);
+        m2.ok(["talk", "m1", "--for-user", ASK]);
         expect(held(m1)).toHaveLength(1);
         expect(m1.ok(["inbox", "add", "--from", "m3", "--title", "message from m3"], { stdin: ASK })).toContain(
             "held: m3 asks for the user's word",
@@ -116,7 +116,7 @@ describe("a peer message asking for the user's word", () => {
     test("toli's own hold format and a yes/no word are held with their options", () => {
         const { m1, m2 } = pair();
         withProject(m1, "app");
-        m2.ok(["talk", "m1", "Clear the parked work? Asha's word needed. Yes/no?"]);
+        m2.ok(["talk", "m1", "--for-user", "Clear the parked work? Asha's word needed. Yes/no?"]);
         expect(held(m1)[0]?.options).toEqual([
             { choice: "yes", outcome: "go ahead as asked" },
             { choice: "no", outcome: "leave it as it is" },
@@ -124,6 +124,7 @@ describe("a peer message asking for the user's word", () => {
         m2.ok([
             "talk",
             "m1",
+            "--for-user",
             "## Question\n\nRestart the stack?\n1. now => restart\n2. later => wait\nRecommended: now",
         ]);
         expect(held(m1)[1]).toMatchObject({
@@ -249,15 +250,18 @@ describe("a jawan brief sent by talk", () => {
         for (const [index, words] of PARTS.entries()) talkItem(m1, "m3", words, 60 - index);
         m1.ok(["job", "tick"]);
         expect(held(m1)).toEqual([]);
-        for (const words of PARTS) m2.ok(["talk", "m1", words]);
+        for (const words of PARTS) {
+            m2.ok(["talk", "m1", words]);
+            olderTalk(m1, "m2", words);
+        }
         expect(held(m1)).toEqual([]);
 
         // A real hold in toli's format from a peer still is, with its own options.
-        m2.ok([
-            "talk",
-            "m1",
+        olderTalk(
+            m1,
+            "m2",
             'bin/toli task hold T4 --question "Ship the app today?" --option "yes => ship" --option "no => wait"',
-        ]);
+        );
         expect(held(m1).map((task) => task.options)).toEqual([
             [
                 { choice: "yes", outcome: "ship" },
@@ -268,22 +272,22 @@ describe("a jawan brief sent by talk", () => {
 
     // T2300 round 2: a quoted template beside real options must not switch off the real question.
     test("a real question quoting the template beside it is still held with its real options", () => {
-        const { m1, m2 } = pair();
+        const { m1 } = pair();
         withProject(m1, "app");
         const TEMPLATE_LINE =
             'bin/toli task hold <T-id> --question "<plain words>" --option "<choice> => <what happens then>"';
-        m2.ok([
-            "talk",
-            "m1",
+        olderTalk(
+            m1,
+            "m2",
             `## Question\n\nRestart the app stack?\n1. now => restart\n2. later => wait\n\n## Notes\n\nThe brief said to ask with:\n\n    ${TEMPLATE_LINE}`,
-        ]);
-        m2.ok([
-            "talk",
-            "m1",
+        );
+        olderTalk(
+            m1,
+            "m2",
             `bin/toli task hold T4 --question "Ship the app today?" --option "yes => ship" --option "no => wait" (template was: ${TEMPLATE_LINE})`,
-        ]);
+        );
         // Every option a placeholder: a quoted template, which asks nothing.
-        m2.ok(["talk", "m1", `How to ask, from the brief:\n\n    ${TEMPLATE_LINE} --option "<choice> => <then>"`]);
+        olderTalk(m1, "m2", `How to ask, from the brief:\n\n    ${TEMPLATE_LINE} --option "<choice> => <then>"`);
         expect(held(m1).map((task) => [task.question, task.options])).toEqual([
             [
                 "Restart the app stack?",
@@ -305,7 +309,7 @@ describe("a jawan brief sent by talk", () => {
     // T2300 round 3 (verify probes P7-P9): a real `## Question` beside a quoted template is held whatever form its
     // options take, or with none; only a message whose question and options are all placeholders, or a brief, is not.
     test("a real question beside a quoted template is held with (1)(2), yes/no or no options", () => {
-        const { m1, m2 } = pair();
+        const { m1 } = pair();
         withProject(m1, "app");
         const TEMPLATE = [
             "## Notes",
@@ -316,16 +320,12 @@ describe("a jawan brief sent by talk", () => {
             '        --option "<choice> => <what happens then>" --option "<choice> => <what happens then>"',
         ].join("\n");
         const ask = (question: string): string => `## Question\n\n${question}\n\n${TEMPLATE}`;
-        m2.ok(["talk", "m1", ask("Which store for the app? (1) Postgres, my pick (2) SQLite")]);
-        m2.ok(["talk", "m1", ask("Drop the stale app cache? yes/no")]);
-        m2.ok(["talk", "m1", ask("What should the app's release notes lead with?")]);
-        m2.ok([
-            "talk",
-            "m1",
-            `Ship the app today? Asha's word needed.\n\n${TEMPLATE.replace("## Notes", "Template:")}`,
-        ]);
-        m2.ok(["talk", "m1", TEMPLATE.replace("## Notes", "How to ask:")]);
-        m2.ok(["talk", "m1", `TOLI_BRIEF v1 (1/2)\n\n${ask("Which store for the app? (1) Postgres (2) SQLite")}`]);
+        olderTalk(m1, "m2", ask("Which store for the app? (1) Postgres, my pick (2) SQLite"));
+        olderTalk(m1, "m2", ask("Drop the stale app cache? yes/no"));
+        olderTalk(m1, "m2", ask("What should the app's release notes lead with?"));
+        olderTalk(m1, "m2", `Ship the app today? Asha's word needed.\n\n${TEMPLATE.replace("## Notes", "Template:")}`);
+        olderTalk(m1, "m2", TEMPLATE.replace("## Notes", "How to ask:"));
+        olderTalk(m1, "m2", `TOLI_BRIEF v1 (1/2)\n\n${ask("Which store for the app? (1) Postgres (2) SQLite")}`);
         const tasks = held(m1);
         expect(tasks.map((task) => [task.question, task.options ?? []])).toEqual([
             [
@@ -382,7 +382,7 @@ describe("a peer rule or FYI that asks only for an acknowledgement", () => {
         expect(held(m1)).toEqual([]);
 
         const pick = "The app release is ready. Reply 'ship' to release it today; Reply 'wait' to hold it for Monday.";
-        m2.ok(["talk", "m1", pick]);
+        olderTalk(m1, "m2", pick);
         expect(held(m1)).toHaveLength(1);
         expect(held(m1)[0]).toMatchObject({
             question: pick,

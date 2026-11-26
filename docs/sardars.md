@@ -269,6 +269,16 @@ recorded here and forwarded to the owner too, unless the owner already reported 
 
 ### Questions for the user
 
+Every `talk` says what it is for in a `- kind:` line. By default it is `- kind: sardar`: a status ask, a chase, an
+order ("Decided by <machine> Sardar") or news for the receiving lead, who answers it with `bin/toli talk <sender>` or
+does it. toli never holds such a message for the user, whatever its words: on arrival a Sardar message whose words read
+like a question for him is refused as a hold (`not held for the user's word: <sender> sent it as a Sardar message
+...`), and `talk` warns the sender that a question only the other machine's user can answer goes with
+`bin/toli talk <machine> --for-user "<question>"`. That marks it `- kind: user-question`, the only kind of `talk`
+held for his word (a jawan brief is still never held), and the only one the compact wake marks `[needs you]`. The
+rules below read the words of a delegated task's held question, and of a peer message with no `- kind:` line (a toli
+from before kinds); for those, an order signed "Decided by <machine> Sardar" and `Reply 1-3 lines` ask nothing either.
+
 A question that asks for the user's word never waits in the inbox alone: the receiving lead's toli puts it in its
 Needs-you queue (`bin/toli needs`) on arrival. It asks for his word when it says so (`<name>'s word`, `question for
 <name>`, `needs his word`, `word needed`, `Reply <option>` with a quoted option, a number or yes/no), or, in a peer
@@ -297,13 +307,14 @@ With no first name or alias set, any capitalized name still counts as his.
   dropped, or held for something else), a new held task in its project (else the owner's, see below) carries the
   question; either way his `task answer` goes to the owner too. A task that only carries the question is done once he
   answers it, and closes by itself (done, or dropped with the owner's task) once the owner's task no longer asks it.
-- A peer message (`talk`, any message another machine sends to the inbox) becomes a new held task in the sender's
-  project: the first registered project the words name (four characters or more), else the project of the newest
-  task here delegated to or by that machine, else the only project here. The question is the message's words (its
-  `## Question` section when it has one); options are parsed when present (`--option "a => b"`, `1. a => b` lines,
-  `(1) ... (2) ...`, `Reply X to Y`, `yes/no`), with the sender's pick (`Recommended: x`, `my pick`) and what it
-  blocks (`Blocks: x`, `(blocks x)`, `blocking x`). After his answer, reply with `bin/toli talk <sender> "<answer>"`
-  (the task's note says so). With no project to put it in, the message stays in the inbox and the delivery says so.
+- A peer message that asks for his word (`talk --for-user`, or with no `- kind:` line, its words) becomes a new held
+  task in the sender's project: the first registered project the words name (four characters or more), else the
+  project of the newest task here delegated to or by that machine, else the only project here. The question is the
+  message's words (its `## Question` section when it has one); options are parsed when present (`--option "a => b"`,
+  `1. a => b` lines, `(1) ... (2) ...`, `Reply X to Y`, `yes/no`), with the sender's pick (`Recommended: x`,
+  `my pick`) and what it blocks (`Blocks: x`, `(blocks x)`, `blocking x`). After his answer, reply with
+  `bin/toli talk <sender> "<answer>"` (the task's note says so). With no project to put it in, the message stays in
+  the inbox and the delivery says so.
 
 Each sender's question is held once (`state/word-holds.json`, kept 60 days): a reminder repeating it, or the same
 question after his `task answer`, holds nothing new. The minute tick also reads the `message from <machine>` items

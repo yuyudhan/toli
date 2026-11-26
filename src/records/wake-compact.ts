@@ -2,6 +2,7 @@
 // line per item or group instead of every body, so the lead's chat stays on what the user is reading. Bodies stay in
 // their files; the lead reads one only when it acts on it.
 import { basename, dirname, relative } from "node:path";
+import { talkKind } from "./talk-kind.ts";
 import type { WakeItem } from "./wake.ts";
 
 /** Characters a summary keeps; the rest is in the item's file. */
@@ -134,6 +135,17 @@ function needsYou(title: string, body: string, names: string[]): boolean {
     return false;
 }
 
+/**
+ * Whether a `talk` message needs the user by its `- kind:` line: a `user-question` does, a `sardar` message (a status
+ * ask, a chase, an order) is the lead's to answer or do and never does; null for any other item or a message with no
+ * kind, which needsYou reads.
+ */
+function messageNeedsYou(item: WakeItem, title: string): boolean | null {
+    if (item.kind !== "inbox" || !MESSAGE.test(title)) return null;
+    const kind = talkKind(item.body);
+    return kind === null ? null : kind === "user-question";
+}
+
 function parse(item: WakeItem, names: string[]): Parsed {
     const name = basename(item.path, ".md");
     const source = item.kind === "job" ? "job" : name.slice(item.stamp.length + 1) || "toli";
@@ -147,7 +159,7 @@ function parse(item: WakeItem, names: string[]): Parsed {
         title,
         lead: leadParagraph(item.body),
         peer: /^- via: peer \S+ \(fingerprint [0-9a-f]+\)$/m.test(item.body),
-        needsYou: needsYou(title, item.body, names),
+        needsYou: messageNeedsYou(item, title) ?? needsYou(title, item.body, names),
     };
 }
 

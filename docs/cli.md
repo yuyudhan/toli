@@ -108,7 +108,7 @@ the reason on stderr, 2 an unknown command or, for `pick`, no machine reachable 
     task link <id> <machine>/T<n> | escalate <machine>/T<n> | handback <id> --reason "..." [--full] | rehome <machine>/T<n> [--reason "..."]
     delegate <machine> "<title>" --brief <file> [--project <p>] [--note "..."] [--for T<n>] [--shape ship|scout] [--verify] [--tier <t>] [--force] [--rail-ok]
     delegation receive|update|link [--from <machine>] (JSON on stdin)
-    talk <machine> [--run <id>] ["<words>"]
+    talk <machine> [--run <id>] [--for-user] ["<words>"]
     share "<learning>" [--to <machine>]... [--all] [--project <p>] [--source "..."] [--from-user] | share --list [--json]
     share answer <id> adopt|adapt|decline [--into learnings|preferences|notes] [--text "..."] [--note "..."]
     share receive (JSON on stdin)
@@ -150,7 +150,9 @@ forwarded to the owning machine. `delegate` hands a task to another machine's le
 backlog, and every change to it is written back onto the `--for` task here: notes, done with commit and report,
 dropped; a question wakes this lead, who answers it or `task escalate`s it to the Needs-you queue); `task link`
 attaches a delegation made without `--for`; `delegation receive|update|link` is what runs on the other side. `talk`
-attaches to a machine's lead conversation, or sends it words. `share` sends a learning to other leads, who adopt,
+attaches to a machine's lead conversation, or sends it words: for its lead to answer or do (`- kind: sardar`), or with
+`--for-user` a question for that machine's user, which it holds in its Needs-you queue (`- kind: user-question`,
+[sardars.md](sardars.md#questions-for-the-user)). `share` sends a learning to other leads, who adopt,
 adapt or decline it (the answer comes back; `share --list` shows them). `lead` manages this machine's lead service,
 which serves wakes in headless turns when no lead session is open ([sardars.md](sardars.md)); with `lead.dispatch:
 "subagents"` (`config/machine.json`, default `"spawn"`) those turns start no jawan and leave that work unread for
