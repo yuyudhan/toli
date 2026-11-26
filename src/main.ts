@@ -16,8 +16,9 @@ import { remoteCommand } from "./fleet/remote.ts";
 import { resourcesCommand } from "./fleet/resources.ts";
 import { shareCommand } from "./fleet/share.ts";
 import { talkCommand } from "./fleet/talk.ts";
-import { forgeCommand, prCommand, pushCommand } from "./forge/forge.ts";
+import { forgeCommand, pushCommand } from "./forge/forge.ts";
 import { gateCommand } from "./forge/gate-cli.ts";
+import { prCommand } from "./forge/pr.ts";
 import { guidanceCommand } from "./harness/guidance.ts";
 import { hookCommand } from "./harness/hooks.ts";
 import { modelsCommand } from "./harness/models-command.ts";
@@ -96,7 +97,7 @@ const USAGE = `usage: bin/toli <command> [args]
   gate check <project> [--task T<n>] [--sha <commit>] --recipe "<shell command>" [--json] | status <project> [--json] | stop <sha|id>
   push-log add <project> [--branch <b>] [--old <sha>] [--new <sha>] [--by <machine>] [--for T<n>] [--word "..."]
   push-log list [--json] | remove <n>
-  pr create <project> --title <t> (--body <b> | --body-file <f>) [--base <b>] [--draft] [--task T<n>]
+  pr create <project> --title <t> (--body <b> | --body-file <f>) [--base <b>] [--draft] [--head <branch>] [--update] [--task T<n>]
   pr status <project> [<id>] [--task T<n>] [--json] | list <project> [--json]
   pr merge <project> <id> [--method merge|squash|rebase]
   job add <name> --cron "<m h dom mon dow>" --prompt "<text>" [--project <p>] [--machine <m>] [--shape scout|ship] [--tier light|standard|deep] [--max-minutes <n>|none]
@@ -229,10 +230,7 @@ const COMMANDS: Record<string, (argv: string[]) => number | Promise<number>> = {
         pushLogCommand(argv);
         return 0;
     },
-    pr: async (argv) => {
-        await prCommand(argv);
-        return 0;
-    },
+    pr: prCommand,
     job: async (argv) => {
         await jobCommand(argv);
         return 0;

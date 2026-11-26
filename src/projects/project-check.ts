@@ -110,18 +110,18 @@ export function coverText(cover: CheckCover): string {
 }
 
 /**
- * Refuse to open a PR/MR of `project` from `dir` unless its declared check passed on the tree of HEAD (the commit the
- * PR shows); warn when it declares none.
+ * Refuse to open a PR/MR of `project` from `dir` unless its declared check passed on the tree of `rev` (HEAD, or the
+ * named head branch's tip; the commit the PR shows); warn when it declares none.
  */
-export function requireHeadCheck(project: string, dir: string, hint: string): void {
+export function requireHeadCheck(project: string, dir: string, hint: string, rev = "HEAD"): void {
     const recipe = declaredCheck(project);
     if (recipe === undefined) return;
     if (recipe === null) {
         warnNoCheck(project, "pull request");
         return;
     }
-    const sha = headSha(dir);
-    const tree = treeSha(dir);
+    const sha = headSha(dir, rev);
+    const tree = treeSha(dir, rev);
     if (provenPass(readRecord(recordFile(project, tree, recipe)), project, tree, recipe)) return;
     throw new ToliError(
         `refusing: ${project}'s declared check \`${recipe}\` has not passed on HEAD ${short(sha)} (tree ` +

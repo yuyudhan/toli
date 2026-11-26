@@ -4,25 +4,15 @@ import { join } from "node:path";
 import { Args } from "../core/args.ts";
 import { currentBranch, git, gitOk, headSha, isGitRepo } from "../core/git.ts";
 import { paths } from "../core/paths.ts";
-import { addressName } from "../core/persona.ts";
 import { out, platform, printJson, run, runInherit, ToliError, warn } from "../core/util.ts";
 import { runCheckInSlot } from "../fleet/check-slot.ts";
 import { activeHookPath, lightPushCondition } from "../projects/hooks.ts";
 import { requirePushHooks } from "../projects/hooks-gates.ts";
-import { checkHint, requireHeadCheck } from "../projects/project-check.ts";
-import { type Forge, findProject, type Project, projectCloneDir } from "../projects/projects.ts";
+import { type Forge, findProject, type Project } from "../projects/projects.ts";
 import { workDir } from "../projects/workspace.ts";
 import { appendPush, pushAttribution, pushLine } from "../records/push-log.ts";
 import { BitbucketClient, bitbucketCredentials, bitbucketCredentialsHelp } from "./bitbucket.ts";
-import {
-    type ForgeClient,
-    GhClient,
-    GlabClient,
-    MERGE_METHODS,
-    type MergeMethod,
-    type PrStatus,
-    type PrSummary,
-} from "./cli.ts";
+import { type ForgeClient, GhClient, GlabClient } from "./cli.ts";
 import { parseGateWait } from "./gate.ts";
 import { pushGates, slotFreePushSha } from "./gate-hook.ts";
 import { requireBranch, requirePushAuthority, requirePushCheckout } from "./push-checkout.ts";
@@ -284,111 +274,4 @@ export async function pushCommand(argv: string[]): Promise<void> {
         return;
     }
     out(`push log: ${pushLine(appendPush({ project, branch, old, new: pushed, ...attribution }))}`);
-}
-
-/** Refuse unless origin has `branch` and it contains the local HEAD; `pushHint` names the push command to run. */
-function requirePushed(dir: string, pushHint: string, branch: string): void {
-    const remote = git(dir, ["ls-remote", "--heads", "origin", `refs/heads/${branch}`]);
-    if (remote.code !== 0)
-        throw new ToliError(`git ls-remote origin failed: ${(remote.stderr || remote.stdout).trim()}`);
-    const remoteSha = remote.stdout.trim().split(/\s+/)[0] ?? "";
-    const push = `run ${pushHint} first (only with ${addressName()}'s word to push, or the project's standing push grant)`;
-    if (remoteSha === "") throw new ToliError(`refusing: branch ${branch} is not on origin; ${push}`);
-    const head = headSha(dir);
-    if (remoteSha !== head && git(dir, ["merge-base", "--is-ancestor", head, remoteSha]).code !== 0)
-        throw new ToliError(`refusing: origin/${branch} does not contain local HEAD ${head.slice(0, 12)}; ${push}`);
-}
-
-function statusLines(pr: PrStatus): string[] {
-    const mergeable = pr.mergeable === null ? "unknown" : pr.mergeable ? "yes" : "no";
-    return [
-        `#${pr.id} ${pr.title}`,
-        `state: ${pr.state}${pr.draft ? " (draft)" : ""}`,
-        `branches: ${pr.source} -> ${pr.target}`,
-        `mergeable: ${mergeable}${pr.mergeDetail ? ` (${pr.mergeDetail})` : ""}`,
-        `ci: ${pr.ci}`,
-        ...pr.checks.map((check) => `  ${check.state} ${check.name}`),
-        `url: ${pr.url}`,
-    ];
-}
-
-function summaryLine(pr: PrSummary): string {
-    return `#${pr.id}\t${pr.state}${pr.draft ? " (draft)" : ""}\t${pr.source} -> ${pr.target}\t${pr.title}\t${pr.url}`;
-}
-
-async function prCreate(argv: string[]): Promise<void> {
-    const args = new Args(argv, { values: ["title", "body", "body-file", "base", TASK_FLAG], booleans: ["draft"] });
-    args.maxPositional(1);
-    const project = findProject(args.pos(0, "project"));
-    const work = workDir(project.name, args.str(TASK_FLAG));
-    const dir = work.dir;
-    const title = args.str("title");
-    if (!title) throw new ToliError("pr create needs --title <title>");
-    const bodyText = args.str("body");
-    const bodyFile = args.str("body-file");
-    if ((bodyText === undefined) === (bodyFile === undefined))
-        throw new ToliError("pr create needs exactly one of --body <text> or --body-file <file>");
-    if (bodyFile !== undefined && !existsSync(bodyFile)) throw new ToliError(`--body-file ${bodyFile} does not exist`);
-    const body = bodyText ?? readFileSync(bodyFile as string, "utf8");
-    const branch = requireBranch(work, "open a pull request");
-    const target = projectForge(project);
-    requirePushed(dir, `bin/toli push ${project.name}${work.task === null ? "" : ` --task ${work.task.id}`}`, branch);
-    requireHeadCheck(project.name, dir, checkHint(project.name, work.task?.id));
-    const base = args.str("base") ?? work.task?.workspace?.base ?? undefined;
-    const url = await clientFor(target, dir).create({
-        title,
-        body,
-        head: branch,
-        draft: args.bool("draft"),
-        ...(base === undefined ? {} : { base }),
-    });
-    out(url);
-}
-
-async function prStatus(argv: string[]): Promise<void> {
-    const args = new Args(argv, { booleans: ["json"], values: [TASK_FLAG] });
-    args.maxPositional(2);
-    const project = findProject(args.pos(0, "project"));
-    const work = workDir(project.name, args.str(TASK_FLAG));
-    const id = args.positional[1];
-    const ref =
-        id !== undefined ? { id } : { branch: requireBranch(work, "find the pull request of the current branch") };
-    const status = await clientFor(projectForge(project), work.dir).status(ref);
-    if (args.bool("json")) printJson(status);
-    else out(statusLines(status).join("\n"));
-}
-
-async function prList(argv: string[]): Promise<void> {
-    const args = new Args(argv, { booleans: ["json"] });
-    args.maxPositional(1);
-    const project = findProject(args.pos(0, "project"));
-    const prs = await clientFor(projectForge(project), projectCloneDir(project.name)).list();
-    if (args.bool("json")) printJson(prs);
-    else out(prs.length === 0 ? "no open pull requests" : prs.map(summaryLine).join("\n"));
-}
-
-async function prMerge(argv: string[]): Promise<void> {
-    const args = new Args(argv, { values: ["method"] });
-    args.maxPositional(2);
-    const project = findProject(args.pos(0, "project"));
-    const id = args.pos(1, "id");
-    const method = args.str("method");
-    if (method !== undefined && !(MERGE_METHODS as readonly string[]).includes(method))
-        throw new ToliError(`--method must be one of ${MERGE_METHODS.join(", ")}`);
-    const client = clientFor(projectForge(project), projectCloneDir(project.name));
-    out(await client.merge(id, method as MergeMethod | undefined));
-}
-
-const PR_SUBCOMMANDS: Record<string, (argv: string[]) => Promise<void>> = {
-    create: prCreate,
-    status: prStatus,
-    list: prList,
-    merge: prMerge,
-};
-
-export async function prCommand(argv: string[]): Promise<void> {
-    const [sub, ...rest] = argv;
-    const handler = sub !== undefined && Object.hasOwn(PR_SUBCOMMANDS, sub) ? PR_SUBCOMMANDS[sub] : undefined;
-    if (!handler) throw new ToliError("usage: toli pr create|status|list|merge <project> ...");
-    await handler(rest);
 }

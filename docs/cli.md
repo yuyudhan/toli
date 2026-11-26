@@ -205,7 +205,7 @@ verifies of them, and `delegate` to it warns, naming the next machine by queue, 
     gate check <project> [--task T<n>] [--sha <commit>] --recipe "<shell command>" [--json] | status <project> [--json] | stop <sha|id>
     push-log add <project> [--branch <b>] [--old <sha>] [--new <sha>] [--by <machine>] [--for T<n>] [--word "..."]
     push-log list [--json] | remove <n>
-    pr create <project> --title <t> (--body <b> | --body-file <f>) [--base <b>] [--draft] [--task T<n>]
+    pr create <project> --title <t> (--body <b> | --body-file <f>) [--base <b>] [--draft] [--head <branch>] [--update] [--task T<n>]
     pr status <project> [<id>] [--task T<n>] [--json] | list <project> [--json]
     pr merge <project> <id> [--method merge|squash|rebase]
 

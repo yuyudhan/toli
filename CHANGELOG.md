@@ -94,6 +94,11 @@ one. See docs/releasing.md.
 
 ### Fixed
 
+- `bin/toli pr create` no longer re-titles or edits an existing pull request when the checkout is on another branch
+  than the one meant: it refuses, naming the open pull request's URL and head, when one is already open from that
+  head (GitHub, GitLab and Bitbucket), and edits it only with `--update`, which says so. `--head <branch>` opens the
+  pull request from the named branch whatever the checkout has checked out; a branch that exists neither locally nor
+  on origin is refused (docs/delivery.md "Forges, push, and pull requests").
 - An interactive lead (Sardar) can no longer sit in a blocking `wait` while its wakes pile up: the wakes its omp
   extension takes during a tool call queue behind it, so a lead waiting on its jawans read no inbox until the wait
   returned. The lead guard now refuses the lead's `wait` and tells it to end its turn, so each result starts the next

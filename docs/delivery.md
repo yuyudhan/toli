@@ -82,19 +82,26 @@ Toli reads that `.env` itself and never hands it on: every Bun toli starts runs 
                                                        # `<sha>:refs/heads/<x>` needs --branch <x>)
     bin/toli push-log list [--json]                    # numbered entries
     bin/toli push-log remove <n>                       # drop wrong entry n
-    bin/toli pr create <project> --title <t> (--body <b> | --body-file <f>) [--base <b>] [--draft] [--task T<n>]
+    bin/toli pr create <project> --title <t> (--body <b> | --body-file <f>) [--base <b>] [--draft] [--head <branch>]
+                       [--update] [--task T<n>]
     bin/toli pr status <project> [<id>] [--task T<n>] [--json]   # state, mergeable, CI/pipeline, URL
     bin/toli pr list <project> [--json]
     bin/toli pr merge <project> <id> [--method merge|squash|rebase]
 
 `push` refuses without `--word` (the user's word for this push, quoted) unless the project has a standing push grant
 on the machine whose clone pushes (`bin/toli project set <p> --standing-push yes` there); nothing is pushed. It also
-refuses a detached HEAD. `pr create` refuses until the current branch is on origin and contains local HEAD, then prints
-the PR/MR URL. `--task` runs the command in the task's workspace.
+refuses a detached HEAD. `pr create` opens the pull request from `--head <branch>`, else from the current branch (the
+task's branch with `--task`); a named head may be checked out or not, and must exist locally or on origin. It refuses
+until that branch is on origin and contains its local commits (local HEAD for the current branch), then prints the
+PR/MR URL. When a pull request from that head is already open, `pr create` refuses and names its URL and head, so a
+checkout on the wrong branch never re-titles someone else's PR; `--update` edits that open one's title, body and
+(with `--base`) base instead, and prints `updated pull request #<id>`. `--update` keeps its draft state. `--task` runs
+the command in the task's workspace.
 
 A project's declared build check ([projects.md](projects.md#build-check)) gates both: every branch `push` runs it as
 a gate on HEAD's tree before any `--gate` recipe, and pushes exactly the commit it passed on; `pr create` refuses
-until it passed on the tree of local HEAD (the push leaves that pass, so the PR needs no rerun). A project that
+until it passed on the tree of the pull request's head (local HEAD, or the named `--head` branch's tip; the push leaves
+that pass, so the PR needs no rerun). A project that
 declares none pushes and opens PRs with a `WARNING: <p> declares no build check` line.
 
 ## Gates: long checks run once per tree

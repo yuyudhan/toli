@@ -60,7 +60,9 @@ beforeAll(() => {
                     next: `${api}/repositories/ws/app/commit/abc123/statuses?pagelen=100&page=2`,
                 });
             if (url.pathname === `${repo}/pullrequests` && url.searchParams.get("q"))
-                return Response.json({ values: [pr(5, "feature")] });
+                return Response.json({
+                    values: url.searchParams.get("q")?.includes('"feature"') ? [pr(5, "feature")] : [],
+                });
             if (url.pathname === `${repo}/pullrequests`)
                 return Response.json({ values: [pr(5, "feature"), pr(6, "fix")] });
             return Response.json({ error: { message: "unexpected" } }, { status: 500 });
@@ -154,6 +156,35 @@ describe("Bitbucket Cloud client", () => {
         expect(status.id).toBe("5");
         const query = new URL(`http://x${requests[0]?.path}`).searchParams.get("q");
         expect(query).toBe('source.branch.name="feature" AND state="OPEN"');
+    });
+
+    test("finds the open pull request from a head branch, or none", async () => {
+        useStub();
+        const client = new BitbucketClient("ws/app");
+        expect(await client.openFrom("feature")).toMatchObject({ id: "5", source: "feature" });
+        expect(await client.openFrom("other")).toBeNull();
+        const query = new URL(`http://x${requests[1]?.path}`).searchParams.get("q");
+        expect(query).toBe('source.branch.name="other" AND state="OPEN"');
+    });
+
+    test("updates a pull request's title, description and destination in place", async () => {
+        useStub();
+        const url = await new BitbucketClient("ws/app").update("5", {
+            title: "New",
+            body: "New body.",
+            head: "feature",
+            base: "main",
+            draft: false,
+        });
+        expect(url).toBe("https://bitbucket.org/ws/app/pull-requests/5");
+        expect(requests).toEqual([
+            {
+                method: "PUT",
+                path: "/2.0/repositories/ws/app/pullrequests/5",
+                auth: BASIC,
+                body: { title: "New", description: "New body.", destination: { branch: { name: "main" } } },
+            },
+        ]);
     });
 
     test("lists open pull requests", async () => {

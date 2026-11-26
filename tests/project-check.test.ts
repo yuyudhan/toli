@@ -224,7 +224,10 @@ describe("bin/toli push and pr create run or require the declared check on HEAD'
         const { box, dir } = pushable();
         box.ok(["push", "app"]);
         const command = declareBuild(box);
-        box.stub("gh", 'case "$1 $2" in "auth status") exit 0;; "pr create") echo https://example.test/pr/1;; esac');
+        box.stub(
+            "gh",
+            'case "$1 $2" in "auth status") exit 0;; "pr list") echo "[]";; "pr create") echo https://example.test/pr/1;; esac',
+        );
         box.git(dir, ["remote", "set-url", "origin", "https://github.com/acme/app.git"]);
         box.git(dir, [
             "config",
@@ -238,6 +241,35 @@ describe("bin/toli push and pr create run or require the declared check on HEAD'
         expect(refused.stderr).toContain("bin/toli project check app");
         box.ok(CHECK);
         expect(box.ok(create)).toBe("https://example.test/pr/1");
+    });
+
+    test("pr create --head requires the check on the named head's tree, not the checkout's", () => {
+        const { box, dir } = pushable();
+        box.ok(["push", "app"]);
+        const command = declareBuild(box);
+        box.stub(
+            "gh",
+            'case "$1 $2" in "auth status") exit 0;; "pr list") echo "[]";; "pr create") echo https://example.test/pr/2;; esac',
+        );
+        box.git(dir, ["remote", "set-url", "origin", "https://github.com/acme/app.git"]);
+        box.git(dir, [
+            "config",
+            `url.${join(box.root, ".origin", "app.git")}.insteadOf`,
+            "https://github.com/acme/app.git",
+        ]);
+        box.ok(CHECK);
+        box.git(dir, ["switch", "-c", "other"]);
+        commitFile(box, dir, "o.txt");
+        box.git(dir, ["push", "origin", "other"]);
+        box.git(dir, ["switch", "feature"]);
+        const create = ["pr", "create", "app", "--head", "other", "--title", "T", "--body", "B"];
+        const refused = box.toli(create);
+        expect(refused.code).toBe(1);
+        expect(refused.stderr).toContain(`app's declared check \`${command}\` has not passed on HEAD`);
+        box.git(dir, ["switch", "other"]);
+        box.ok(CHECK);
+        box.git(dir, ["switch", "feature"]);
+        expect(box.ok(create)).toBe("https://example.test/pr/2");
     });
 
     test("push without a declared check warns loudly and still pushes", () => {

@@ -234,12 +234,31 @@ export class BitbucketClient implements ForgeClient {
         return this.summary(pr).url;
     }
 
-    private async findByBranch(branch: string): Promise<Json> {
+    /** The raw open pull request whose source branch is `branch`, if any. */
+    private async openPr(branch: string): Promise<Json | undefined> {
         const query = encodeURIComponent(`source.branch.name="${branch.replace(/"/g, '\\"')}" AND state="OPEN"`);
         const page = await this.request("GET", `/pullrequests?q=${query}`);
-        const first = field<Json[]>(page, "values")?.[0];
-        if (!first) throw new ToliError(`no open Bitbucket pull request from branch ${branch}`);
-        return first;
+        return field<Json[]>(page, "values")?.[0];
+    }
+
+    async openFrom(head: string): Promise<PrSummary | null> {
+        const pr = await this.openPr(head);
+        return pr === undefined ? null : this.summary(pr);
+    }
+
+    async update(id: string, req: PrCreate): Promise<string> {
+        const pr = await this.request("PUT", `/pullrequests/${encodeURIComponent(id)}`, {
+            title: req.title,
+            description: req.body,
+            ...(req.base === undefined ? {} : { destination: { branch: { name: req.base } } }),
+        });
+        return this.summary(pr).url;
+    }
+
+    private async findByBranch(branch: string): Promise<Json> {
+        const pr = await this.openPr(branch);
+        if (pr === undefined) throw new ToliError(`no open Bitbucket pull request from branch ${branch}`);
+        return pr;
     }
 
     async status(ref: PrRef): Promise<PrStatus> {

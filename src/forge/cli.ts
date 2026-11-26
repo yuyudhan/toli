@@ -31,6 +31,10 @@ export type PrStatus = PrSummary & {
 
 export type ForgeClient = {
     create(req: PrCreate): Promise<string>;
+    /** The open pull request whose source branch is `head`, or null when there is none. */
+    openFrom(head: string): Promise<PrSummary | null>;
+    /** Set an existing pull request's title, body and (when given) base; returns its URL. */
+    update(id: string, req: PrCreate): Promise<string>;
     status(ref: PrRef): Promise<PrStatus>;
     list(): Promise<PrSummary[]>;
     merge(id: string, method: MergeMethod | undefined): Promise<string>;
@@ -128,6 +132,26 @@ export class GhClient implements ForgeClient {
         return lastUrl(output);
     }
 
+    async openFrom(head: string): Promise<PrSummary | null> {
+        const args = ["pr", "list", "--head", head, "--state", "open", "--json", GH_FIELDS];
+        const first = parseJson<Json[]>(this.gh(args), "gh pr list")[0];
+        return first === undefined ? null : this.summary(first);
+    }
+
+    async update(id: string, req: PrCreate): Promise<string> {
+        const output = this.gh([
+            "pr",
+            "edit",
+            id,
+            "--title",
+            req.title,
+            "--body",
+            req.body,
+            ...(req.base === undefined ? [] : ["--base", req.base]),
+        ]);
+        return lastUrl(output);
+    }
+
     async status(ref: PrRef): Promise<PrStatus> {
         const fields = `${GH_FIELDS},mergeable,mergeStateStatus,statusCheckRollup`;
         const pr = parseJson<Json>(this.gh(["pr", "view", ref.id ?? ref.branch, "--json", fields]), "gh pr view");
@@ -209,6 +233,26 @@ export class GlabClient implements ForgeClient {
             this.path,
             ...(req.base === undefined ? [] : ["--target-branch", req.base]),
             ...(req.draft ? ["--draft"] : []),
+        ]);
+        return lastUrl(output);
+    }
+
+    async openFrom(head: string): Promise<PrSummary | null> {
+        const args = ["mr", "list", "--source-branch", head, "-F", "json"];
+        const first = parseJson<Json[]>(this.glab(args), "glab mr list")[0];
+        return first === undefined ? null : this.summary(first);
+    }
+
+    async update(id: string, req: PrCreate): Promise<string> {
+        const output = this.glab([
+            "mr",
+            "update",
+            id,
+            "--title",
+            req.title,
+            "--description",
+            req.body,
+            ...(req.base === undefined ? [] : ["--target-branch", req.base]),
         ]);
         return lastUrl(output);
     }
