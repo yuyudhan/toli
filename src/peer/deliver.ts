@@ -9,12 +9,12 @@ import { renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { configuredPullOnly, loadMachine } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
-import { isJsonObject, now, runAsync, warn } from "../core/util.ts";
+import { isJsonObject, now, runAsync, ToliError, warn } from "../core/util.ts";
 import type { OutboxItem } from "../jobs/outbox.ts";
 import { cancelItems, itemsFor } from "../jobs/outbox-admin.ts";
 import type { Queued } from "../jobs/outbox-queue.ts";
 import { notePuller } from "../jobs/pull.ts";
-import { controlEnvelope, postPeer, recordStat, Unreachable } from "./client.ts";
+import { type Answer, controlEnvelope, postPeer, recordStat, Unreachable } from "./client.ts";
 import { type Envelope, type Receipt, sealEnvelope } from "./envelope.ts";
 import { loadIdentity } from "./identity.ts";
 import { heldFor } from "./relay.ts";
@@ -271,12 +271,21 @@ routes.set("POST /v1/status", async (request, context) => {
     return new Response(result.stdout, { headers: { "content-type": "application/json" } });
 });
 
-/** `bin/toli peer ask <peer> status`: that machine's `resources --json`, over HTTPS, within `budgetMs` if given. */
+/**
+ * `bin/toli peer ask <peer> status`: that machine's `resources --json`, over HTTPS, within `budgetMs` if given. Every
+ * failure is a ToliError of one line: the peer is offline, timed out, refused, or gave a bad answer (T3012).
+ */
 export async function askStatus(
     peer: Peer,
     budgetMs?: number,
 ): Promise<{ value: Record<string, unknown>; ms: number }> {
-    const answer = await postPeer(peer, "/v1/status", controlEnvelope(peer, "status", {}), budgetMs);
+    let answer: Answer;
+    try {
+        answer = await postPeer(peer, "/v1/status", controlEnvelope(peer, "status", {}), budgetMs);
+    } catch (error) {
+        if (!(error instanceof Unreachable)) throw error;
+        throw new ToliError(`${peer.name} ${error.timedOut ? "timed out" : "is offline"}: ${error.message}`);
+    }
     recordStat({
         peer: peer.name,
         id: "status",
@@ -285,8 +294,14 @@ export async function askStatus(
         ms: answer.ms,
         outcome: String(answer.status),
     });
-    if (answer.status !== 200)
-        throw new Error(`${peer.name} answered ${answer.status}: ${String(answer.value.error ?? "")}`);
+    if (answer.status !== 200) {
+        const reason = answer.value.error;
+        if (typeof reason !== "string" || reason === "")
+            throw new ToliError(`${peer.name} gave a bad answer: HTTP ${answer.status}`);
+        throw new ToliError(`${peer.name} answered ${answer.status}: ${reason}`);
+    }
+    if (typeof answer.value.available !== "boolean")
+        throw new ToliError(`${peer.name} gave a bad answer: not a status report`);
     return { value: answer.value, ms: answer.ms };
 }
 

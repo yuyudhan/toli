@@ -22,8 +22,17 @@ export const QUICK_MS = 5_000;
 
 export type Answer = { status: number; value: Record<string, unknown>; addr: string; ms: number };
 
-/** Why no address of a peer answered. */
-export class Unreachable extends Error {}
+/** Why no address of a peer answered; `timedOut` when every address ran out of time rather than being refused. */
+export class Unreachable extends Error {
+    readonly timedOut: boolean;
+
+    constructor(message: string, timedOut = false) {
+        super(message);
+        this.timedOut = timedOut;
+    }
+}
+
+const NO_HANDSHAKE = "no TLS handshake within";
 
 /**
  * Whether a TLS handshake with `addr` completes against the peer's pinned certificate within `connectMs` (fetch has
@@ -38,7 +47,7 @@ async function handshakes(addr: string, cert: string, connectMs: number): Promis
     const socket = connect({ host, port, ca: cert, servername: TLS_NAME });
     const timer = setTimeout(() => {
         socket.destroy();
-        resolve(`no TLS handshake within ${connectMs / 1000} s`);
+        resolve(`${NO_HANDSHAKE} ${connectMs / 1000} s`);
     }, connectMs);
     socket.once("secureConnect", () => {
         clearTimeout(timer);
@@ -62,6 +71,7 @@ async function handshakes(addr: string, cert: string, connectMs: number): Promis
  */
 export async function postPeer(peer: Peer, path: string, body: unknown, budgetMs?: number): Promise<Answer> {
     const errors: string[] = [];
+    let timeouts = 0;
     const deadline = budgetMs === undefined ? undefined : performance.now() + budgetMs;
     const started = performance.now();
     const probes = peer.addrs.map((addr) => handshakes(addr, peer.cert, Math.min(CONNECT_MS, budgetMs ?? CONNECT_MS)));
@@ -69,11 +79,13 @@ export async function postPeer(peer: Peer, path: string, body: unknown, budgetMs
         const closed = await probes[index];
         if (closed !== null) {
             errors.push(`${addr}: ${closed}`);
+            if (closed?.startsWith(NO_HANDSHAKE) === true) timeouts += 1;
             continue;
         }
         const left = deadline === undefined ? REQUEST_MS : Math.round(deadline - performance.now());
         if (left <= 0) {
             errors.push(`${addr}: not tried, ${budgetMs} ms spent`);
+            timeouts += 1;
             continue;
         }
         const answerMs = left;
@@ -101,9 +113,11 @@ export async function postPeer(peer: Peer, path: string, body: unknown, budgetMs
             return { status: response.status, value: isJsonObject(value) ? value : {}, addr, ms };
         } catch (error) {
             errors.push(`${addr}: ${error instanceof Error ? error.message : String(error)}`);
+            if (error instanceof Error && error.name === "TimeoutError") timeouts += 1;
         }
     }
-    throw new Unreachable(errors.length === 0 ? `${peer.name} has no known address` : errors.join("; "));
+    if (errors.length === 0) throw new Unreachable(`${peer.name} has no known address`);
+    throw new Unreachable(errors.join("; "), timeouts === errors.length);
 }
 
 function preferAddr(name: string, addr: string): void {
