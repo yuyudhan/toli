@@ -85,6 +85,11 @@ export type Task = {
     answeredAt?: string;
     report?: string;
     commit?: string;
+    /**
+     * Why the task was dropped (`task drop --reason`, or a `task handback`'s reason); cleared when it opens again, so
+     * it is only ever set on a dropped task.
+     */
+    dropReason?: string;
     /** The jawan working on it: a harness agent id (`task start --agent`) or a `bin/toli spawn` run id. */
     agent?: string;
     /** When `agent` was last recorded; a run that finished after it is the recorded jawan's (src/records/stale.ts). */
@@ -138,6 +143,8 @@ export function updateTask(id: string, fn: (task: Task) => void): Task {
         if (!task) throw new ToliError(`unknown task "${id}"`);
         const copy = structuredClone(task);
         fn(task);
+        // Every way a dropped task opens again (start --reopen, a hold, a new delegation for it) leaves its old reason.
+        if (task.status !== "dropped") delete task.dropReason;
         task.updatedAt = now().toISOString();
         return { before: copy, after: { ...task } };
     });
@@ -360,7 +367,7 @@ export function taskCommand(argv: string[]): Promise<void> | undefined {
             break;
         default:
             throw new ToliError(
-                "usage: toli task add|list|start|wait|done|hold|answer|drop|pin|unpin|link|escalate|show",
+                "usage: toli task add|list|start|wait|done|hold|answer|drop|note|pin|unpin|link|escalate|show",
             );
     }
 }

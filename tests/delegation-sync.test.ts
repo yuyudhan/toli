@@ -70,13 +70,16 @@ describe("delegated tasks write back to the --for task", () => {
         const [item] = items;
         expect(item?.title.length).toBeLessThanOrEqual(200);
         expect(item?.title).toStartWith("m2/T1 done: www");
-        // The stored title is never cut: the update carries it whole.
+        // The status update's title is clipped with an ellipsis; the stored title is never cut: the update carries it
+        // whole.
         const update = JSON.parse(item?.body ?? "{}") as { task: { title: string }; message: { title: string } };
         expect(update.task.title).toBe(long);
-        expect(update.message.title).toBe(`m2/T1 done: ${long}`);
+        expect(update.message.title).toBe(`${`m2/T1 done: ${long}`.slice(0, 199)}…`);
+        expect(item?.title).toBe(update.message.title);
         up("m1");
         m2.ok(["job", "tick"]);
         expect(parent(m1)).toMatchObject({ status: "done", commit: "c0ffee" });
+        expect(inbox(m1).filter((entry) => entry.title === update.message.title)).toHaveLength(1);
     });
 
     test("a task delegated twice is done only when both are", () => {

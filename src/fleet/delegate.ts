@@ -38,7 +38,10 @@ import { type FleetEntry, localResources } from "./resources.ts";
 const ACCEPTED = /^delegation-accepted (\S+) (created|existing)$/m;
 /** The receiver's line when it handed a new task back at once (a ship task for a project it marked verify-only). */
 const HANDED_BACK = /^delegation-handed-back (.+)$/m;
-/** The outbox title of a delegation: the receiver refuses one over TITLE_MAX characters (src/peer/envelope.ts). */
+/**
+ * The outbox title of a delegation: the receiver refuses one over TITLE_MAX characters (src/peer/envelope.ts), so a
+ * longer title goes trimmed to DELEGATION_TITLE_MAX with an ellipsis, and whole in the note.
+ */
 const TITLE_PREFIX = "delegate ";
 const DELEGATION_TITLE_MAX = TITLE_MAX - TITLE_PREFIX.length;
 
@@ -210,12 +213,10 @@ export async function delegateCommand(argv: string[]): Promise<number> {
     });
     args.maxPositional(2);
     const targetName = requireName("machine", args.pos(0, "machine"));
-    const title = args.pos(1, "title").trim();
-    if (title === "") throw new ToliError("delegate needs a task title");
-    if (title.length > DELEGATION_TITLE_MAX)
-        throw new ToliError(
-            `the title is ${title.length} characters; a delegation title takes at most ${DELEGATION_TITLE_MAX} (the receiver refuses longer ones)`,
-        );
+    const given = args.pos(1, "title").trim();
+    if (given === "") throw new ToliError("delegate needs a task title");
+    const trimmed = given.length > DELEGATION_TITLE_MAX;
+    const title = trimmed ? `${given.slice(0, DELEGATION_TITLE_MAX - 1)}…` : given;
     const self = loadMachine().name;
     if (targetName === self)
         throw new ToliError(
@@ -243,7 +244,14 @@ export async function delegateCommand(argv: string[]): Promise<number> {
         throw new ToliError("--verify is ship work's check: it goes with --shape ship (or no --shape)");
     const force = args.bool("force");
     const tier = parseOptionalTier(args.str("tier"));
-    const note = args.str("note");
+    const givenNote = args.str("note");
+    const note = trimmed
+        ? [`full title: ${given}`, ...(givenNote === undefined ? [] : [givenNote])].join("\n")
+        : givenNote;
+    if (trimmed)
+        warn(
+            `the title is ${given.length} characters; it goes trimmed to ${DELEGATION_TITLE_MAX} (the receiver refuses longer), and whole in the task's note`,
+        );
     const url = project === undefined ? undefined : loadProjects().find((entry) => entry.name === project)?.url;
     const delegation: Delegation = {
         id: `${self}-${stamp()}`,

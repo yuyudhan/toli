@@ -17,6 +17,11 @@ one. See docs/releasing.md.
   branch's open PR, and could have been re-titled by `--update`) (docs/delivery.md).
 - `bin/toli task show <id> [--json]` prints one task whole: its line, hold (question, options, recommendation,
   blocks), answer, wait, brief, report, commit, times and every note.
+- A dropped task says why: `bin/toli task drop <id> --reason "<why>" [--note "..."]` keeps the reason on the task
+  (`dropReason`, cleared if it opens again) and notes it as `dropped: <why>`, so a delegator reads it in the update;
+  a delegator's drop carries the reason and note to the owner it drops the work on, and `task handback` records its
+  reason the same way. `bin/toli task note <id> "<note>"` adds a note to any task. The reason shows in `task show`,
+  `task list` and `task list --json` (docs/sardars.md).
 - `bin/toli task add --shape verify` records verify work (ship shape marked verify, as `delegate --verify` does);
   `task list` shows `verify` in the shape column and `spawn --task` runs it as `--work verify`.
 - `bin/toli talk --all "<words>"` sends one message to every active paired peer's lead, each once and never to this
@@ -118,6 +123,10 @@ one. See docs/releasing.md.
 
 ### Fixed
 
+- A long task title no longer breaks the status updates back to its delegator: each update's title is clipped to 200
+  characters with an ellipsis (the task's own title travels whole), and `delegate` trims a title over 191 characters
+  with an ellipsis instead of refusing it, sending the whole title as the first line of the task's note
+  (docs/sardars.md).
 - `bin/toli commit|push|pr --task T<n>` follow a task branch re-cut in its workspace (`git switch -c <name>`, the
   old branch deleted after), as they already followed a rename: they act on the branch the workspace is on, record it
   on the task and say so on stderr. They follow it only when it carries the old branch's commits (merged or

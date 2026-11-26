@@ -51,20 +51,15 @@ describe("delegate", () => {
         expect(m1.toli(["delegate", "m2", "x"]).stderr).toContain("delegate needs --brief <file>");
     });
 
-    test("a title or brief the receiver would refuse fails here, before anything is sent or queued", () => {
+    test("a brief the receiver would refuse fails here, before anything is sent or queued", () => {
         const { m1, m2 } = pair();
-        const long = m1.toli(["delegate", "m2", "x".repeat(192), "--brief", brief(m1)]);
-        expect(long.code).toBe(1);
-        expect(long.stderr.trim()).toBe(
-            "toli: the title is 192 characters; a delegation title takes at most 191 (the receiver refuses longer ones)",
-        );
-        expect(long.stdout).toBe("");
         const big = m1.toli(["delegate", "m2", "big", "--brief", brief(m1, "x".repeat(256 * 1024))]);
         expect(big.code).toBe(1);
         expect(big.stderr).toContain("bytes; a delegation takes at most 262144 (the receiver refuses larger ones)");
         expect(existsSync(join(m1.root, "state", "outbox"))).toBe(false);
         expect(existsSync(join(m2.root, "data", "backlog.json"))).toBe(false);
         expect(m1.ok(["delegate", "m2", "y".repeat(191), "--brief", brief(m1)])).toContain("delegated to m2/T1");
+        expect(tasks(m2)[0]?.title).toBe("y".repeat(191));
     });
 
     test("a refused delegation prints only the refusal, exits non-zero and leaves nothing queued", () => {

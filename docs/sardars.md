@@ -257,8 +257,9 @@ work under a new id while the first task is still open: the same delegator, `--f
 (a lead that ran `delegate` again), or the same title for the same `--for` task (a copy queued for the tick that lands
 after a retry went through). When the target is unreachable, the delegation waits in `state/outbox/` and the minute
 tick retries it; running `delegate` again for the same work then queues no second copy. When it lands, the fleet id
-arrives here as a wake. A title over 191 characters or a delegation over 256 KiB (the receiver's limits,
-[peers.md](peers.md)) fails here before anything is sent or queued. A refusal by the receiver is final: `delegate`
+arrives here as a wake. A title over 191 characters (the receiver's limit, [peers.md](peers.md)) goes trimmed to 191
+with an ellipsis, never refused: a warning says so, and the whole title is the first line of the task's note. A
+delegation over 256 KiB fails here before anything is sent or queued. A refusal by the receiver is final: `delegate`
 prints only `not sent: <machine> refused it: <reason>`, keeps the item in `state/outbox/cancelled/` and exits
 non-zero; nothing waits for the tick.
 
@@ -380,9 +381,14 @@ is handed back to the machine that forwarded it, the delegator recorded on the t
 above records `<owner>/T<n> handed the work back: <why>` and works through the forwarder's task again, never
 receiving (or refusing) a handback for a delegation it did not make. When the forwarder had dropped its own task, the
 originator's task is queued again instead, not dropped by that earlier drop. `task drop` means the work itself is
-given up, and drops the `--for` task once every delegation of it is dropped. Delegating or linking for a done or
-dropped task reopens it (`reopened (was dropped)` in its notes), but `delegate --for` refuses delegated work this
-machine dropped or handed back: its delegator alone places that again ("One owner per task" below). A dropped
+given up, and drops the `--for` task once every delegation of it is dropped. `task drop T<n> --reason "<why>" [--note
+"..."]` says why: the reason is kept on the task (`dropReason`, shown by `task show T<n>`, `task list` and
+`task list --json`) and noted as `dropped: <why>`, so the delegator's `--for` task gets it in its notes; the
+delegator's drop sends them to each owner it drops the work on, which records them the same way, and a handback's
+reason is kept the same way. `task note T<n> "<note>"` adds a note to a task in any status. Delegating or linking
+for a done or dropped task reopens it (`reopened (was dropped)` in its notes) and clears its drop reason, but
+`delegate --for` refuses delegated work this machine dropped or handed back: its delegator alone places that again
+("One owner per task" below). A dropped
 delegation never keeps the `--for` task from being done by the others.
 
 **Dead owners.** A delegation whose owner was removed as a peer, left the fleet, or has not been heard from for 2

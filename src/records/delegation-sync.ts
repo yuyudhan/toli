@@ -340,6 +340,7 @@ export function handBack(id: string, reason: string): Task {
             throw new ToliError(`${entry.id} is ${entry.status}`);
         entry.status = "dropped";
         entry.handedBack = reason;
+        entry.dropReason = reason;
         entry.notes.push(`handed back to ${entry.delegatedBy.machine}: ${reason}`);
         delete entry.waitingOn;
     });

@@ -246,6 +246,7 @@ export function delegationReport(
         ...(forwards.length === 0 ? [] : [`- forwarded to: ${forwards.join(", ")}`]),
         ...(task.commit === undefined ? [] : [`- commit: ${task.commit}`]),
         ...(task.report === undefined ? [] : [`- report (on ${owner}): ${task.report}`]),
+        ...(task.dropReason === undefined || task.handedBack !== undefined ? [] : [`- dropped: ${task.dropReason}`]),
     ];
     if (task.handedBack !== undefined)
         lines.push(
@@ -286,7 +287,8 @@ export function delegationReport(
             : task.status === "dropped" && forwards.length > 0
               ? `forwarded to ${forwards.join(", ")}`
               : task.status;
-    return { title: `${id} ${status}: ${task.title}`, body: lines.join("\n") };
+    // Clipped to TITLE_MAX with an ellipsis, so no receiver refuses the update for its title; `task.title` stays whole.
+    return { title: fitTitle(`${id} ${status}: ${task.title}`), body: lines.join("\n") };
 }
 
 /** The update for `task` as it is now, owned by `owner`, for `to` (its delegator by default, or one above it). */
@@ -382,10 +384,7 @@ export function reportToDelegator(task: Task): void {
         }
         const update = delegationUpdate(owner, task, to);
         const id = to.machine === by.machine ? `update-${task.id}-${at}` : `update-${task.id}-${to.machine}-${at}`;
-        // The envelope title is a label within TITLE_MAX (a receiver before T2119 refuses a longer one); the update
-        // carries the task's whole title, and the receiver's inbox item is its message.title.
-        const label = fitTitle(update.message.title);
-        const sent = sendNow(owner, target, "update", label, JSON.stringify(update), id);
+        const sent = sendNow(owner, target, "update", update.message.title, JSON.stringify(update), id);
         dropOlderReports(id, to, update);
         if (sent.delivered || sent.pulled) continue;
         // A refusal is final: the item already sits in state/outbox/cancelled/, and src/records/report-refusal.ts

@@ -75,7 +75,7 @@ const USAGE = `usage: bin/toli <command> [args]
   task wait <id> --on "<what it waits on>"   (a held task stays held; "slot ..." when only a free slot here: it is queue)
   task pin <id> [--reason "..."] | unpin <id> | defer <id> --until <date|30m|2h> [--reason "..."]
   task hold <id> --question "..." --option "<choice> => <what happens then>" (2-4 times) [--recommend <n|choice>] [--blocks "..."] [--reversible] [--owner-only]
-  task answer <id|machine/T<n>|Q<n>> "<answer>" [--from <machine>] | drop <id>
+  task answer <id|machine/T<n>|Q<n>> "<answer>" [--from <machine>] | drop <id> [--reason "..."] [--note "..."] | note <id> "<note>"
   task link <id> <machine>/T<n> | escalate <machine>/T<n> | handback <id> --reason "..." [--full] | rehome <machine>/T<n> [--reason "..."]
   delegate <machine> "<title>" --brief <file>|- [--project <p>] [--note "..."] [--for T<n>] [--shape ship|scout] [--verify] [--tier <t>] [--force] [--rail-ok]
   delegation receive|update|link [--from <machine>] (JSON on stdin)

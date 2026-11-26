@@ -5,6 +5,7 @@ import type { Task } from "./backlog.ts";
 export function describeTask(task: Task): string {
     const extras: string[] = [];
     if (task.status === "held" && task.question) extras.push(`question: ${task.question}`);
+    if (task.status === "dropped" && task.dropReason) extras.push(`reason: ${task.dropReason}`);
     if (task.agent) extras.push(`agent: ${task.agent}`);
     if (task.waitingOn !== undefined) extras.push(`waiting on: ${task.waitingOn}`);
     if (task.pinned !== undefined) extras.push(task.pinned === "" ? "pinned" : `pinned: ${task.pinned}`);

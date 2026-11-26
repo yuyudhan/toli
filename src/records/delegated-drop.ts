@@ -17,6 +17,9 @@ import { describeTask } from "./task-line.ts";
 const DROP_MARK = "[toli drop] ";
 /** The dropped task's fleet id in a drop's words. */
 const DROPPED_ID = /^\[toli drop\] (\S+) /;
+/** The delegator's `--reason` and `--note` lines after a drop's first line (one line each). */
+const DROP_REASON = /^reason: (.+)$/m;
+const DROP_NOTE = /^note: (.+)$/m;
 
 /** Whether `words` forwarded by a delegator are its drop, not an answer. */
 function isDrop(words: string): boolean {
@@ -35,14 +38,18 @@ function openDelegations(task: Task): string[] {
 }
 
 /**
- * After `task drop` here: send each open delegation of `task` a drop. A task delegated here itself (a forwarder's copy)
- * sends none. An owner that cannot be reached now gets it from the minute tick; one that cannot be named is warned
- * about, and the drop here stands.
+ * After `task drop` here: send each open delegation of `task` a drop, with the reason and note the lead gave. A task
+ * delegated here itself (a forwarder's copy) sends none. An owner that cannot be reached now gets it from the minute
+ * tick; one that cannot be named is warned about, and the drop here stands.
  */
-export function forwardDrops(task: Task): void {
+export function forwardDrops(task: Task, why: { reason: string | undefined; note: string | undefined }): void {
     if (task.delegatedBy !== undefined) return;
     const self = loadMachine().name;
-    const words = `${DROP_MARK}${fleetId(self, task.id)} was dropped by ${self}'s lead: the work is given up`;
+    const words = [
+        `${DROP_MARK}${fleetId(self, task.id)} was dropped by ${self}'s lead: the work is given up`,
+        ...(why.reason === undefined ? [] : [`reason: ${why.reason.replace(/\s+/g, " ")}`]),
+        ...(why.note === undefined ? [] : [`note: ${why.note.replace(/\s+/g, " ")}`]),
+    ].join("\n");
     for (const fid of openDelegations(task)) {
         const { machine, id } = splitFleetId(fid);
         if (machine === null) continue;
@@ -83,6 +90,13 @@ export function receiveDrop(id: string, from: string, words: string, dropId: str
             `${dropped} was dropped by ${from}'s lead while ${entry.id} was ${entry.status}: the work is given up here too`,
         );
         entry.status = "dropped";
+        const reason = DROP_REASON.exec(words)?.[1];
+        const note = DROP_NOTE.exec(words)?.[1];
+        if (reason !== undefined) {
+            entry.dropReason = reason;
+            entry.notes.push(`dropped: ${reason}`);
+        }
+        if (note !== undefined) entry.notes.push(`${from}'s note: ${note}`);
         delete entry.waitingOn;
     });
     if (change.was === undefined) {
