@@ -31,10 +31,11 @@ one. See docs/releasing.md.
   next machine, which `--rail-ok` skips. Scout work and talk still reach it (docs/fleet.md "Release rails", T2976).
 - Work no longer lies buried. The digest's Next block and the hourly `fleet check` list, one line each,
   `resume now:` for an answered task no run took up since and a hold whose answer is recorded, `re-home:` for a delegation
-  whose owner was removed as a peer, left the fleet or is unheard for 2 hours, `child closed:` for an active `--for`
-  task whose delegations all closed without closing it, and `N orphans (T<a>, ...)` for actives whose last run ended
-  with no task update since. `bin/toli task rehome <machine>/T<n>` takes a dead owner's delegation back and queues
-  its task again; `peer remove` lists the removed peer's open delegations with that command.
+  whose owner was removed as a peer, left the fleet or is unheard for 2 hours, and `child closed:` for an active
+  `--for` task whose delegations all closed without closing it. After its five stale lines the Next block adds
+  `N more orphans (T<a>, ...)` for the other actives whose last run ended with no task update since; a task shown as
+  stale is never listed as an orphan too. `bin/toli task rehome <machine>/T<n>` takes a dead owner's delegation back
+  and queues its task again; `peer remove` lists the removed peer's open delegations with that command.
   `bin/toli task defer T<n> --until <date>` takes a task off the active list until a date, when it returns to the
   Needs-you queue (docs/cli.md "Tasks", docs/fleet.md "Oversight", T3108).
 

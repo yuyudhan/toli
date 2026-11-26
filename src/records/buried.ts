@@ -1,8 +1,9 @@
 // Work nobody moves, found from the backlog itself (docs/how-it-works.md "Buried work"): a held task whose answer is
 // recorded, or an answered active task no run took up since (`resume`); a delegation whose owner machine was removed
-// or has not been heard from for OWNER_SILENT_MS (`rehome`); active tasks whose last run ended with no task update
-// since (`orphans`, one line for all); and an active task whose delegations all closed while nothing else works on
-// it (`child-closed`). The digest's Next block and `fleet check` print these lines, so none of it sits unseen.
+// or has not been heard from for OWNER_SILENT_MS (`rehome`); and an active task whose delegations all closed while
+// nothing else works on it (`child-closed`). The digest's Next block and `fleet check` print these lines, so none of it
+// sits unseen. Active tasks whose last run ended with no task update since (`orphans`) get one line for all only where
+// their own stale lines are not shown: past the Next block's list limit (orphansLine).
 import { loadFleet } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
 import { readJson } from "../core/util.ts";
@@ -139,8 +140,7 @@ function childClosed(task: Task): Buried | null {
 
 /**
  * Every buried finding among `tasks`, given their stale active tasks (src/records/stale.ts findStaleTasks, waits
- * included) and what is known of the owners: resume lines first, then re-homes, child-closed parents, and one line
- * counting the orphans.
+ * included) and what is known of the owners: resume lines first, then re-homes and child-closed parents.
  */
 export function buriedWork(tasks: Task[], stale: StaleTask[], seen: OwnerSeen, at: Date): Buried[] {
     const byId = new Map(tasks.map((task) => [task.id, task]));
@@ -174,24 +174,26 @@ export function buriedWork(tasks: Task[], stale: StaleTask[], seen: OwnerSeen, a
               }),
     );
     const closed = tasks.flatMap((task) => childClosed(task) ?? []);
-    const resumed = new Set(resume.flatMap((entry) => entry.ids));
-    const orphans = stale.filter((entry) => orphaned(entry) && !resumed.has(entry.id)).map((entry) => entry.id);
-    const orphanLine: Buried[] =
-        orphans.length === 0
-            ? []
-            : [
-                  {
-                      kind: "orphans",
-                      ids: orphans,
-                      line: `${orphans.length} orphan${orphans.length === 1 ? "" : "s"} (${orphans.join(", ")}): active, the last run ended and nothing updated the task since`,
-                      command:
-                          "re-dispatch each (its stale line says how), or close it with proof (bin/toli task done --report/--commit) or drop it",
-                  },
-              ];
-    return [...resume, ...rehome, ...closed, ...orphanLine];
+    return [...resume, ...rehome, ...closed];
+}
+
+/**
+ * One line counting the orphans among `stale` whose own stale line is not shown (`shown`: the ids listed above it), or
+ * null when there are none: a task already shown as stale is never listed again as an orphan.
+ */
+export function orphansLine(stale: StaleTask[], shown: Set<string>): Buried | null {
+    const ids = stale.filter((entry) => orphaned(entry) && !shown.has(entry.id)).map((entry) => entry.id);
+    if (ids.length === 0) return null;
+    return {
+        kind: "orphans",
+        ids,
+        line: `${ids.length} more orphan${ids.length === 1 ? "" : "s"} (${ids.join(", ")}): active, the last run ended and nothing updated the task since`,
+        command:
+            "bin/toli fleet check lists each one's stale line and how to re-dispatch it; or close it with proof (bin/toli task done --report/--commit) or drop it",
+    };
 }
 
 /** The ids a resume, re-home or child-closed line already names: their generic stale lines are left out. */
 export function namedByBuried(buried: Buried[]): Set<string> {
-    return new Set(buried.filter((entry) => entry.kind !== "orphans").flatMap((entry) => entry.ids));
+    return new Set(buried.flatMap((entry) => entry.ids));
 }

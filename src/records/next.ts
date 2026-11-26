@@ -2,7 +2,7 @@
 // kept apart from digest.ts so tests can call it in-process without loading every record and job module.
 import type { Harness } from "../harness/harness.ts";
 import { SPECS } from "../harness/harness.ts";
-import { type Buried, namedByBuried } from "./buried.ts";
+import { type Buried, namedByBuried, orphansLine } from "./buried.ts";
 import type { Digest, ProjectDigest } from "./digest.ts";
 import type { Needs } from "./needs.ts";
 import { redispatchCommand, type StaleTask, staleLine } from "./stale.ts";
@@ -31,8 +31,8 @@ export type NextInput = {
     /** Active tasks no live run works on (src/records/stale.ts): listed first, nothing else re-dispatches them. */
     stale: StaleTask[];
     /**
-     * Work nobody moves (src/records/buried.ts): resume now, re-home, child closed, orphans. Listed before the stale
-     * tasks; a task one of the first three names gets no stale line too.
+     * Work nobody moves (src/records/buried.ts): resume now, re-home, child closed. Listed before the stale tasks; a
+     * task one of them names gets no stale line too.
      */
     buried: Buried[];
 };
@@ -49,8 +49,11 @@ export function nextActions(input: NextInput): NextAction[] {
         ...stale.filter((task) => task.reason !== "waiting"),
         ...stale.filter((task) => task.reason === "waiting"),
     ];
-    for (const task of ordered.slice(0, NEXT_LIST_LIMIT))
-        actions.push({ action: staleLine(task), command: redispatchCommand(task) });
+    const shown = ordered.slice(0, NEXT_LIST_LIMIT);
+    for (const task of shown) actions.push({ action: staleLine(task), command: redispatchCommand(task) });
+    // Orphans past the list's limit get one line for all, so none sits unseen; one shown above is not repeated.
+    const orphans = orphansLine(stale, new Set(shown.map((task) => task.id)));
+    if (orphans !== null) actions.push({ action: orphans.line, command: orphans.command });
     const items = input.needs.groups.flatMap((group) => group.items);
     const asked = items.filter((item) => item.question !== null);
     const to = input.needs.forwardedTo;

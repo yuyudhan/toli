@@ -69,8 +69,9 @@ whose jawan stopped with nobody re-dispatching it, or a machine left idle with q
 within minutes, away mode included
 ([fleet.md](fleet.md#oversight)). So is work that would otherwise lie buried: an answer no run took up (`resume
 now`), a delegation whose owner machine died or was removed (`re-home`), a parent whose delegated children all closed
-(`child closed`), and orphans whose last run ended with no update since. A task for later is deferred
-(`bin/toli task defer T<n> --until <date>`), not left active: it returns to the Needs-you queue on that date.
+(`child closed`), and orphans past the digest's stale lines whose last run ended with no update since. A task for
+later is deferred (`bin/toli task defer T<n> --until <date>`), not left active: it returns to the Needs-you queue on
+that date.
 
 ## Proof before done
 

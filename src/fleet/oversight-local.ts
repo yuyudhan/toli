@@ -19,8 +19,8 @@ export type LocalOversight = {
     /** One line per stale active task (src/records/stale.ts staleLine), with what to do about it. */
     stale: { line: string; command: string }[];
     /**
-     * Work nobody moves (src/records/buried.ts): resume now, re-home, child closed, and one orphans line. A task one of
-     * these names has no `stale` line too. Empty in an older toli's report.
+     * Work nobody moves (src/records/buried.ts): resume now, re-home, child closed. A task one of these names has no
+     * `stale` line too; every other stale task has its own, so no orphans line is added. Empty in an older toli's report.
      */
     buried: { line: string; command: string }[];
     waiting: WaitingWork[];

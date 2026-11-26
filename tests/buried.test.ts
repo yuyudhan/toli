@@ -142,24 +142,42 @@ describe("delegations on a dead owner are re-homed (cause 2)", () => {
 });
 
 describe("orphans (cause 3)", () => {
-    test("actives whose last run ended with no task update since are counted with their ids", () => {
+    test("orphans past the Next block's five stale lines are counted with their ids", () => {
         const box = coordinator();
-        box.ok(["task", "add", "alpha", "first"]);
-        box.ok(["task", "add", "alpha", "second"]);
-        box.ok(["task", "start", "T1", "--agent", "remote:m2:bg_1"], { now: START });
-        box.ok(["task", "start", "T2", "--agent", "remote:m2:bg_2"], { now: START });
-        remoteRun(box, "T1", "2026-03-04T08:20:00.000Z", "context full");
-        remoteRun(box, "T2", "2026-03-04T08:20:00.000Z", "context full");
-        // T2 changed after its run ended: stale, but not an orphan.
-        box.ok(["task", "pin", "T2"], { now: "2026-03-04T08:30:00.000Z" });
+        const ids = ["T1", "T2", "T3", "T4", "T5", "T6", "T7"];
+        for (const id of ids) box.ok(["task", "add", "alpha", `slice ${id}`]);
+        for (const [index, id] of ids.entries()) {
+            box.ok(["task", "start", id, "--agent", `remote:m2:bg_${index + 1}`], { now: START });
+            // Ends 08:11 to 08:17: the oldest five (T1-T5) get the Next block's stale lines, T6 and T7 do not.
+            remoteRun(box, id, `2026-03-04T08:1${index + 1}:00.000Z`, "context full");
+        }
+        // T7 changed after its run ended: stale, but not an orphan.
+        box.ok(["task", "pin", "T7"], { now: "2026-03-04T08:30:00.000Z" });
 
         const lines = next(box.ok(["digest"], { now: "2026-03-04T09:00:00.000Z" }));
-        expect(lines).toContain(
-            "  - 1 orphan (T1): active, the last run ended and nothing updated the task since: re-dispatch each (its stale line says how), or close it with proof (bin/toli task done --report/--commit) or drop it",
-        );
-        expect(localBuried(box, "2026-03-04T09:00:00.000Z").map((entry) => entry.line)).toEqual([
-            "1 orphan (T1): active, the last run ended and nothing updated the task since",
+        expect(lines.slice(0, 5).map((line) => /^ {2}- (T\d+) \(alpha\) is active/.exec(line)?.[1])).toEqual([
+            "T1",
+            "T2",
+            "T3",
+            "T4",
+            "T5",
         ]);
+        expect(lines.filter((line) => line.includes("orphan"))).toEqual([
+            "  - 1 more orphan (T6): active, the last run ended and nothing updated the task since: bin/toli fleet check lists each one's stale line and how to re-dispatch it; or close it with proof (bin/toli task done --report/--commit) or drop it",
+        ]);
+        // Fleet check lists every stale task with its own line, so it adds no orphans line.
+        expect(localBuried(box, "2026-03-04T09:00:00.000Z")).toEqual([]);
+    });
+
+    test("an orphan whose stale line is shown is not listed again, and its stale line stays at the top of Next", () => {
+        const box = coordinator();
+        box.ok(["task", "add", "alpha", "first"]);
+        box.ok(["task", "start", "T1", "--agent", "remote:m2:bg_1"], { now: START });
+        remoteRun(box, "T1", "2026-03-04T08:20:00.000Z", "context full");
+
+        const lines = next(box.ok(["digest"], { now: "2026-03-04T09:00:00.000Z" }));
+        expect(lines[0]).toStartWith("  - T1 (alpha) is active but its run remote:m2:bg_1 ended 40m ago");
+        expect(lines.filter((line) => line.includes("orphan"))).toEqual([]);
     });
 });
 

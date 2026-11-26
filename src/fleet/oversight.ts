@@ -56,7 +56,7 @@ export type FleetCheck = {
     blind: boolean;
     /** Stale active tasks per machine whose backlog holds them. */
     stale: { machine: string; line: string; command: string }[];
-    /** Buried work per machine (src/records/buried.ts): resume now, re-home, child closed, orphans. */
+    /** Buried work per machine (src/records/buried.ts): resume now, re-home, child closed. */
     buried: { machine: string; line: string; command: string }[];
     idle: IdleMachine[];
     /** Machines whose configured peer listener is down or stuck on a replaced runtime. */
@@ -205,7 +205,7 @@ export function fleetCheckText(check: FleetCheck): string {
         for (const entry of check.stale) lines.push(`- [${entry.machine}] ${entry.line}`, `  ${entry.command}`);
     }
     if (check.buried.length > 0) {
-        lines.push("", "Buried work (resume now, re-home, child closed, orphans):");
+        lines.push("", "Buried work (resume now, re-home, child closed):");
         for (const entry of check.buried) lines.push(`- [${entry.machine}] ${entry.line}`, `  ${entry.command}`);
     }
     if (check.idle.length > 0) {
