@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { maskedToolContent } from "../src/harness/tool-redact.ts";
+import redactExtension from "../src/harness/redact-extension.ts";
+import { maskedToolContent, type ToolResultEvent } from "../src/harness/tool-redact.ts";
 import { mask } from "../src/jawans/redact.ts";
 import { FAKE } from "./redact-fixture.ts";
 
@@ -28,5 +29,16 @@ describe("omp tool_result masking", () => {
 
     test("a file read keeps its content: an edit built on a masked read would write the mask", () => {
         expect(maskedToolContent({ toolName: "read", content: [{ type: "text", text: listing }] })).toBeUndefined();
+    });
+
+    test("the redaction-only extension omp loads with -e registers one hook that does the same", () => {
+        const handlers: Array<(event: ToolResultEvent) => { content: unknown[] } | undefined> = [];
+        redactExtension({ on: (_event, handler) => handlers.push(handler) });
+        expect(handlers).toHaveLength(1);
+        const [handler] = handlers;
+        expect(handler?.({ toolName: "bash", content: [{ type: "text", text: listing }] })).toEqual({
+            content: [{ type: "text", text: `{"user":"ana","password":"${mask("secret-field")}"}` }],
+        });
+        expect(handler?.({ toolName: "bash", content: [{ type: "text", text: "12 pass" }] })).toBeUndefined();
     });
 });

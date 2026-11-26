@@ -30,3 +30,16 @@ export function maskedToolContent(event: ToolResultEvent): unknown[] | undefined
     });
     return changed ? content : undefined;
 }
+
+/** The part of omp's extension API the redaction hook needs. */
+export type ToolResultHost = {
+    on(event: "tool_result", handler: (event: ToolResultEvent) => { content: unknown[] } | undefined): void;
+};
+
+/** Registers the `tool_result` hook that masks a command's output before omp records it. */
+export function registerToolRedaction(pi: ToolResultHost): void {
+    pi.on("tool_result", (event) => {
+        const content = maskedToolContent(event);
+        return content === undefined ? undefined : { content };
+    });
+}

@@ -87,6 +87,46 @@ describe("redact: ordinary output is unchanged", () => {
     });
 });
 
+describe("redact: key names", () => {
+    test("a counter keyed `*_tokens` keeps its number, a credential `token` key does not", () => {
+        const counters = '"input_tokens": 12345678, "cache_creation_input_tokens": 40000000, max_tokens=99999999';
+        expect(redact(counters)).toBe(counters);
+        expect(redact(`refresh_token: ${FAKE.apiKey}`)).toBe(`refresh_token: ${mask("secret-field")}`);
+        expect(redact(`access_tokens=${FAKE.apiKey}`)).toBe(`access_tokens=${mask("secret-field")}`);
+    });
+
+    test("`pass`, `pwd` and `auth` are keys on their own, after a separator or a camel-case hump, not inside a word", () => {
+        for (const key of ["pass", "db_pass", "dbPass", "DB_PWD", "pwd", "auth", "basicAuth"])
+            expect(redact(`${key}: ${FAKE.password}`)).toBe(`${key}: ${mask("secret-field")}`);
+        for (const key of ["bypass", "compass", "oauth", "author"]) {
+            const line = `${key}: ${FAKE.password}`;
+            expect(redact(line)).toBe(line);
+        }
+    });
+
+    test("a value with no digit is masked for a credential key, a code identifier or a status word is not", () => {
+        expect(redact(`password: ${FAKE.plain}`)).toBe(`password: ${mask("secret-field")}`);
+        const code = [
+            "password: getPassword",
+            "token = nextToken(stream)",
+            "secret: token_expired",
+            "password: invalid",
+        ];
+        for (const line of code) expect(redact(line)).toBe(line);
+    });
+
+    test("a secret flag is masked as a whole word, not as the tail of a longer flag or word", () => {
+        expect(redact(`run --token ${FAKE.password} now`)).toBe(`run --token ${mask("cli-secret-flag")} now`);
+        expect(redact(`--client-secret ${FAKE.password}`)).toBe(`--client-secret ${mask("cli-secret-flag")}`);
+        for (const line of [
+            `run --max-token ${FAKE.password}`,
+            `x--token ${FAKE.password}`,
+            `---password ${FAKE.password}`,
+        ])
+            expect(redact(line)).toBe(line);
+    });
+});
+
 describe("RedactStream", () => {
     const text = [
         ...LEAKY.map((entry) => entry.line),

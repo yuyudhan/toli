@@ -289,7 +289,7 @@ verifies of them, and `delegate` to it warns, naming the next machine by queue, 
     runs [--json] [--active]
     run status <id> [--json] | run log <id> [--lines <n>] | run kill <id> | run replies [<id>] [--all] [--wait <minutes>]
     resume <run> [--note "<text>"] [--max-time <minutes>] [--now] [--json]
-    scrub [--since <date>] [--dry-run]
+    scrub [--since <date>] [--apply]
     harness sync [--check] [--json] | status [--json]
     models show [--harness <h>] [--json] | check [--json] [--fleet] | unset <kind|tier> [--harness <h>] [--fleet]
     models set <kind|tier> <model>[,<fallback>...]|none [--harness <h>] [--fleet]
@@ -311,13 +311,18 @@ verifies of them, and `delegate` to it warns, naming the next machine by queue, 
   (default 30, or its brief's `Stall: <minutes>` line), or uses its explicit limit, without a report is resumed in the same omp session
   (`capacity.autoResume`, default 3). `resume` lets the lead continue any finished run's session. Under
   `lead.dispatch: "subagents"`, `spawn`, `resume` and queued-run starts refuse in a headless lead turn.
-- `scrub` masks the secrets already in jawan run logs and session logs, with the rules new output gets
-  ([redaction.md](redaction.md)): each run's `output.log` and the `*.log` beside it, the session dir the run record
-  names (omp's session logs), toli's job and lead session dirs, and `logs/*.log`; nothing outside toli's root and those
-  recorded session dirs, and no symlink, is touched. It prints each changed file with a count of masked values, never a
-  value. `--since <date>` takes only files modified since then; `--dry-run` reads and counts without writing. A run
-  still active, and a file that changed while it was read, are skipped (run it again). `doctor` has a `redaction` line
-  that warns, with paths and counts, when the last week's logs hold unredacted secret-shaped values.
+- `scrub` shows, and with `--apply` masks, the secrets already in jawan run logs and session files, with the rules new
+  output gets ([redaction.md](redaction.md)): each run's `output.log` and the `*.log` beside it, the session dir the
+  run record names (omp's session logs and its raw `N.bash.log`, `N.eval.log` and `local/N.log` output files), toli's
+  job and lead session dirs, and `logs/*.log`; nothing outside toli's root and those recorded session dirs, and no
+  symlink, is touched. It is a dry run unless `--apply` is given, and prints each file with a count of masked values,
+  never a value. `--apply` first keeps each file's original as `<file>.pre-scrub` (mode 0600, never over an existing
+  one; [redaction.md](redaction.md#logs-already-on-disk) says how to restore and delete them) and then replaces the
+  file atomically, keeping its mode and times. `--since <date>` takes only files modified since then. A run, job or lead
+  turn still active, a file another process has open (running services' logs), and a file that changed while it was
+  read, are skipped and named (run it again); a file it cannot read or write is `failed` (exit 1) and the rest go on.
+  `doctor` has a `redaction` line that warns, with paths and counts, when the last week's logs hold unredacted
+  secret-shaped values.
 - `harness sync` links skills and commands into every harness and writes the omp subagents `toli-<kind>` with each
   kind's model list; `harness status` shows installed CLIs and logins.
 - `models` shows and changes the model each kind of work (`scout`, `qa`, `desk`, `mechanical`, `ship`, `verify`,

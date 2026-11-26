@@ -24,6 +24,13 @@ export const FAKE = {
     gitlab: j("glp", "at-", "abcDEF1234", "567890ghij"),
     openai: j("sk", "-proj-", "Ab12", "Cd34", "Ef56", "Gh78", "Ij90", "Kl12", "Mn34", "Op56"),
     dbPassword: j("p4ss", "W0rd", "Xy"),
+    /** A password and a key with no digit in them. */
+    plain: j("hunt", "erhu", "nter"),
+    plainKey: j("abcd", "efgh", "ij"),
+    webhook: j("abCd", "EfGh", "IjKl", "MnOp", "QrSt", "UvWx"),
+    /** A value with `#` and `$` in it, as an unquoted env value. */
+    symbols: j("Hx7#", "kQ2$", "vLp9", "zR4m"),
+    azure: j("Zm9v", "YmFy", "MTIz", "NDU2", "Nzg5", "MGFi", "Y2Rl", "Zg=="),
     pemBody: j(
         "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC",
         "BKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj",
@@ -73,6 +80,51 @@ export const LEAKY: Array<{ line: string; secret: string; rule: string }> = [
     { line: `db_password: ${FAKE.password}`, secret: FAKE.password, rule: "secret-field" },
     { line: `SECRET_TOKEN=${FAKE.apiKey}`, secret: FAKE.apiKey, rule: "secret-field" },
     { line: `\\"password\\": \\"${FAKE.password}\\"`, secret: FAKE.password, rule: "secret-field" },
+    { line: `SECRET_KEY=${FAKE.apiKey}`, secret: FAKE.apiKey, rule: "secret-field" },
+    { line: `DJANGO_SECRET_KEY=${FAKE.apiKey}`, secret: FAKE.apiKey, rule: "secret-field" },
+    { line: `{"secretKey": "${FAKE.apiKey}"}`, secret: FAKE.apiKey, rule: "secret-field" },
+    { line: `signing_key: ${FAKE.apiKey}`, secret: FAKE.apiKey, rule: "secret-field" },
+    { line: `MYSQL_PWD=${FAKE.password}`, secret: FAKE.password, rule: "secret-field" },
+    { line: `pwd: ${FAKE.password}`, secret: FAKE.password, rule: "secret-field" },
+    { line: `db.pass = '${FAKE.password}'`, secret: FAKE.password, rule: "secret-field" },
+    { line: `pass: ${FAKE.password}`, secret: FAKE.password, rule: "secret-field" },
+    { line: `"auth": "${FAKE.password}"`, secret: FAKE.password, rule: "secret-field" },
+    { line: `password: ${FAKE.plain}`, secret: FAKE.plain, rule: "secret-field" },
+    { line: `API_KEY=${FAKE.plainKey}`, secret: FAKE.plainKey, rule: "secret-field" },
+    { line: `token=${FAKE.symbols}`, secret: FAKE.symbols, rule: "secret-field" },
+    { line: `export API_TOKEN="${FAKE.symbols}"`, secret: FAKE.symbols, rule: "secret-field" },
+    {
+        line: `${j("curl -s ", "-u ana:")}${FAKE.password} https://api.example.test/v1`,
+        secret: FAKE.password,
+        rule: "curl-user",
+    },
+    { line: `mysql -h db -u root -p${FAKE.password} main`, secret: FAKE.password, rule: "mysql-password" },
+    {
+        line: `machine api.example.test login ana password ${FAKE.password}`,
+        secret: FAKE.password,
+        rule: "netrc-password",
+    },
+    { line: `  password ${FAKE.password}`, secret: FAKE.password, rule: "netrc-password" },
+    {
+        line: `docker login -u ana -p ${FAKE.password} registry.example.test`,
+        secret: FAKE.password,
+        rule: "docker-login",
+    },
+    {
+        line: `echo ${FAKE.password} | docker login -u ana --password-stdin`,
+        secret: FAKE.password,
+        rule: "docker-login",
+    },
+    {
+        line: `post to https://hooks.slack.com/services/T0123ABCD/B0123ABCD/${FAKE.webhook}`,
+        secret: FAKE.webhook,
+        rule: "slack-webhook",
+    },
+    {
+        line: `DefaultEndpointsProtocol=https;AccountName=acme;AccountKey=${FAKE.azure};EndpointSuffix=core.windows.net`,
+        secret: FAKE.azure,
+        rule: "azure-key",
+    },
 ];
 
 /** Output a jawan prints all day: it must come through byte for byte. */
@@ -106,4 +158,17 @@ export const ORDINARY = [
     "naïve café — ünïcode and emoji 🎉 stay as they are",
     "",
     "  \t trailing   \r\nCRLF line\r\n",
+    '{"usage": {"input_tokens": 12345678, "output_tokens": 20000000, "cache_read_input_tokens": 51335897}}',
+    "cache_creation_input_tokens: 40000000\nmax_tokens: 128000\ntotal_tokens=99999999",
+    "the password field is required; enter your password to continue; password reset link sent",
+    "password: required\nauth: Basic\ntoken: expired\nauth: required",
+    "authentication failed for the user; author: someone",
+    "bypass: 12345678 and compass = 12345678",
+    "const password = passwordInput;\ntoken: credentials.token\napi_key: API_KEY_NAME\npassword: getPassword()",
+    "docker login registry.example.test\necho hello | docker login\ndocker run -u 1000:1000 app",
+    "mysql -h db -P 3306 main\nmysql --port=3306 -p main",
+    "curl -s https://api.example.test -o out",
+    "password reset\n  password Reset",
+    "Refuse when the staged set holds a secret: gitleaks over the private index; not probed this pass: unreachable for reason",
+    "const auth = bitbucketCloneAuth(url);\n    privateKey: KeyObject;\nexport function signWith(privateKey: KeyObject, data: string): string {",
 ];

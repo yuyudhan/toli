@@ -13,13 +13,13 @@ postgres://app:<redacted:url-credentials>@db.internal:5432/main
 
 ## Where it applies
 
-| Where jawan output is kept or forwarded                                                | How it is masked                                                                                |
-| -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `bin/toli spawn` runs: stdout and stderr into `output.log` (src/jawans/attempt.ts)     | the harness runs under `src/jawans/redact-run.ts`, which masks its pipes into the log           |
-| `bin/toli exec` (a delegated prompt): the log and the output the caller gets           | `runTee` (src/core/util.ts) masks both                                                          |
-| The finished run's report tail and the adopted-run tail (`outcomeMessage`)             | masked again when built, which also covers a log written before this existed                    |
-| Inbox items, `inbox add`, peer deliveries, `talk` words, delegation reports            | `addInboxItem`, `inbox add` and `talk` mask the text; a delegation report masks its report file |
-| omp's own session log, for a command's output (`bash`, `eval`, `debug`, `ssh` results) | the `tool_result` hook of `.omp/extensions/toli.ts` (src/harness/tool-redact.ts), see below     |
+| Where jawan output is kept or forwarded                                                | How it is masked                                                                                                                        |
+| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `bin/toli spawn` runs: stdout and stderr into `output.log` (src/jawans/attempt.ts)     | the harness runs under `src/jawans/redact-run.ts`, which masks its pipes into the log                                                   |
+| `bin/toli exec` (a delegated prompt): the log and the output the caller gets           | `runTee` (src/core/util.ts) masks both                                                                                                  |
+| The finished run's report tail and the adopted-run tail (`outcomeMessage`)             | masked again when built, which also covers a log written before this existed                                                            |
+| Inbox items, `inbox add`, peer deliveries, `talk` words, delegation reports            | `addInboxItem`, `inbox add` and `talk` mask the text; a delegation report masks its report file                                         |
+| omp's own session log, for a command's output (`bash`, `eval`, `debug`, `ssh` results) | the `tool_result` hook, loaded from `.omp/extensions/toli.ts` or, for a jawan in another folder, `-e` (src/harness/redact-extension.ts) |
 
 The harness's own stdout and stderr still reach nothing but the log: toli never forwards them to a terminal. Exit
 codes and signals are the harness's own: the runner ends with the same code, or re-raises the same signal once the
@@ -28,23 +28,51 @@ harness's parent.
 
 ## What it masks
 
-Fixed rules (src/jawans/redact-rules.ts), each named: `private-key` (a PEM block, `BEGIN` through `END`),
-`authorization-header` (`Authorization: Bearer|Basic|Digest|Token <value>`), `bearer-token`, `cookie-header`,
-`aws-access-key-id`, `github-token`, `gitlab-token`, `slack-token`, `stripe-key`, `google-api-key`, `jwt`, `npm-token`,
-`atlassian-token` (Atlassian API tokens, `ATATT...`), `sendgrid-key`, `huggingface-token`, `llm-api-key` (`sk-...`),
-`url-credentials` (the password in `scheme://user:password@host`), `cli-secret-flag` (`--password <value>`) and
-`secret-field`: the value of a JSON, YAML, env or code field whose key ends in `password`, `passwd`, `passphrase`,
-`secret`, `token`, `api_key`, `access_key`, `private_key`, `credential`, `authorization` or `cookie` (any case,
-`_` or `-`; a quoted value of four or more characters, or an unquoted one of eight or more with a digit; the key stays).
+Fixed rules (src/jawans/redact-rules.ts; 34 entries under 26 names), each named: `private-key` (a PEM block, `BEGIN`
+through `END`), `authorization-header` (`Authorization: Bearer|Basic|Digest|Token <value>`), `bearer-token`,
+`cookie-header`, `aws-access-key-id`, `github-token`, `gitlab-token`, `slack-token`, `slack-webhook` (the secret path of
+a `hooks.slack.com` URL), `discord-webhook`, `stripe-key`, `google-api-key`, `jwt`, `npm-token`, `atlassian-token`
+(Atlassian API tokens, `ATATT...`), `sendgrid-key`, `huggingface-token`, `llm-api-key` (`sk-...`), `azure-key`
+(`AccountKey=`, `SharedAccessKey=` and the `sig=` of a SAS URL), `url-credentials` (the password in
+`scheme://user:password@host`), `cli-secret-flag` (`--password <value>`), the command-line shapes `curl-user`
+(`curl -u user:password`), `mysql-password` (`mysql -pSECRET`, with no space), `docker-login` (`docker login -p <value>`
+and `echo <value> | docker login --password-stdin`) and `netrc-password` (`login <user> password <value>`, or a
+`password <value>` line), and `secret-field`: the value of a JSON, YAML, env or code field whose key ends in `password`,
+`passwd`, `passphrase`, `pass`, `pwd`, `secret`, `secret_key` (also `secretKey`, `DJANGO_SECRET_KEY`), `signing_key`,
+`token`, `api_key`, `access_key`, `private_key`, `credential`, `authorization`, `cookie`, or is `auth` (any case, `_` or
+`-`; the key stays). A quoted value of four or more characters is masked. An unquoted value is masked when it is eight or
+more characters with a digit, or long base64, or (for the keys above except `pass`, `pwd` and `auth`) a plain run of
+letters that closes the field (`password: hunterhunter`: the end of the line, a comma, a bracket or a quote). An unquoted
+value may hold `#` and `$` (`token=Hx7#kQ2$vLp9zR4m` is masked whole). `auth` is too common a word, so its value must
+look random (a digit or a symbol); `pass` and `pwd` never take a value with no digit.
 
-It never masks a placeholder (`${API_KEY}`, `<your key>`, `true`, `null`), a short ordinary word, or a key that only
-contains one of those words (`tokenizer`, `max_tokens: 4096`, `password_hash`). Ordinary output (code, diffs, test
-logs, JSON with other keys) comes through byte for byte, including bytes that are not UTF-8. Masking twice changes
+It never masks a placeholder (`${API_KEY}`, `<your key>`, `true`, `null`), a short ordinary word, a code identifier
+(`getToken`, `API_KEY_NAME`, `credentials.token`, `nextToken(stream)`), a status word (`token: expired`), a path
+(`PWD=/home/ana`), or a key that only contains one of those words (`tokenizer`, `password_hash`, `bypass`, `oauth`,
+`author`). A token counter keeps its number: `input_tokens`, `output_tokens`, `cache_read_input_tokens`, `max_tokens`,
+`total_tokens` and the like (a key ending in a counter name plus `tokens`) are not credentials, however many digits
+they hold. Ordinary output (code, diffs, test logs, prose like `the password field is required`, JSON with other keys)
+comes through byte for byte, including bytes that are not UTF-8: toli's own logs and this repository's `git log -p`
+come through unchanged except for test-fixture literals that look exactly like credentials. Masking twice changes
 nothing. Several MB of log text take well under a second.
 
 Two kinds of exact values are masked wherever they appear, as `file-value` and `env-value`: the values in the files
 under the machine's secrets dir (`~/.config/toli-secrets/`, or the dirs `secretsDirs` names), and the credential-named
-values of toli's own root `.env*` files.
+values of toli's own root `.env*` files. A secrets file also holds role names, emails and staging URLs that appear
+thousands of times in ordinary logs, so only a value that looks like a secret becomes an exact value
+(src/jawans/secret-shape.ts, the same test for both kinds):
+
+- at least 12 characters, one line, not a placeholder or a boolean;
+- not an email, a path, a host name, a UUID, an ISO date or timestamp, or a URL without credentials (a URL with
+  `user:password@` counts);
+- not made only of ordinary words, joined or not by `-`, `_`, `.` or a space (`staging-readonly-role`,
+  `readOnlyRoleName`);
+- and either three of the four character classes (lower case, upper case, digit, symbol) or, for two classes, at least
+  20 characters with Shannon entropy of 3.5 bits per character or more (a hex or base64 token).
+
+A value that fails the test is left readable everywhere. A secret it wrongly skips (a short password, a passphrase of
+words) is still caught by the key-name rules when it sits beside its key; add it to `config/redact.json` as a rule if
+it must be masked bare. A secrets folder or file that cannot be read is skipped, and `bin/toli doctor` names it.
 
 ## Machine-local config
 
@@ -70,20 +98,32 @@ The cost is that the last partial line of a run appears in the log when the line
 
 ## omp's session log
 
-omp has a supported `tool_result` hook, and toli's extension uses it: a command's output is masked before omp records
-it. Only the tools that return a command's output are masked. A file `read` is left alone, because an edit built on a
-masked read would write the mask into the file. The extension is loaded where omp starts in toli's own folder (the
-lead, `bin/toli exec`, scheduled jobs and the jawans of toli's own tasks); a jawan working in another project's folder
-does not load it, so its omp session log is not covered. toli never patches omp.
+omp has a supported `tool_result` hook, and toli uses it: a command's output is masked before omp records it. Only the
+tools that return a command's output are masked. A file `read` is left alone, because an edit built on a masked read
+would write the mask into the file. omp discovers `.omp/extensions/toli.ts`, which carries the hook, only when it starts
+in toli's own folder (the lead, `bin/toli exec`, scheduled jobs and the jawans of toli's own tasks). A jawan working in
+another project's folder does not discover it, so `bin/toli spawn` passes it `-e <toli>/src/harness/redact-extension.ts`
+(omp's documented `--extension` flag): an extension that registers the same hook and nothing else. This is the smaller
+fix: the log is masked as it is written, nothing is rewritten afterwards, and no copy of the secret is kept. The other
+option, running `scrub` over a run's session dir when the run ends, would rewrite files on the run's own initiative and
+leave a backup holding the secrets beside every log, so it is not done. toli never patches omp.
+
+omp also writes the full output of every `bash` and `eval` call to files in its session dir (`N.bash.log`,
+`N.eval.log`, `local/N.log`) before the hook runs. The hook cannot reach them; only `bin/toli scrub --apply` masks them
+(below).
 
 ## What it does not cover
 
-- Secrets a jawan wrote to a file itself (a report, a note, a script, a commit).
-- Secrets in shapes no rule knows: a bare password on its own line (`jq -r .password`), a key without a recognisable
-  prefix and without a key name beside it, a password in prose. `config/redact.json` rules and the secrets dir catch
-  the ones a machine knows about.
-- omp's session log for a jawan that does not load the extension, and everything omp keeps outside tool results
-  (the model's own messages, a file `read`).
+- **Secrets a jawan writes to a file itself** (a report, a note, a script, a commit).
+- **Bare values with no key name beside them**: a password on a line of its own (`jq -r .password`), a prefix-less key
+  with nothing naming it, a password in prose, a value without a recognisable key and shape. `config/redact.json` rules
+  and the secrets dir catch the ones a machine knows about.
+- **Sessions of jawans not started through toli**: an omp, claude or codex session the user starts by hand, and the
+  non-omp harnesses' own session logs, are not touched; only the log toli captures from them (`output.log`) is masked.
+- omp's raw `N.bash.log`, `N.eval.log` and `local/N.log` files, until `scrub --apply` runs; what an omp async job sends
+  back after it ends; a file `read`; and everything omp keeps outside tool results (the model's own messages).
+- JSON escaped twice (JSON inside a string inside a log line that was already escaped), XML and HTML forms
+  (`<password>x</password>`), and `:=`.
 - A line of more than 64 KB without a newline, or a private key block of more than 256 KB, is released before it is
   complete; a secret straddling that cut can slip through.
 - Logs other writers keep: the lead service's `logs/lead.log` and the gate and build logs a jawan's commands produce
@@ -91,17 +131,49 @@ does not load it, so its omp session log is not covered. toli never patches omp.
 - Text a jawan types into toli's own records (`task note`, a hold's question and options in the backlog, a report it
   writes with `task done --report`): a delegation report is masked when it is sent, and inbox items when they are
   written, but the backlog itself keeps what was typed.
-- Text written before this existed: `bin/toli scrub` masks old run logs and session logs (below); inbox items already
-  written keep what they hold.
+- Text written before this existed: `bin/toli scrub` (below) finds it in old run logs and session files; inbox items
+  already written keep what they hold.
 
 ## Logs already on disk
 
-`bin/toli scrub [--since <date>] [--dry-run]` applies the same rules to the jawan run logs and session logs toli can
-see: each run's `output.log` and the `*.log` beside it, the session dir the run record names (omp's session logs), the
-job and lead session dirs under `state/`, and `logs/*.log`. It touches nothing outside toli's root and those recorded
-session dirs, follows no symlink, skips a run that is still active and a file that changed while it was read, keeps
-each file's mode and times, and prints only paths and counts, never a matched value. `--dry-run` counts without
-writing. A session log is rewritten in place: its text changes, its JSON stays valid.
+`bin/toli scrub [--since <date>] [--apply]` finds, with the same rules, the secrets in the jawan run logs and session
+files toli can see: each run's `output.log` and the `*.log` beside it, the session dir the run record names (omp's
+session logs and its raw `N.bash.log`, `N.eval.log` and `local/N.log` files), the job and lead session dirs under
+`state/`, and `logs/*.log`. **It is opt-in and a dry run by default**: without `--apply` it prints each file it would
+change with a count (paths and counts, never a matched value) and writes nothing. It touches nothing outside toli's root
+and those recorded session dirs and follows no symlink.
 
-`bin/toli doctor` has a `redaction` line: it reads the last week's logs (for a few seconds at most) and warns, with
-paths and counts, when they hold values the redactor would mask. It is the cue to run `scrub`.
+**What scrub leaves alone, exactly**, and says so in its output:
+
+- the files of a jawan run toli's records show active (`bin/toli runs`), of a headless job whose `state/runs/<id>.json`
+  names a live pid (its `state/job-sessions/<id>` dir), and the lead's `state/lead/sessions` while a headless turn, an
+  interactive lead session or a `lead attach` is alive;
+- **any file another process has open, whether or not a record names it**: running services hold `logs/lead.log`,
+  `peer.log`, `catch-up.log` and the like open, and a job's omp holds its session log open. `--apply` replaces a file
+  by renaming a new one over it, which would leave such a process writing to a file that no longer has a name, so every
+  line it wrote after the scrub would be lost. scrub asks the system (`/proc/<pid>/fd` on Linux, `lsof` elsewhere)
+  before it makes the backup and again just before the rename, and prints `skipped <file>: open`. If it cannot ask
+  (`lsof` missing or failing), it rewrites nothing that it could not check, says so in one line, and exits 1. Run scrub
+  again once the process has closed the file; the window between the last check and the rename is a few milliseconds,
+  and a file that grew in it is skipped as changed;
+- a file that changed while it was read, or whose backup already exists;
+- a file over 200 MB (named in the output).
+
+A file scrub cannot read or write (no permission, no space) is reported as `failed <file>: <error class>`, left as it
+was with no backup or temp file behind, and does not stop the run; the exit code is 1 if any file failed.
+
+`--apply` rewrites the files it names. Before replacing one it keeps the original as `<file>.pre-scrub`, next to it, mode
+0600, and it refuses (naming the file) when that backup already exists, so a backup is never overwritten and a file with
+a stale backup is left as it is. The new content goes through a temp file and a rename, keeping the file's mode and
+times, and a session log stays valid JSON. A backup holds the secrets it was made to remove; it is the only copy of
+them, so delete it once you no longer need the way back:
+
+```text
+# restore one file (cp keeps the file's mode), then drop its backup
+cp state/jawans/<run>/output.log.pre-scrub state/jawans/<run>/output.log && rm state/jawans/<run>/output.log.pre-scrub
+# delete every backup under toli's root (and do the same in a session dir outside it that a run record names)
+find state logs -name '*.pre-scrub' -delete
+```
+
+`bin/toli doctor` has a `redaction` line: it reads the last week's logs, newest first, for a few seconds at most, and
+warns, with paths and counts, when they hold values the redactor would mask. It is the cue to run `scrub`.

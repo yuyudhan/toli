@@ -146,7 +146,7 @@ describe("headless commands", () => {
         }
     });
 
-    test("omp runs have no --max-time unless asked, keep their session, and load toli's overlay outside its root", () => {
+    test("omp runs have no --max-time unless asked, keep their session, and load toli's overlay and redaction extension outside its root", () => {
         const root = resolve(import.meta.dir, "..");
         const argv = headlessCommand("omp", {
             ...INPUT,
@@ -156,10 +156,11 @@ describe("headless commands", () => {
         }).argv;
         expect(argv).not.toContain("--max-time");
         expect(argv.join(" ")).toContain(
-            `--config ${join(root, ".omp", "config.yml")} --session-dir /s --resume /s/a.jsonl`,
+            `--config ${join(root, ".omp", "config.yml")} -e ${join(root, "src", "harness", "redact-extension.ts")} --session-dir /s --resume /s/a.jsonl`,
         );
-        // In toli's root omp reads the overlay as project settings itself.
+        // In toli's root omp reads the overlay as project settings itself, and discovers the toli extension.
         expect(headlessOmpArgs("p", root, null)).not.toContain("--config");
+        expect(headlessOmpArgs("p", root, null)).not.toContain("-e");
         expect(readFileSync(join(root, ".omp", "config.yml"), "utf8")).toContain("softRequestBudget: 0");
     });
 });

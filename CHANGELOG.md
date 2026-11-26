@@ -9,27 +9,40 @@ one. See docs/releasing.md.
 ### Added
 
 - Jawan output is redacted before it is written (docs/redaction.md, T3476): secret-shaped values in what a jawan prints
-  become `<redacted:rule>` (private key blocks, `Authorization` and bearer tokens, cookies, AWS, GitHub, GitLab, Slack,
-  Stripe, Google, npm, Atlassian, SendGrid, Hugging Face and `sk-` keys, JWTs, `scheme://user:password@host`
-  passwords, `--password <value>` flags, and the value of any JSON, YAML or env field named password, secret, token,
-  api key, access key, private key, credential, authorization or cookie; the key stays). `bin/toli spawn` runs its
-  harness under `src/jawans/redact-run.ts`, which masks stdout and stderr on the way into `output.log` and keeps the
-  harness's exit code or signal, and a run still outlives a dead supervisor; `bin/toli exec` masks the log and what
-  its caller receives; the report tail, inbox items (`addInboxItem`, `inbox add`, peer deliveries), `talk` words and
-  delegation reports are masked when written. A secret split across two writes, or a private key block spanning
-  several, is caught: an incomplete trailing line is held until it ends. Ordinary output stays byte for byte, and
-  several MB of log text take well under a second. The optional machine-local `config/redact.json` adds named regex
-  rules and names the secrets dirs (default `~/.config/toli-secrets/`) whose file values, like the credential values of
-  toli's own `.env*` files, are masked wherever they appear (`file-value`, `env-value`). omp's own session log gets a
-  command's output (`bash`, `eval`, `debug`, `ssh`) masked through omp's supported `tool_result` hook in
-  `.omp/extensions/toli.ts`; a file `read`, and a jawan that does not load the extension, are not covered. A secret a
-  jawan wrote to a file, or one in a shape no rule knows, is not covered either.
-- `bin/toli scrub [--since <date>] [--dry-run]` masks the secrets already in jawan run logs and session logs (each
-  run's `output.log`, the session dir its record names, toli's job and lead session dirs, `logs/*.log`) with the rules
-  new output gets, printing only paths and counts; it touches nothing outside toli's root and those session dirs,
-  follows no symlink, and skips a run still active or a file that changed while it was read. `bin/toli doctor` has a
-  `redaction` line that warns, with paths and counts, when the last week's logs hold unredacted secret-shaped values
-  (docs/redaction.md, T3476).
+  become `<redacted:rule>` (private key blocks, `Authorization` and bearer tokens, cookies, AWS, GitHub, GitLab, Slack
+  and Discord webhook, Stripe, Google, npm, Atlassian, SendGrid, Hugging Face, Azure and `sk-` keys, JWTs,
+  `scheme://user:password@host` passwords, `--password <value>` flags, `curl -u user:pw`, `mysql -pPW`,
+  `docker login` passwords, `.netrc` passwords, and the value of any JSON, YAML or env field named password, pass, pwd,
+  secret, secret key, signing key, token, api key, access key, private key, credential, authorization, cookie or auth,
+  with or without a digit in the value; the key stays). Prose (`the password field`), code (`getToken(`), status words
+  and the token counters of an LLM log (`input_tokens`, `cache_read_input_tokens`, `max_tokens`) stay readable.
+  `bin/toli spawn` runs its harness under `src/jawans/redact-run.ts`, which masks stdout and stderr on the way into
+  `output.log` and keeps the harness's exit code or signal, and a run still outlives a dead supervisor; `bin/toli exec`
+  masks the log and what its caller receives; the report tail, inbox items (`addInboxItem`, `inbox add`, peer
+  deliveries), `talk` words and delegation reports are masked when written. A secret split across two writes, or a
+  private key block spanning several, is caught: an incomplete trailing line is held until it ends. Ordinary output
+  stays byte for byte, and several MB of log text take well under a second. The optional machine-local
+  `config/redact.json` adds named regex rules and names the secrets dirs (default `~/.config/toli-secrets/`) whose
+  file values, like the credential values of toli's own `.env*` files, are masked wherever they appear (`file-value`,
+  `env-value`), but only the values that look like secrets (12 characters or more, mixed character classes or high
+  entropy; not an email, a URL, a path, a host name or a plain role name); an unreadable secrets folder is skipped and
+  named by `doctor`. omp's own session log gets a command's output (`bash`, `eval`, `debug`, `ssh`) masked through
+  omp's supported `tool_result` hook: from `.omp/extensions/toli.ts` in toli's folder, and for a jawan working in
+  another project's folder through `-e src/harness/redact-extension.ts`, a redaction-only extension `bin/toli spawn`
+  now passes omp. Not covered: secrets in files a jawan writes, bare values with no key name beside them, sessions of
+  jawans not started through toli, omp's raw `N.bash.log` and `N.eval.log` files until `scrub --apply` runs, a file
+  `read`, and shapes no rule knows.
+- `bin/toli scrub [--since <date>] [--apply]` finds the secrets already in jawan run logs and session files (each
+  run's `output.log`, the session dir its record names with omp's raw `N.bash.log`, `N.eval.log` and `local/N.log`
+  files, toli's job and lead session dirs, `logs/*.log`) with the rules new output gets. **It is opt-in: it is a dry
+  run, printing only paths and counts, unless `--apply` is given.** `--apply` keeps each original as
+  `<file>.pre-scrub` (mode 0600, never over an existing backup; docs/redaction.md says how to restore and delete
+  them) and replaces the file atomically with its mode and times kept. It touches nothing outside toli's root and those
+  session dirs, follows no symlink, and never rewrites a file another process holds open (running services' logs, a
+  running job's session log), a run, job or lead turn still active, or a file that changed while it was read: it says
+  which it skipped, and a file it cannot read or write is reported as `failed` (exit 1) without stopping the rest.
+  `bin/toli doctor` has a `redaction` line that warns, newest logs first and within its time limit, with paths and
+  counts, when the last week's logs hold unredacted secret-shaped values (docs/redaction.md, T3476).
 - `bin/toli push <p> --task T<n> --head <branch>` and `bin/toli pr create <p> --task T<n> --head <branch>` use one named
   branch when the project names branches its own way (`idx/<slug>`) instead of the task worktree's recorded one: the
   branch must carry the worktree's commits (push: be exactly its HEAD; pr create: contain it), else it is refused with

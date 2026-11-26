@@ -10,9 +10,11 @@ export type OmpSession = { dir: string; resume?: string | undefined };
  * Flags every headless omp run gets. `--wait-async` keeps print mode alive while background work the run started (an
  * async `task` subagent, a background `bash` build or poll) is still going and wakes the session with each result;
  * without it omp ends at the first turn that yields and cancels that work. There is no `--max-time` unless the caller
- * asked for one: toli stops a run only when it stalls (src/jawans/progress.ts). `--config` loads toli's committed
- * overlay (`.omp/config.yml` in toli's root: no subagent request budget) when the run works outside toli's root, where
- * omp would not read it as project settings.
+ * asked for one: toli stops a run only when it stalls (src/jawans/progress.ts). A run that works outside toli's root
+ * gets two files of the root, which omp would not find from there: `--config` loads toli's committed overlay
+ * (`.omp/config.yml`: no subagent request budget), and `-e` (omp's documented `--extension`) loads the redaction-only
+ * extension (src/harness/redact-extension.ts), because omp discovers toli's `.omp/extensions/toli.ts` (which carries
+ * the same hook) only when it starts in toli's folder, so command output would reach its session log unmasked.
  */
 export function headlessOmpFlags(
     cwd: string,
@@ -21,6 +23,7 @@ export function headlessOmpFlags(
     session: OmpSession | null,
 ): string[] {
     const overlay = join(root, ".omp", "config.yml");
+    const redaction = join(root, "src", "harness", "redact-extension.ts");
     return [
         "omp",
         "-p",
@@ -32,6 +35,7 @@ export function headlessOmpFlags(
         "yolo",
         ...(maxTime === null ? [] : ["--max-time", maxTime]),
         ...(cwd !== root && existsSync(overlay) ? ["--config", overlay] : []),
+        ...(cwd !== root && existsSync(redaction) ? ["-e", redaction] : []),
         ...(session === null ? [] : ["--session-dir", session.dir]),
         ...(session?.resume === undefined ? [] : ["--resume", session.resume]),
     ];

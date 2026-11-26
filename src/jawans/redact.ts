@@ -8,15 +8,22 @@ import { BUILTIN_RULES } from "./redact-rules.ts";
 /**
  * One named pattern. `pattern` carries the `g` and `d` flags; `group` (default the named group `val`; 0 is the whole
  * match) is the part replaced. `hints` (lowercase) let the rule be skipped on text holding none of them; `keep` can
- * decline a value (a placeholder, a short word).
+ * decline a value (a placeholder, a short word) from it and the AFTER_CONTEXT characters after it (a name that goes on
+ * into code: `getToken(`); `skip` can decline it from the SKIP_CONTEXT characters before it (a key that only ends like
+ * a credential's name: `bypass`, `input_tokens`).
  */
 export type Rule = {
     name: string;
     pattern: RegExp;
     group?: string | number;
     hints?: readonly string[];
-    keep?: (value: string) => boolean;
+    keep?: (value: string, after: string) => boolean;
+    skip?: (before: string) => boolean;
 };
+
+/** How much text before a value a rule's `skip` sees, and after it a rule's `keep`. */
+const SKIP_CONTEXT = 48;
+const AFTER_CONTEXT = 32;
 
 /** Exact values to mask wherever they appear (the contents of a secrets file, toli's own `.env`), under one rule name. */
 export type ExactValues = { name: string; values: readonly string[] };
@@ -41,7 +48,9 @@ function applyRule(text: string, rule: Rule): string {
         if (span === undefined) continue;
         const [start, end] = span;
         const value = text.slice(start, end);
-        if (value.startsWith(MASK_PREFIX) || rule.keep?.(value) === false) continue;
+        if (value.startsWith(MASK_PREFIX) || rule.keep?.(value, text.slice(end, end + AFTER_CONTEXT)) === false)
+            continue;
+        if (rule.skip?.(text.slice(Math.max(0, start - SKIP_CONTEXT), start)) === true) continue;
         out += text.slice(last, start) + mask(rule.name);
         last = end;
         changed = true;

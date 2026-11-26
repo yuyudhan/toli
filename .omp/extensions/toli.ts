@@ -49,7 +49,7 @@ import { fileURLToPath } from "node:url";
 import { CliHealth } from "../../src/harness/cli-health.ts";
 import { LeadActivityTracker } from "../../src/harness/lead-activity.ts";
 import { guardDecision, isBrief, jawanEnv, ompAction } from "../../src/harness/lead-guard.ts";
-import { maskedToolContent, type ToolResultEvent } from "../../src/harness/tool-redact.ts";
+import { registerToolRedaction, type ToolResultEvent } from "../../src/harness/tool-redact.ts";
 import { wakeDelivery } from "../../src/harness/wake-delivery.ts";
 import {
     AGENT_REPORT_EVERY_MS,
@@ -278,10 +278,7 @@ export default function toliExtension(pi: ExtensionAPI): void {
     });
 
     // A command's output is masked before omp records it (src/harness/tool-redact.ts; omp's supported tool_result hook).
-    pi.on("tool_result", (event) => {
-        const content = maskedToolContent(event);
-        return content === undefined ? undefined : { content };
-    });
+    registerToolRedaction(pi);
 
     pi.on("session_shutdown", async () => {
         watch.observe([], new Date());

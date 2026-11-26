@@ -169,7 +169,10 @@ and one when the host resolves again, after which the minute tick starts the que
 **No request budget.** omp's `task.softRequestBudget` (200 requests per subagent by default, force-stopped at 1.5x)
 told long-running subagent jawans to wrap up and then stopped them. toli's root carries `.omp/config.yml` with
 `task.softRequestBudget: 0` (no budget), which omp reads as project settings for the lead and every run in toli's
-root (`bin/toli exec`, scheduled jobs), and every headless omp jawan working elsewhere gets it with `--config`.
+root (`bin/toli exec`, scheduled jobs), and every headless omp jawan working elsewhere gets it with `--config`. Those
+jawans also get `-e <toli>/src/harness/redact-extension.ts` (omp's documented `--extension`): the redaction-only
+extension that masks a command's output in omp's session log, because toli's `.omp/extensions/toli.ts`, which does
+the same, is discovered only in toli's own folder ([redaction.md](redaction.md)).
 
 omp jawans run with `--wait-async`: a turn that ends while an async `task` subagent, a background `bash` build, or a
 poll the run started is still going does not end the run. omp waits for that work and starts another turn with each
@@ -179,14 +182,14 @@ and scheduled headless jobs.
 
 Headless commands (`src/harness/harness.ts`):
 
-| Harness | Command                                                                                                                                                                                         | Source                                                                                     |
-| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| omp     | `omp -p --wait-async --cwd <dir> --no-title --approval-mode yolo [--max-time <n>m] [--config <toli>/.omp/config.yml] --session-dir <run>/session [--resume <file>] [--model M]`, brief on stdin | `omp --help`, `omp://cli-reference.md`                                                     |
-| claude  | `claude -p --output-format text --permission-mode acceptEdits --allowedTools Bash,Read,Edit,Write,... --add-dir <toli> [--model M]`, brief on stdin                                             | `claude --help`, [CLI reference](https://docs.anthropic.com/en/docs/claude-code/cli-usage) |
-| codex   | `codex exec --sandbox workspace-write -c sandbox_workspace_write.network_access=true --add-dir <toli> --skip-git-repo-check -C <dir> [-m M] -`, brief on stdin                                  | [non-interactive mode](https://developers.openai.com/codex/noninteractive)                 |
-| cursor  | `cursor-agent -p --force --output-format text [--model M] <pointer>`, cwd = project                                                                                                             | [headless](https://docs.cursor.com/en/cli/headless)                                        |
-| grok    | `grok --cwd <dir> --always-approve --no-auto-update --output-format plain [-m M] -p <pointer>`                                                                                                  | [headless & scripting](https://docs.x.ai/build/cli/headless-scripting)                     |
-| pi      | `pi -p [--model M]`, brief on stdin, cwd = project                                                                                                                                              | [pi README](https://github.com/badlogic/pi-mono/blob/main/packages/coding-agent/README.md) |
+| Harness | Command                                                                                                                                                                                                                                     | Source                                                                                     |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| omp     | `omp -p --wait-async --cwd <dir> --no-title --approval-mode yolo [--max-time <n>m] [--config <toli>/.omp/config.yml] [-e <toli>/src/harness/redact-extension.ts] --session-dir <run>/session [--resume <file>] [--model M]`, brief on stdin | `omp --help`, `omp://cli-reference.md`                                                     |
+| claude  | `claude -p --output-format text --permission-mode acceptEdits --allowedTools Bash,Read,Edit,Write,... --add-dir <toli> [--model M]`, brief on stdin                                                                                         | `claude --help`, [CLI reference](https://docs.anthropic.com/en/docs/claude-code/cli-usage) |
+| codex   | `codex exec --sandbox workspace-write -c sandbox_workspace_write.network_access=true --add-dir <toli> --skip-git-repo-check -C <dir> [-m M] -`, brief on stdin                                                                              | [non-interactive mode](https://developers.openai.com/codex/noninteractive)                 |
+| cursor  | `cursor-agent -p --force --output-format text [--model M] <pointer>`, cwd = project                                                                                                                                                         | [headless](https://docs.cursor.com/en/cli/headless)                                        |
+| grok    | `grok --cwd <dir> --always-approve --no-auto-update --output-format plain [-m M] -p <pointer>`                                                                                                                                              | [headless & scripting](https://docs.x.ai/build/cli/headless-scripting)                     |
+| pi      | `pi -p [--model M]`, brief on stdin, cwd = project                                                                                                                                                                                          | [pi README](https://github.com/badlogic/pi-mono/blob/main/packages/coding-agent/README.md) |
 
 The brief never goes on a jawan's command line: there `ps` shows it to every user, `pkill -f <pattern>` matches every
 jawan whose brief mentions the pattern, and a long brief can exceed the argument length limit. Harnesses that read

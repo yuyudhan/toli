@@ -3,13 +3,15 @@
 //     "toolResults": false}`. `rules` are extra named regexes (`group` is the capture group masked, 0 the whole match);
 //     `secretsDirs` replaces the default ~/.config/toli-secrets; `toolResults: false` leaves omp's tool results alone.
 //   - the values in the files under each secrets dir (`file-value`) and in toli's own root `.env*` files (`env-value`),
-//     masked exactly wherever they appear.
+//     masked exactly wherever they appear, but only the values that look like secrets (src/jawans/secret-shape.ts):
+//     a role name, an email or a staging URL in those files stays readable.
 // A missing file or dir is nothing; a malformed config or rule is skipped with a note on stderr, never an error.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { paths } from "../core/paths.ts";
 import { createRedactor, type ExactValues, type Redactor, type Rule } from "./redact.ts";
+import { looksLikeSecret } from "./secret-shape.ts";
 
 export type RedactConfig = { rules: Rule[]; secretsDirs: string[]; toolResults: boolean; warnings: string[] };
 
@@ -97,17 +99,6 @@ function unquote(raw: string): string {
     return raw.replace(/\s+#.*$/, "");
 }
 
-/** Whether `value` is worth masking everywhere: long enough, one line, and not a plain word or a boolean. */
-function worthMasking(value: string): boolean {
-    return (
-        value.length >= 8 &&
-        value.length <= 4096 &&
-        !value.includes("\n") &&
-        !/^(?:true|false|null|undefined|localhost)$/i.test(value) &&
-        !/^[a-z][a-z .-]*$/.test(value)
-    );
-}
-
 type Entry = { key: string; value: string };
 
 function jsonEntries(value: unknown, key: string, depth: number, out: Entry[]): void {
@@ -136,7 +127,7 @@ export function secretValues(text: string, trusted: boolean): string[] {
     }
     const values = new Set<string>();
     for (const { key, value } of entries) {
-        if (!(trusted || CREDENTIAL_NAME.test(key)) || !worthMasking(value)) continue;
+        if (!(trusted || CREDENTIAL_NAME.test(key)) || !looksLikeSecret(value)) continue;
         values.add(value);
         const escaped = JSON.stringify(value).slice(1, -1);
         if (escaped !== value) values.add(escaped);
@@ -144,19 +135,24 @@ export function secretValues(text: string, trusted: boolean): string[] {
     return [...values];
 }
 
-function filesUnder(dir: string, depth = 0): string[] {
+/** The files under `dir`; a folder or file that cannot be read is added to `unreadable` and skipped, never an error. */
+function filesUnder(dir: string, unreadable: string[], depth = 0): string[] {
     if (!existsSync(dir)) return [];
     const files: string[] = [];
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-        const path = join(dir, entry.name);
-        if (entry.isDirectory()) {
-            if (depth < MAX_DEPTH) files.push(...filesUnder(path, depth + 1));
-        } else if (entry.isFile()) files.push(path);
+    try {
+        for (const entry of readdirSync(dir, { withFileTypes: true })) {
+            const path = join(dir, entry.name);
+            if (entry.isDirectory()) {
+                if (depth < MAX_DEPTH) files.push(...filesUnder(path, unreadable, depth + 1));
+            } else if (entry.isFile()) files.push(path);
+        }
+    } catch {
+        unreadable.push(dir);
     }
     return files;
 }
 
-function readValues(files: string[], trusted: boolean): string[] {
+function readValues(files: string[], trusted: boolean, unreadable: string[]): string[] {
     const values: string[] = [];
     for (const file of files.slice(0, MAX_FILES)) {
         try {
@@ -165,6 +161,7 @@ function readValues(files: string[], trusted: boolean): string[] {
             if (!text.includes("\0")) values.push(...secretValues(text, trusted));
         } catch {
             // Unreadable (permissions, vanished): its values cannot be masked, nothing else is affected.
+            unreadable.push(file);
         }
     }
     return values;
@@ -184,23 +181,35 @@ function rootEnvFiles(root: string): string[] {
 }
 
 /** The exact-value sets for `config`: values from its secrets dirs, and from the `.env*` files of toli's root. */
-export function exactValueSets(config: RedactConfig, root: string = paths.root()): ExactValues[] {
-    const fileValues = config.secretsDirs.flatMap((dir) => readValues(filesUnder(dir), true));
-    const envValues = readValues(rootEnvFiles(root), false);
+export function exactValueSets(
+    config: RedactConfig,
+    root: string = paths.root(),
+    unreadable: string[] = [],
+): ExactValues[] {
+    const fileValues = config.secretsDirs.flatMap((dir) => readValues(filesUnder(dir, unreadable), true, unreadable));
+    const envValues = readValues(rootEnvFiles(root), false, unreadable);
     return [
         { name: "file-value", values: fileValues.slice(0, MAX_VALUES) },
         { name: "env-value", values: envValues.slice(0, MAX_VALUES) },
     ].filter((set) => set.values.length > 0);
 }
 
-let cached: { config: RedactConfig; redactor: Redactor } | undefined;
+type Loaded = { config: RedactConfig; redactor: Redactor; unreadable: string[] };
+let cached: Loaded | undefined;
 
-function load(): { config: RedactConfig; redactor: Redactor } {
+function load(): Loaded {
     if (cached === undefined) {
         const config = readRedactConfig();
-        cached = { config, redactor: createRedactor({ rules: config.rules, exact: exactValueSets(config) }) };
+        const unreadable: string[] = [];
+        const exact = exactValueSets(config, paths.root(), unreadable);
+        cached = { config, redactor: createRedactor({ rules: config.rules, exact }), unreadable };
     }
     return cached;
+}
+
+/** The secrets files and folders that could not be read (their values are not masked); doctor names them. */
+export function unreadableSecretPaths(): string[] {
+    return load().unreadable;
 }
 
 /** This process's redactor, built on first use. */
