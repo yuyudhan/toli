@@ -7,6 +7,7 @@
 import { spawn as spawnChild } from "node:child_process";
 import { closeSync, mkdirSync, openSync, writeFileSync, writeSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
+import { bunCommand } from "../core/bun-argv.ts";
 import { loadMachine } from "../core/config.ts";
 import { currentBranch, git, isGitRepo, resolveSha } from "../core/git.ts";
 import { paths } from "../core/paths.ts";
@@ -355,7 +356,7 @@ export function startDueCatchUpScan(at: Date = now()): string | null {
     const log = openSync(paths.catchUpLog(), "a");
     try {
         writeSync(log, `${at.toISOString()} catch-up scan started by the tick\n`);
-        const child = spawnChild(process.execPath, [TOLI_SCRIPT, "catch-up", "scan"], {
+        const child = spawnChild(...bunCommand([TOLI_SCRIPT, "catch-up", "scan"]), {
             cwd: paths.root(),
             detached: true,
             stdio: ["ignore", log, log],

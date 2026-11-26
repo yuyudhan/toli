@@ -2,6 +2,7 @@
 // systemd user service or a per-minute crontab line running `bin/toli lead run`, and `lead status`.
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { bunArgv } from "../core/bun-argv.ts";
 import { paths } from "../core/paths.ts";
 import { now, out, run, shellQuote, ToliError, withLock, writeTextAtomic } from "../core/util.ts";
 import { sessionFile } from "../jawans/launch.ts";
@@ -64,7 +65,7 @@ export function leadUnitPath(): string {
 }
 
 function serviceProgram(): string[] {
-    return [bunPath(), paths.toliBin(), "lead", "run"];
+    return bunArgv([paths.toliBin(), "lead", "run"], bunPath());
 }
 
 /** The launchd agent: started at load and kept alive, at full priority (turns run omp, which jawans wait on). */
@@ -116,7 +117,7 @@ export function renderLeadUnit(): string {
 export function leadCronLine(): string {
     const command = [
         `cd ${shellQuote(paths.root())}`,
-        `PATH=${shellQuote(schedulePath())} ${shellQuote(bunPath())} ${shellQuote(paths.toliBin())} lead run --once >> ${shellQuote(paths.leadLog())} 2>&1`,
+        `PATH=${shellQuote(schedulePath())} ${bunArgv([paths.toliBin()], bunPath()).map(shellQuote).join(" ")} lead run --once >> ${shellQuote(paths.leadLog())} 2>&1`,
     ].join(" && ");
     return `* * * * * ${command} ${LEAD_CRON_TAG}`;
 }

@@ -41,6 +41,12 @@ one. See docs/releasing.md.
 
 ### Fixed
 
+- A `.env` no longer leaks into the commands toli's own Bun processes run: the jawan supervisor, the gate runner, the
+  detached holders and keepers, the scheduled tick and lead service and one-off probes all start Bun with
+  `--no-env-file`, so toli's root `.env` (forge credentials) and a project's no longer reach jawans, gate recipes or
+  builds. Toli still reads its Bitbucket credentials from that file itself. Run `bin/toli schedule install` and
+  `bin/toli lead install` once to rewrite an installed tick and lead service (docs/development.md, T695).
+
 - A native subagent no longer holds its checkout against `bin/toli push` and the release catch-up after it
   finished: it stops holding the moment its harness reports its end or it writes its task report
   (`data/projects/<p>/reports/T<n>.md`). Before, a finished one held the clone until the grace minutes ran out, and

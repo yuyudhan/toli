@@ -31,6 +31,7 @@ import {
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { Args } from "../core/args.ts";
+import { bunArgv } from "../core/bun-argv.ts";
 import { gitOk, headSha } from "../core/git.ts";
 import { codeRoot, paths, RUNTIME_MARKER } from "../core/paths.ts";
 import { isJsonObject, out, printJson, run, ToliError, writeJsonAtomic, writeTextAtomic } from "../core/util.ts";
@@ -123,7 +124,7 @@ function buildSnapshot(checkout: string, store: string, commit: string): string 
             commit,
             syncedAt: new Date().toISOString(),
         });
-        const probe = run([process.execPath, join(staging, "bin", "toli"), "self", "status", "--json"], {
+        const probe = run(bunArgv([join(staging, "bin", "toli"), "self", "status", "--json"]), {
             cwd: checkout,
             env: { TOLI_ROOT: undefined, TOLI_DEV: undefined },
             timeoutMs: LOAD_TIMEOUT_MS,

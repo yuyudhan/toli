@@ -69,6 +69,8 @@ Bitbucket prints where the credentials came from and what to set. `bin/toli doct
 them. `bin/toli project add` and `project ensure` clone an https://bitbucket.org URL with `BITBUCKET_API_TOKEN` (as
 git user `x-bitbucket-api-token-auth`) when the git credential helper has no bitbucket.org login; the token goes to
 that one `git clone` through a scoped credential helper, never into the URL, the clone's config or a credential store.
+Toli reads that `.env` itself and never hands it on: every Bun toli starts runs with `--no-env-file`
+([development.md](development.md)), so neither it nor a project's `.env` reaches a jawan, gate recipe or build.
 
     bin/toli forge <project> [--json]                  # forge, host, repo path, CLI/credential readiness
     bin/toli branch <project> <branch>                 # create a new work branch in the clone and switch to it

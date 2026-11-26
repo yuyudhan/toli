@@ -13,6 +13,7 @@ import { spawn as spawnChild } from "node:child_process";
 import { closeSync, mkdirSync, openSync, writeSync } from "node:fs";
 import { resolve } from "node:path";
 import { Args } from "../core/args.ts";
+import { bunCommand } from "../core/bun-argv.ts";
 import { git, isGitRepo } from "../core/git.ts";
 import { paths } from "../core/paths.ts";
 import {
@@ -254,7 +255,7 @@ export function startDueUpdateCheck(at: Date = now()): string | null {
     const log = openSync(paths.updateCheckLog(), "a");
     try {
         writeSync(log, `${at.toISOString()} update check started by the tick\n`);
-        const child = spawnChild(process.execPath, [TOLI_SCRIPT, "update", "check"], {
+        const child = spawnChild(...bunCommand([TOLI_SCRIPT, "update", "check"]), {
             cwd: root,
             detached: true,
             stdio: ["ignore", log, log],

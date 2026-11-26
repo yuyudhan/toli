@@ -74,15 +74,18 @@ export type ToliRun = { code: number; stdout: string; stderr: string };
 export type Sandbox = {
     root: string;
     stubs: string;
-    /** `timeoutMs`: kill it past that long (a command that may hang), leaving code 1 when it had to be killed. */
+    /**
+     * `timeoutMs`: kill it past that long (a command that may hang), leaving code 1 when it had to be killed. `cwd`:
+     * where bin/toli starts (default: the sandbox root).
+     */
     toli(
         args: string[],
-        options?: { stdin?: string; now?: string; env?: Record<string, string>; timeoutMs?: number },
+        options?: { stdin?: string; now?: string; env?: Record<string, string>; timeoutMs?: number; cwd?: string },
     ): ToliRun;
     /** `toli` without blocking, so several can run at once (overlapping ticks). */
     toliAsync(args: string[], options?: { now?: string; env?: Record<string, string> }): Promise<ToliRun>;
     /** `toli` that must succeed; returns trimmed stdout. */
-    ok(args: string[], options?: { stdin?: string; now?: string; env?: Record<string, string> }): string;
+    ok(args: string[], options?: { stdin?: string; now?: string; env?: Record<string, string>; cwd?: string }): string;
     stub(name: string, script: string): void;
     git(dir: string, args: string[]): string;
 };
@@ -168,7 +171,7 @@ export function sandbox(): Sandbox {
     });
     const toli: Sandbox["toli"] = (args, options = {}) => {
         const proc = Bun.spawnSync([process.execPath, TOLI_BIN, ...args], {
-            cwd: root,
+            cwd: options.cwd ?? root,
             env: toliEnv(options),
             stdin: options.stdin === undefined ? "ignore" : Buffer.from(options.stdin),
             stdout: "pipe",

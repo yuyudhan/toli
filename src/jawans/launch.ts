@@ -19,6 +19,7 @@ import {
 } from "node:fs";
 import { cpus } from "node:os";
 import { join, resolve } from "node:path";
+import { bunArgv } from "../core/bun-argv.ts";
 import { loadMachine } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
 import { now, ToliError, warn, withLock, writeJsonAtomic } from "../core/util.ts";
@@ -228,7 +229,7 @@ function launch(id: string): JawanRun {
         // On Linux the supervisor gets its own systemd scope, outside the caller's cgroup (the lead service, a helper
         // or job unit) and apart from its harness's scope, so an OOM kill takes one jawan and its supervisor records
         // it, and a caller unit that exits once spawn returns leaves it alone (src/jawans/scope.ts).
-        const argv: Argv = [process.execPath, TOLI_SCRIPT, "run", "supervise", id];
+        const argv: Argv = bunArgv([TOLI_SCRIPT, "run", "supervise", id]);
         const scoped = inSupervisorScope(id, argv, join(run.runDir, "supervisor.started"));
         try {
             const [command, ...args] = scoped?.argv ?? argv;

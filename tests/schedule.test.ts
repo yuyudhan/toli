@@ -16,8 +16,9 @@ describe("schedule install on macOS (dry run)", () => {
         const box = sandbox();
         const output = plist(box);
         const strings = [...output.matchAll(/<string>([^<]*)<\/string>/g)].map((match) => match[1] ?? "");
-        const [label, bun, toli, job, tick, workdir] = strings;
+        const [label, bun, flag, toli, job, tick, workdir] = strings;
         expect(label).toBe("com.toli.tick");
+        expect(flag).toBe("--no-env-file");
         expect([job, tick]).toEqual(["job", "tick"]);
         expect(toli).toBe(join(box.root, "bin", "toli"));
         expect(workdir).toBe(box.root);
@@ -125,7 +126,9 @@ describe("schedule on Linux (systemd user units)", () => {
         const service = readFileSync(join(systemd.units, "toli-tick.service"), "utf8");
         expect(service).toContain("Type=oneshot");
         expect(service).toContain(`WorkingDirectory=${box.root}`);
-        expect(service).toMatch(new RegExp(`^ExecStart=\\S+ ${join(box.root, "bin", "toli")} job tick$`, "m"));
+        expect(service).toMatch(
+            new RegExp(`^ExecStart=\\S+ --no-env-file ${join(box.root, "bin", "toli")} job tick$`, "m"),
+        );
         expect(service).toMatch(/^Environment=PATH=\S+$/m);
         expect(service).toContain(`StandardOutput=append:${join(box.root, "logs", "systemd.log")}`);
         const timer = readFileSync(join(systemd.units, "toli-tick.timer"), "utf8");

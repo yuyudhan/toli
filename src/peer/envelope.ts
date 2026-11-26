@@ -7,6 +7,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
+import { bunArgv } from "../core/bun-argv.ts";
 import { paths } from "../core/paths.ts";
 import { isJsonObject, now, readJson, runAsync, waited, withLock, writeJsonAtomic } from "../core/util.ts";
 import type { OutboxKind } from "../jobs/outbox.ts";
@@ -226,7 +227,7 @@ async function applyOne(peer: Peer, envelope: Envelope): Promise<Receipt> {
         return { id, status: "deferred", reason: `${INBOX_CAP} unread messages from ${peer.name} here`, stdout: "" };
     const argv = applyArgv(peer, envelope);
     markReceiving();
-    const result = await runAsync([process.execPath, TOLI_SCRIPT, ...argv], {
+    const result = await runAsync(bunArgv([TOLI_SCRIPT, ...argv]), {
         cwd: paths.root(),
         env: { TOLI_ROOT: paths.root() },
         stdin: envelope.body,

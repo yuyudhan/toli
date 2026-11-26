@@ -11,6 +11,7 @@ import { spawn as spawnChild } from "node:child_process";
 import { closeSync, mkdirSync, openSync, writeSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { Args } from "../core/args.ts";
+import { bunCommand } from "../core/bun-argv.ts";
 import {
     type FleetMachine,
     hasMachine,
@@ -315,7 +316,7 @@ export async function runDueFleetCheck(at: Date = now()): Promise<string | null>
     const log = openSync(paths.fleetCheckLog(), "a");
     try {
         writeSync(log, `${at.toISOString()} fleet check started by the tick\n`);
-        const child = spawnChild(process.execPath, [TOLI_SCRIPT, "fleet", "check", "--wake"], {
+        const child = spawnChild(...bunCommand([TOLI_SCRIPT, "fleet", "check", "--wake"]), {
             cwd: paths.root(),
             detached: true,
             stdio: ["ignore", log, log],

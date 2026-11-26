@@ -2,6 +2,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { Args } from "../core/args.ts";
+import { bunArgv, NO_ENV_FILE } from "../core/bun-argv.ts";
 import { paths } from "../core/paths.ts";
 import { out, printJson, run, shellQuote, ToliError, writeTextAtomic } from "../core/util.ts";
 import {
@@ -43,7 +44,7 @@ export function tickUnitFiles(): { service: string; timer: string } {
 export function renderPlist(): string {
     return renderLaunchdPlist({
         label: LABEL,
-        program: [bunPath(), paths.toliBin(), "job", "tick"],
+        program: bunArgv([paths.toliBin(), "job", "tick"], bunPath()),
         workingDirectory: paths.root(),
         env: { PATH: schedulePath() },
         startInterval: 60,
@@ -57,7 +58,7 @@ export function cronLine(): string {
     const root = paths.root();
     const command = [
         `cd ${shellQuote(root)}`,
-        `PATH=${shellQuote(schedulePath())} ${shellQuote(bunPath())} ${shellQuote(paths.toliBin())} job tick >> ${shellQuote(join(paths.logsDir(), "cron.log"))} 2>&1`,
+        `PATH=${shellQuote(schedulePath())} ${bunArgv([paths.toliBin()], bunPath()).map(shellQuote).join(" ")} job tick >> ${shellQuote(join(paths.logsDir(), "cron.log"))} 2>&1`,
     ].join(" && ");
     return `* * * * * ${command} ${CRON_TAG}`;
 }
@@ -79,7 +80,7 @@ export function renderTickSystemd(): { service: string; timer: string } {
         "KillMode=process",
         `WorkingDirectory=${systemdPath(paths.root())}`,
         `Environment=${systemdEnv("PATH", schedulePath())}`,
-        `ExecStart=${[bunPath(), paths.toliBin(), "job", "tick"].map(systemdWord).join(" ")}`,
+        `ExecStart=${bunArgv([paths.toliBin(), "job", "tick"], bunPath()).map(systemdWord).join(" ")}`,
         `StandardOutput=append:${log}`,
         `StandardError=append:${log}`,
         "",
@@ -233,9 +234,13 @@ function otherTickBin(installedText: string, ours: string): string | null {
     return /[^\s<>'"]*\/bin\/toli(?=[\s<'"])/.exec(installedText)?.[0] ?? "another toli checkout";
 }
 
+/** Bun's --no-env-file between the bun and `ours` (in a plist, its own `<string>`), where the installed tick has it. */
+const BUN_FLAG_BEFORE = new RegExp(`(?:<string>|\\s)${NO_ENV_FILE}(?:</string>)?\\s*$`);
+
 /**
  * The bun an installed tick runs `ours` with, when it is an absolute path that no longer exists: the word right
- * before `ours`, captured by `lastWord` (group 1, else group 2, so quoted and bare forms both work) and decoded.
+ * before `ours` and its --no-env-file, if any, captured by `lastWord` (group 1, else group 2, so quoted and bare forms
+ * both work) and decoded.
  */
 function missingTickBun(
     installedText: string,
@@ -245,7 +250,7 @@ function missingTickBun(
 ): string | null {
     const at = installedText.indexOf(ours);
     if (at < 0) return null;
-    const match = lastWord.exec(installedText.slice(0, at));
+    const match = lastWord.exec(installedText.slice(0, at).replace(BUN_FLAG_BEFORE, ""));
     const word = match?.[1] ?? match?.[2];
     if (word === undefined) return null;
     const bun = decode(word);

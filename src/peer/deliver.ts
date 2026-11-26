@@ -7,6 +7,7 @@
 // The listener's routes for these live here too: announce, status, pending, ack and rotate (relay routes: relay.ts).
 import { renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { bunArgv } from "../core/bun-argv.ts";
 import { configuredPullOnly, loadMachine } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
 import { isJsonObject, now, runAsync, ToliError, warn } from "../core/util.ts";
@@ -262,7 +263,7 @@ routes.set("POST /v1/announce", async (request, context) => {
 routes.set("POST /v1/status", async (request, context) => {
     const control = await readControl(request, context, "status");
     if (control instanceof Response) return control;
-    const result = await runAsync([process.execPath, paths.codeBin(), "resources", "--json"], {
+    const result = await runAsync(bunArgv([paths.codeBin(), "resources", "--json"]), {
         cwd: paths.root(),
         env: { TOLI_ROOT: paths.root() },
         timeoutMs: 60_000,

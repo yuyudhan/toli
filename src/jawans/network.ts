@@ -5,6 +5,7 @@
 // records the model API host it hit (state/network-fault.json); while that host does not resolve, toli starts no jawan
 // (src/jawans/launch.ts) and says so once in logs/network.log. The first start after it resolves again clears the record.
 import { appendFileSync, mkdirSync, rmSync } from "node:fs";
+import { bunArgv } from "../core/bun-argv.ts";
 import { paths } from "../core/paths.ts";
 import { now, readJson, withLock, writeJsonAtomic } from "../core/util.ts";
 import type { Harness } from "../harness/harness.ts";
@@ -144,7 +145,7 @@ export function recordNetworkFault(fault: NetworkFault, host: string | null, at:
 
 /** Whether `host` resolves on this machine now, looked up in a child process so the caller stays synchronous. */
 export function hostResolves(host: string): boolean {
-    const lookup = Bun.spawnSync([process.execPath, "-e", "await Bun.dns.lookup(process.env.TOLI_RESOLVE_HOST)"], {
+    const lookup = Bun.spawnSync(bunArgv(["-e", "await Bun.dns.lookup(process.env.TOLI_RESOLVE_HOST)"]), {
         env: { ...process.env, TOLI_RESOLVE_HOST: host },
         stdin: "ignore",
         stdout: "ignore",

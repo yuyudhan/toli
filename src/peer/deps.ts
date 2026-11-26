@@ -5,6 +5,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type * as NobleModule from "@noble/curves/ed25519.js";
+import { bunArgv } from "../core/bun-argv.ts";
 import { codeRoot, paths } from "../core/paths.ts";
 import { readJson, run, ToliError } from "../core/util.ts";
 
@@ -48,7 +49,7 @@ export function ensureDependencies(root: string = paths.root()): string {
     const manifest = readJson<{ dependencies?: Record<string, string> }>(join(root, "package.json"), {});
     if (Object.keys(manifest.dependencies ?? {}).length === 0) return "no dependencies to install";
     if (existsSync(join(root, "node_modules", "@noble", "curves", "package.json"))) return "dependencies installed";
-    const installed = run([process.execPath, "install", "--production", "--frozen-lockfile"], {
+    const installed = run(bunArgv(["install", "--production", "--frozen-lockfile"]), {
         cwd: root,
         timeoutMs: 300_000,
     });

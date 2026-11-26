@@ -5,6 +5,7 @@
 // variables this process lacks. Values stay in memory: nothing is written to a service file, log or disk.
 import { randomBytes } from "node:crypto";
 import { homedir, userInfo } from "node:os";
+import { bunArgv } from "./bun-argv.ts";
 import { platform, run, shellQuote, warn } from "./util.ts";
 
 /**
@@ -47,7 +48,8 @@ export function captureLoginEnv(base: Record<string, string | undefined>): Login
     const shell = loginShell(base);
     const mark = `toli-login-env-${randomBytes(12).toString("hex")}`;
     const script = `const m=process.env.${MARK_ENV};process.stdout.write(m+JSON.stringify(process.env)+m)`;
-    const proc = Bun.spawnSync([shell, "-i", "-l", "-c", `${shellQuote(process.execPath)} -e ${shellQuote(script)}`], {
+    const bun = bunArgv(["-e", script]).map(shellQuote).join(" ");
+    const proc = Bun.spawnSync([shell, "-i", "-l", "-c", bun], {
         cwd: base.HOME || homedir(),
         env: { ...base, [MARK_ENV]: mark },
         stdin: "ignore",

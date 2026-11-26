@@ -14,6 +14,7 @@
 import { rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Args } from "../core/args.ts";
+import { bunArgv } from "../core/bun-argv.ts";
 import {
     type FleetMachine,
     inboundOff,
@@ -208,7 +209,7 @@ function applyBatch(sender: FleetMachine, batch: PendingBatch, report: PullRepor
             refuse(sender, id, error instanceof Error ? error.message : String(error), acks, report);
             continue;
         }
-        const result = run([process.execPath, TOLI_SCRIPT, ...argv], {
+        const result = run(bunArgv([TOLI_SCRIPT, ...argv]), {
             cwd: paths.root(),
             env: { TOLI_ROOT: paths.root() },
             stdin: item.body,

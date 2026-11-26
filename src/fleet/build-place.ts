@@ -16,6 +16,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { bunArgv } from "../core/bun-argv.ts";
 import { isGitRepo } from "../core/git.ts";
 import { paths } from "../core/paths.ts";
 import { now, run, ToliError, warn } from "../core/util.ts";
@@ -219,7 +220,7 @@ type RootScan = { found: OutsideBuild[]; complete: boolean; unanswered: string |
  * was reading is the unanswered one. What it found before is kept either way.
  */
 function walkRoot(job: WalkJob, killAfterMs: number): RootScan {
-    const result = run([process.execPath, WALKER], { cwd: "/", stdin: JSON.stringify(job), timeoutMs: killAfterMs });
+    const result = run(bunArgv([WALKER]), { cwd: "/", stdin: JSON.stringify(job), timeoutMs: killAfterMs });
     const found: OutsideBuild[] = [];
     let reading: string | null = null;
     let end: { stopped: boolean } | null = null;

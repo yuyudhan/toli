@@ -1,6 +1,7 @@
 // The outbox's choice of transport (docs/peers.md "Delivery"), for its synchronous callers: a target that is a paired
 // peer with an address gets HTTPS, through `bin/toli peer flush` as a subprocess (the outbox runs synchronously,
 // fetch does not); ssh is the fallback when HTTPS fails and `peer.sshFallback` is on; otherwise the items wait.
+import { bunArgv } from "../core/bun-argv.ts";
 import { paths } from "../core/paths.ts";
 import { run, writeJsonAtomic } from "../core/util.ts";
 import type { OutboxItem, SendResult } from "../jobs/outbox.ts";
@@ -45,7 +46,7 @@ export function sshFallback(): boolean {
  * request to QUICK_MS (`peer flush --quick`), for a send someone waits for.
  */
 export function flushSync(target: string | null, own?: string, quick = false): Flush[] {
-    const argv = [process.execPath, paths.codeBin(), "peer", "flush", ...(target === null ? ["--all"] : [target])];
+    const argv = bunArgv([paths.codeBin(), "peer", "flush", ...(target === null ? ["--all"] : [target])]);
     if (own !== undefined) argv.push("--own", own);
     if (quick) argv.push("--quick");
     const result = run([...argv, "--json"], {

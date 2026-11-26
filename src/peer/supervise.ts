@@ -4,6 +4,7 @@
 import { spawn } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync } from "node:fs";
 import { join } from "node:path";
+import { bunCommand } from "../core/bun-argv.ts";
 import { paths } from "../core/paths.ts";
 import { toliHolds } from "../core/pid-lock.ts";
 import { pidAlive, readJson } from "../core/util.ts";
@@ -102,7 +103,7 @@ export async function ensureListener(): Promise<string | null> {
     const log = openSync(paths.peerLog(), "a");
     const { TOLI_LEAD_TURN: _turn, ...env } = process.env;
     try {
-        const child = spawn(process.execPath, [bin, "peer", "serve"], {
+        const child = spawn(...bunCommand([bin, "peer", "serve"]), {
             cwd: paths.root(),
             detached: true,
             stdio: ["ignore", log, log],

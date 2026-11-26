@@ -80,6 +80,12 @@ bin/toli commit app -m "Merge feature" --merge feature --resolved -- allow.txt  
    that cleaned environment explicitly, because Bun hands a spawn without an `env` option, and a Worker, the
    environment the process started with; the `spawn-env` guard in `just check` refuses a new spawn or Worker without
    one. Toli's own settings (the private index above, the hooks' `GIT_DIR`/`GIT_WORK_TREE`) are passed per call.
+   Every Bun toli starts itself (the jawan supervisor, the gate runner, detached holders and keepers, the scheduled
+   tick and lead service, one-off probes) runs with `--no-env-file`, through `bunArgv()` in `src/core/bun-argv.ts`:
+   Bun otherwise loads the `.env` in its working directory, and everything it starts inherits it. The supervisor and
+   the gate runner start in toli's root, so its `.env` (forge credentials) reached every jawan and gate recipe; toli
+   reads the values it needs from that file itself (`src/forge/bitbucket.ts`). The `bun-env-file` guard refuses
+   `process.execPath` in `src/` outside that helper, and a scheduler `bunPath()` not passed to it.
 5. `--merge <ref>` starts the private index from the clean merge of `<ref>` into the tip (`git merge-tree`, which
    touches no index or working tree), records `<ref>` as second parent, and runs every check
    above. It refuses a ref already merged, local changes or untracked files at paths the merge changes (other than
@@ -207,8 +213,8 @@ the installed runtime links the checkout's `node_modules`, and pairing installs 
 Plain `just` lists the recipes; each wraps the matching `bun run` script. `.vscode/` recommends the matching editor
 extensions with format-on-save.
 
-The guards (`scripts/guard/*.ts`) cover AI attribution, CLI docs, stray `console.log`, file size, focused tests,
-internal names (a client, a machine or a person never named in this public repository; see
+The guards (`scripts/guard/*.ts`) cover AI attribution, Bun's `--no-env-file` flag, CLI docs, stray `console.log`,
+file size, focused tests, internal names (a client, a machine or a person never named in this public repository; see
 [releasing.md](releasing.md#release-notes-are-generic)), Markdown links, whitespace, and Mermaid: every ` ```mermaid `
 block in tracked Markdown must parse with the `mermaid`
 version pinned in `package.json`, which is the one GitHub renders with (GitHub shows only a spinner for a block it

@@ -13,6 +13,7 @@ import { spawn as spawnChild } from "node:child_process";
 import { closeSync, mkdirSync, openSync, readdirSync, rmSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { ancestry } from "../core/ancestry.ts";
+import { bunCommand } from "../core/bun-argv.ts";
 import { paths } from "../core/paths.ts";
 import { pidAlive, run, warn, writeTextAtomic } from "../core/util.ts";
 import { placeInLine } from "./build-line.ts";
@@ -255,7 +256,7 @@ async function slotForProcess(pid: number): Promise<number | null> {
                 continue;
             }
             place ??= placeInLine(lock);
-            const holder = spawnChild(process.execPath, [TOLI_SCRIPT, ...holderArgs, "--place", String(place)], {
+            const holder = spawnChild(...bunCommand([TOLI_SCRIPT, ...holderArgs, "--place", String(place)]), {
                 cwd: paths.root(),
                 detached: true,
                 stdio: "ignore",

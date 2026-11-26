@@ -14,6 +14,7 @@
 import { spawn as spawnChild } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readSync, statSync } from "node:fs";
 import { resolve } from "node:path";
+import { bunCommand } from "../core/bun-argv.ts";
 import { type Machine, machineSettings } from "../core/config.ts";
 import { checkoutDirty, git, headSha, treeSha } from "../core/git.ts";
 import { paths } from "../core/paths.ts";
@@ -86,7 +87,7 @@ function startRunner(file: string, record: GateRecord): GateRecord {
     const logFd = openSync(record.log, "w");
     let pid: number | undefined;
     try {
-        const runner = spawnChild(process.execPath, [TOLI_SCRIPT, "gate", "runner", file], {
+        const runner = spawnChild(...bunCommand([TOLI_SCRIPT, "gate", "runner", file]), {
             cwd: paths.root(),
             detached: true,
             stdio: ["ignore", logFd, logFd],

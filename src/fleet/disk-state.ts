@@ -6,6 +6,7 @@ import { spawn as spawnChild } from "node:child_process";
 import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { dirname, resolve } from "node:path";
+import { bunCommand } from "../core/bun-argv.ts";
 import { loadMachine, type Machine } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
 import { recordedProcessRuns } from "../core/pid-lock.ts";
@@ -283,7 +284,7 @@ export function startDetachedDisk(args: string[]): number | undefined {
         // A full disk: the keeper's own lines still reach logs/disk.log once it has freed something.
     }
     try {
-        const child = spawnChild(process.execPath, [TOLI_SCRIPT, "disk", ...args], {
+        const child = spawnChild(...bunCommand([TOLI_SCRIPT, "disk", ...args]), {
             cwd: paths.root(),
             detached: true,
             stdio: ["ignore", "ignore", log],
