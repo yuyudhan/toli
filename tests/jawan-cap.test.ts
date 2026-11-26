@@ -138,7 +138,7 @@ describe("native subagent jawans share capacity.maxRuns with spawn runs", () => 
     });
 
     test("a lead's read-only helpers recorded on no task never take a jawan slot: a 1-slot lead still spawns (T2259)", () => {
-        // Heavy work is capped by the heavy-build slots (cargo shim, Node preload, bun shim); counting helpers put a
+        // Heavy work is capped by the heavy-build slots (cargo shim, Node preload); counting helpers put a
         // coordinator at cap with one verifier, and a helper waiting on a run it spawned would deadlock behind itself.
         const box = fleet(
             remoteSnapshot("m2", {

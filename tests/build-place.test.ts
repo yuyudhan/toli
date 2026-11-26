@@ -105,7 +105,7 @@ describe("build place guard", () => {
         expect(String(entry.command)).toContain("build");
     }, 60_000);
 
-    // T2334: `just release --dry-run` runs verify (its `bun test` through the bun shim) in a temporary clone of toli.
+    // T2334: `just release --dry-run` runs verify in a temporary clone of toli; a build there goes through build-slot.
     test("the release dry run's marked clone of toli's checkout builds; an unmarked or copied temp clone does not", async () => {
         const { box, log, outside } = placeBox();
         /** A temporary git repo at <temp>/toli whose origin is `origin`, marked as the release clone when `mark`. */

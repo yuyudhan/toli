@@ -41,6 +41,9 @@ one. See docs/releasing.md.
 
 ### Fixed
 
+- `bun test` no longer queues for a heavy-build slot. toli's bun shim sent it through `bin/toli build-slot`, so a
+  TypeScript test run waited behind other projects' cargo builds though only cargo/Rust builds take the slot; the shim
+  is gone and every bun command runs straight away (docs/fleet.md "Heavy-build slots", T3216).
 - A worker's job results and alerts reach a coordinator that is a paired peer over its HTTPS link, as `talk` does,
   instead of sitting in the outbox while ssh to `coordinator.ssh` fails (a coordinator that takes no inbound ssh never
   got them). Ssh stays the fallback `peer.sshFallback` allows; `outbox list`, the digest and the waiting alerts name

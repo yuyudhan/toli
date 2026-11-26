@@ -502,11 +502,10 @@ their one-letter aliases) through `bin/toli build-slot`, inside a slot too, and 
 first refuses a build outside the clones, toli's task worktrees and toli's checkout
 ([disk.md](disk.md#builds-outside-the-clones)); inside a slot it then runs the command at once.
 
-Test suites take a slot the same way (T2259: native subagents ran 13 vitest processes on one 12-core builder beside
-one build slot that only cargo went through). toli's bun shim (`bin/shims/bun`, first on PATH beside the cargo shim)
-sends `bun test` through `bin/toli build-slot` and runs every other bun command (`bun run`, `bun install`, `bun x`,
-`bin/toli` itself) straight away with the first real bun after it. Node test runners are reached through
-`NODE_OPTIONS` instead, since a package script puts `node_modules/.bin` ahead of any shim: the same environment
+Node test suites take a slot the same way (T2259: native subagents ran 13 vitest processes on one 12-core builder
+beside one build slot that only cargo went through). Bun never does: `bun test`, `bun run` and every other bun
+command run straight away beside the slots, as only cargo/Rust builds queue for one (T3216). Node test runners are
+reached through `NODE_OPTIONS`, since a package script puts `node_modules/.bin` ahead of any shim: the same environment
 `--require`s a stable stub, `~/.toli/preload/node-<hash>.cjs` (one per checkout; Bun ignores it), which loads toli's
 Node preload (`bin/shims/toli-node-preload.cjs`) while that file exists and does nothing otherwise, so a session
 still carrying the setting after the checkout moved to an older commit never fails to start Node. Every hand-out of

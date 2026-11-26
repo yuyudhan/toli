@@ -1,9 +1,9 @@
 // T2259: native subagents ran test suites in bulk (13 vitest processes on one 12-core builder) beside the heavy-build
 // slots, which only cargo went through. A Node test runner (Vitest, Jest) now takes a slot through toli's Node
-// preload, and `bun test` through toli's bun shim, both of which a lead session's native subagents inherit.
+// preload, which a lead session's native subagents inherit. `bun test` never queues for one (T3216).
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { ensureNodePreloadStub, nodePreloadOptions } from "../src/jawans/env.ts";
 import { holdSlot, runs, type Started, slotBox, start, until } from "./build-slot-fixture.ts";
 import { tempDir } from "./helpers.ts";
@@ -12,7 +12,6 @@ const NODE = Bun.which("node") ?? "node";
 // NODE_OPTIONS names the stable stub, which loads this checkout's preload: written into a temp home, never the host's.
 process.env.TOLI_PRELOAD_HOME = tempDir("preload-home");
 ensureNodePreloadStub();
-const BUN_SHIM = resolve(import.meta.dir, "..", "bin", "shims", "bun");
 
 /** A fake test runner at `node_modules/<path>` under `dir`, appending `<label> <TOLI_BUILD_SLOT or none>` to `log`. */
 function fakeRunner(dir: string, path: string, label: string, log: string): string {
@@ -155,25 +154,36 @@ describe("a Node test runner takes a heavy-build slot through toli's Node preloa
     }, 60_000);
 });
 
-describe("bun test takes a heavy-build slot through toli's bun shim", () => {
-    test("bun test waits for the busy slot and runs in it; every other bun command runs at once", async () => {
+// T3216: `bun test` went through toli's bun shim into `bin/toli build-slot` and queued behind other projects' cargo
+// builds, though only cargo/Rust builds take the heavy-build slot (data/preferences.md, 2026-11-26). Every bun command
+// on a lead's PATH now reaches the real bun at once.
+describe("bun runs at once beside the heavy-build slots", () => {
+    test("with every slot busy, `bun test` and every other bun command run straight away outside any slot", async () => {
         const { box, log } = slotBox(1, 3);
         const ran = join(box.root, ".bun-runs");
-        // The first bun on PATH after the shim: it logs `bun test` and runs everything else (bin/toli itself) with
-        // this test's bun.
+        // The real bun, after toli's shims folder on PATH: it logs `bun test` and `bun run` with the slot they run in,
+        // and runs everything else (the stub cargo's `bun -e`) with this test's bun.
         box.stub(
             "bun",
-            `if [ "$1" = test ]; then echo "test \${TOLI_BUILD_SLOT:-none}" >> "${ran}"; exit 0; fi\nexec "${process.execPath}" "$@"`,
+            [
+                `case $1 in test | run) echo "$* \${TOLI_BUILD_SLOT:-none}" >> "${ran}" ;;`,
+                `*) exec "${process.execPath}" "$@" ;; esac`,
+            ].join("\n"),
         );
         const holder = await holdSlot(box, log);
-        const suite = start(box, [BUN_SHIM, "test", "a.test.ts"]);
-        await until("bun test waiting", () => suite.stderr.join("").includes("waiting for a heavy-build slot"));
-        expect(await start(box, [BUN_SHIM, "--cwd", box.root, "--version"]).done).toMatchObject({ code: 0 });
-        expect(lines(ran)).toEqual([]);
-        writeFileSync(`${log}.done-a`, "");
-        const [held, tested] = await Promise.all([holder.done, suite.done]);
-        expect([held.code, tested.code]).toEqual([0, 0]);
-        expect(lines(ran)).toEqual(["test 1"]);
+        try {
+            const results = await Promise.all(
+                ["test a.test.ts", "test", "run check"].map(
+                    (args) => start(box, ["/bin/sh", "-c", `bun ${args}`]).done,
+                ),
+            );
+            expect(results.map((result) => result.code)).toEqual([0, 0, 0]);
+            expect(results.map((result) => result.stderr).join("")).not.toContain("waiting for a heavy-build slot");
+            expect(lines(ran).sort()).toEqual(["run check none", "test a.test.ts none", "test none"]);
+        } finally {
+            writeFileSync(`${log}.done-a`, "");
+        }
+        expect((await holder.done).code).toBe(0);
         expect(runs(log).map((run) => run.label)).toEqual(["a"]);
     }, 60_000);
 });

@@ -167,15 +167,15 @@ export function nodePreloadOptions(base: Record<string, string | undefined>): st
 }
 
 /**
- * The build variables of a lead session (`bin/toli hook lead-build-env`) over its environment `base`: toli's shims
- * (cargo, bun) first on PATH, one heavy-build slot's share of the cores (`slotShareEnv`), toli's rustc wrapper
+ * The build variables of a lead session (`bin/toli hook lead-build-env`) over its environment `base`: toli's cargo
+ * shim first on PATH, one heavy-build slot's share of the cores (`slotShareEnv`), toli's rustc wrapper
  * (`rustcWrapperEnv`) and toli's Node preload stub in NODE_OPTIONS (`nodePreloadOptions`; `preload` false, when the
  * stub could not be written, leaves it out), with `CARGO_CACHE_RUSTC_INFO=0`:
  * cargo otherwise caches its `rustc -vV` probe in the build folder, so a cargo with nothing left to compile (a `cargo
  * test` that only runs its tests and doctests) never calls the wrapper and never takes a slot; uncached, the probe is
  * every cargo's first act and takes the slot before anything runs. The native harness subagents the lead starts (omp
- * `task`, Claude Code's Agent tool) inherit them, so their heavy cargo commands, `bun test` and Node test runners queue
- * for a heavy-build slot as a `bin/toli spawn` jawan's do.
+ * `task`, Claude Code's Agent tool) inherit them, so their heavy cargo commands and Node test runners queue for a
+ * heavy-build slot as a `bin/toli spawn` jawan's do.
  */
 export function leadBuildEnv(
     base: Record<string, string | undefined>,

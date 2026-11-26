@@ -328,7 +328,7 @@ function dryRun(request: string, remote: string): void {
         capture(ROOT, ["git", "clone", "--quiet", "--no-hardlinks", "--branch", DEVELOP_BRANCH, ROOT, clone]);
         capture(clone, ["git", "branch", "--quiet", RELEASE_BRANCH, `origin/${RELEASE_BRANCH}`]);
         capture(clone, ["git", "config", "core.hooksPath", ".githooks"]);
-        // The build-place guard (AGENTS.md rule 5) lets the verify run's `bun test` build in this clone only.
+        // The build-place guard (AGENTS.md rule 5) lets a `bin/toli build-slot` build run in this clone only.
         writeFileSync(join(clone, ".git", RELEASE_CLONE_MARKER), `${realpathSync(clone)}\n`);
         stream(clone, ["bun", "install", "--frozen-lockfile"]);
         const tag = cutRelease(clone, request);
