@@ -18,7 +18,8 @@
 //   - on the same tick it takes new results (`bin/toli wake --json`: inbox
 //     items such as finished `bin/toli spawn` jawans, worker job results and the
 //     weekly prune listing, and local job results), each exactly once, and
-//     pushes them into the chat: a new turn when idle, a follow-up when busy;
+//     pushes them into the chat: a new turn when idle, an aside when busy, so a lead blocked in `wait` on its
+//     own jobs or subagents reads it at once instead of when the run ends (src/harness/wake-delivery.ts);
 //   - a failing bin/toli (e.g. a broken checkout) is reported once per distinct
 //     error with a pointer to `bin/toli doctor` (src/harness/cli-health.ts); the tick
 //     keeps retrying quietly, re-registers the session every tick (so a record
@@ -43,6 +44,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CliHealth } from "../../src/harness/cli-health.ts";
 import { guardDecision, isBrief, jawanEnv, ompAction } from "../../src/harness/lead-guard.ts";
+import { wakeDelivery } from "../../src/harness/wake-delivery.ts";
 import {
     AGENT_REPORT_EVERY_MS,
     markWatchingSession,
@@ -76,7 +78,7 @@ type ExtensionAPI = {
     ): void;
     on(event: string, handler: (event: unknown, ctx: Context) => unknown): void;
     setLabel(label: string): void;
-    sendUserMessage(content: string, options?: { deliverAs?: "followUp"; attribution?: "agent" | "user" }): unknown;
+    sendUserMessage(content: string, options?: { deliverAs?: "aside"; attribution?: "agent" | "user" }): unknown;
 };
 
 type DueJob = { name: string };
@@ -195,10 +197,7 @@ export default function toliExtension(pi: ExtensionAPI): void {
                     );
                 // Only the session holding the record takes wakes (never a second omp here, never during a headless turn).
                 const wake = JSON.parse(await runToli(["wake", "--json", "--pid", String(process.pid)])) as Wake;
-                if (wake.message !== "") {
-                    if (ctx.isIdle()) pi.sendUserMessage(wake.message, { attribution: "agent" });
-                    else pi.sendUserMessage(wake.message, { deliverAs: "followUp", attribution: "agent" });
-                }
+                if (wake.message !== "") pi.sendUserMessage(wake.message, wakeDelivery(ctx.isIdle()));
                 guidance = (await runToli(["guidance"])).trim();
             });
         } finally {

@@ -105,7 +105,8 @@ questions, `bin/toli talk` words) land in toli's records (`data/inbox/`, `data/j
 everything new since the last call, once, and the harness brings it into the chat:
 
 - **omp**: the extension (`.omp/extensions/toli.ts`) runs `wake` every minute and pushes a `[toli wake]` message
-  into the session, so the lead relays it without being asked.
+  into the session, so the lead relays it without being asked. A busy lead gets it as an aside, which cuts short a
+  `wait` on its own jobs or subagents, so a `bin/toli talk` message is read within the minute, not when the wait ends.
 - **Claude Code**: the prompt hook runs `wake` and adds new results to your next message.
 - **Codex, Cursor, Grok, pi**: the lead sees them in `bin/toli digest`.
 - **No session open**: the machine's lead service (`bin/toli lead install`) takes them in a headless turn of the same
