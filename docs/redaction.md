@@ -91,4 +91,17 @@ does not load it, so its omp session log is not covered. toli never patches omp.
 - Text a jawan types into toli's own records (`task note`, a hold's question and options in the backlog, a report it
   writes with `task done --report`): a delegation report is masked when it is sent, and inbox items when they are
   written, but the backlog itself keeps what was typed.
-- Text written before this existed: logs and inbox items already on disk keep what they hold.
+- Text written before this existed: `bin/toli scrub` masks old run logs and session logs (below); inbox items already
+  written keep what they hold.
+
+## Logs already on disk
+
+`bin/toli scrub [--since <date>] [--dry-run]` applies the same rules to the jawan run logs and session logs toli can
+see: each run's `output.log` and the `*.log` beside it, the session dir the run record names (omp's session logs), the
+job and lead session dirs under `state/`, and `logs/*.log`. It touches nothing outside toli's root and those recorded
+session dirs, follows no symlink, skips a run that is still active and a file that changed while it was read, keeps
+each file's mode and times, and prints only paths and counts, never a matched value. `--dry-run` counts without
+writing. A session log is rewritten in place: its text changes, its JSON stays valid.
+
+`bin/toli doctor` has a `redaction` line: it reads the last week's logs (for a few seconds at most) and warns, with
+paths and counts, when they hold values the redactor would mask. It is the cue to run `scrub`.

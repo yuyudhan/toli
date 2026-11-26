@@ -26,6 +26,7 @@ import { sessionCommand } from "./harness/session.ts";
 import { harnessCommand } from "./harness/sync.ts";
 import { helperCommand } from "./helpers/helpers.ts";
 import { repliesCommand } from "./jawans/replies.ts";
+import { scrubCommand } from "./jawans/scrub.ts";
 import { resumeCommand, runCommand, runsCommand, spawnCommand } from "./jawans/spawn.ts";
 import { outboxCommand } from "./jobs/pull.ts";
 import { scheduleCommand } from "./jobs/schedule.ts";
@@ -153,6 +154,7 @@ const USAGE = `usage: bin/toli <command> [args]
   runs [--json] [--active]
   run status <id> [--json] | run log <id> [--lines <n>] | run kill <id> | run replies [<id>] [--all] [--wait <minutes>]
   resume <run> [--note "<text>"] [--max-time <minutes>] [--now] [--json]
+  scrub [--since <date>] [--dry-run]
   harness sync [--check] [--json] | status [--json]
   models show [--harness <h>] [--json] | check [--json] [--fleet] | unset <kind|tier> [--harness <h>] [--fleet]
   models set <kind|tier> <model>[,<fallback>...]|none [--harness <h>] [--fleet]
@@ -301,6 +303,7 @@ const COMMANDS: Record<string, (argv: string[]) => number | Promise<number>> = {
         else await runCommand(argv);
         return 0;
     },
+    scrub: scrubCommand,
     models: modelsCommand,
     harness: (argv) => {
         harnessCommand(argv);

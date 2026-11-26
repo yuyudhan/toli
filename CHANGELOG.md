@@ -24,6 +24,12 @@ one. See docs/releasing.md.
   command's output (`bash`, `eval`, `debug`, `ssh`) masked through omp's supported `tool_result` hook in
   `.omp/extensions/toli.ts`; a file `read`, and a jawan that does not load the extension, are not covered. A secret a
   jawan wrote to a file, or one in a shape no rule knows, is not covered either.
+- `bin/toli scrub [--since <date>] [--dry-run]` masks the secrets already in jawan run logs and session logs (each
+  run's `output.log`, the session dir its record names, toli's job and lead session dirs, `logs/*.log`) with the rules
+  new output gets, printing only paths and counts; it touches nothing outside toli's root and those session dirs,
+  follows no symlink, and skips a run still active or a file that changed while it was read. `bin/toli doctor` has a
+  `redaction` line that warns, with paths and counts, when the last week's logs hold unredacted secret-shaped values
+  (docs/redaction.md, T3476).
 - `bin/toli push <p> --task T<n> --head <branch>` and `bin/toli pr create <p> --task T<n> --head <branch>` use one named
   branch when the project names branches its own way (`idx/<slug>`) instead of the task worktree's recorded one: the
   branch must carry the worktree's commits (push: be exactly its HEAD; pr create: contain it), else it is refused with

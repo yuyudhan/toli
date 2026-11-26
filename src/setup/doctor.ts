@@ -25,6 +25,7 @@ import {
     schedulerChecks,
 } from "./machine-checks.ts";
 import { peerChecks } from "./peer-checks.ts";
+import { redactionChecks } from "./redact-check.ts";
 
 export type CheckLevel = "ok" | "warn" | "fail";
 export type Check = { level: CheckLevel; name: string; detail: string };
@@ -240,6 +241,7 @@ const MACHINE_SECTIONS: Section[] = [
     { name: "fleet", limitMs: FLEET_SECTION_MS, run: fleetChecks },
     { name: "scheduler", run: schedulerChecks },
     { name: "jobs", run: jobHealthChecks },
+    { name: "redaction", run: redactionChecks },
     { name: "build-place", run: buildPlaceChecks },
     {
         name: "lead",
