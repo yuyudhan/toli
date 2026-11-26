@@ -34,6 +34,17 @@ acceptance lines of the original brief, then either land it or report the gaps. 
 
 <paste the implementer's full report, or "read agent://<id>">
 
+## Browser
+
+<Keep exactly one line. Every brief fills it.>
+
+Browser: use only the user's existing signed-in Chrome profile named in data/preferences.md, through the omp browser
+relay (open tabs there with local/scripts/open-in-work-chrome when present). Never launch the harness's own
+Chromium/headless browser, a new or blank profile, or a separate --user-data-dir for a logged-in site; if the relay
+cannot see that profile, stop and report.
+
+Browser: none
+
 ## Checks
 
 For the original brief's `## Goal` and every acceptance line, record PASS or GAP with your own evidence:
@@ -106,7 +117,9 @@ the PR/MR?" --option "yes => a jawan pushes and opens the PR/MR" --option "no =>
   `bin/toli push|pr create` for task <T-id>. Never run
   `bin/toli task add|start|answer|drop`, `bin/toli job`, `bin/toli delegate`, `bin/toli talk`, `bin/toli share`, or
   `bin/toli lead`.
-- Browsers run headless only. Stop and report at any OTP, captcha, or second factor. Staging is read-only.
+- Browsers: follow the Browser section above; a logged-in site only ever opens in the user's existing profile there.
+  Any other browser you start runs headless. Stop and report at any OTP, captcha, or second factor. Staging is
+  read-only.
 - One code folder, one build folder: verify in the workspace path above, into its normal build folder; never a
   private `CARGO_TARGET_DIR`, a `/tmp` target, or a `git archive`/temporary copy of the code. Cargo's lock handles
   concurrent builds: wait for it. Leave build jobs at the machine's one cap (`capacity.cargoJobs` in

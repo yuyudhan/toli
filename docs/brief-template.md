@@ -108,6 +108,17 @@ recompiles, dashboard hot-reloads); never stop, restart or rebuild it from scrat
 5. The full check runs once per machine, at integration or before a push, not per change: leave it out unless this
    brief's Landing asks for it.
 
+## Browser
+
+<Keep exactly one line. Every brief fills it.>
+
+Browser: use only the user's existing signed-in Chrome profile named in data/preferences.md, through the omp browser
+relay (open tabs there with local/scripts/open-in-work-chrome when present). Never launch the harness's own
+Chromium/headless browser, a new or blank profile, or a separate --user-data-dir for a logged-in site; if the relay
+cannot see that profile, stop and report.
+
+Browser: none
+
 ## Acceptance / evidence required
 
 - <observable result 1>
@@ -164,7 +175,8 @@ spawn` run leaves open when it exits; a native subagent's stay open until you cl
 - Destructive, irreversible, or security-sensitive steps: stop and report instead of doing them.
 - Never end your turn while a subagent, background job, build, or poll you started is still running: wait for its
   result in the same turn, then finish the work. A headless run that yields with nothing more to do is over.
-- Browsers run headless only; never open a visible browser window.
+- Browsers: follow the Browser section above; a logged-in site only ever opens in the user's existing profile there.
+  Any other browser you start (a local dev page with no login) runs headless; never open a visible browser window.
 - Stop and report if a login asks for an OTP, captcha, or any second factor. Never try to get past it.
 - Staging and any other shared environment are read-only: look, never change data, settings, or deployments.
 - One code folder, one build folder: build and test in the workspace path above, into its normal build folder

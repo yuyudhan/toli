@@ -89,7 +89,8 @@ This prints the task id `T<n>`. Fill in `docs/brief-template.md` for the task: t
 (below), project path (`bin/toli project path <project>`), the notes file, the vision (the repo-root `VISION.md`, any
 case, or until it exists the project's private draft under `data/projects/<project>/`; jawans decide forks within it
 and hold when a choice collides with it), the fixed branch (step 2), spec, acceptance evidence, out of scope, the
-rules block unchanged, and the Landing section (keep exactly one option).
+rules block unchanged, the Browser line (the user's signed-in profile from data/preferences.md through the relay, or
+`Browser: none`; every brief fills it), and the Landing section (keep exactly one option).
 Every brief keeps `TOLI_BRIEF v1` as its exact first line; AGENTS.md uses that line to tell jawans apart from Sardar,
 so a brief without it makes the jawan act as Sardar. Save the filled brief as
 `data/projects/<project>/briefs/T<n>.md` (verifier and fix briefs as `T<n>-verify.md`, `T<n>-fix<k>.md`) so a

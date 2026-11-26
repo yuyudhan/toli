@@ -183,6 +183,8 @@ export function spawnJawan(options: SpawnOptions): JawanRun {
         warn(
             `${resolved.project} runs in live-stack mode but the brief ${options.briefPath} has no "## Live stack" section (docs/brief-template.md); spawning anyway`,
         );
+    if (!/^Browser:/m.test(resolved.brief))
+        warn(`the brief ${options.briefPath} has no "Browser:" line (docs/brief-template.md); spawning anyway`);
     if (own !== null && resolved.project !== null) {
         const workspace = prepareWorkspace(own);
         resolved.cwd = workspace.path;
