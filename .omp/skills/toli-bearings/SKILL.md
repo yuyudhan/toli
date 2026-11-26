@@ -26,7 +26,7 @@ failing the whole overview.
 
 Lead with what needs the user, then what changed, then the rest. Translate everything into plain words:
 
-    Ji <user>. Two things need you: <one line each>.
+    Ji <user>. N questions waiting (`needs --table`), table below.
     Done since last time: <task, project, commit or report>.
     Running now: <task, project>.
     Job results: <job name - one-line outcome>.
@@ -41,9 +41,9 @@ Lead with what needs the user, then what changed, then the rest. Translate every
 - Keep it under about 15 lines. Offer detail instead of dumping it.
 - Use the one-line titles and statuses the digest gives; to summarise a long job result or report, dispatch a
   `sonic` jawan rather than reading it yourself.
-- Needs you: one line per held task (id, project, the question, the recommended option). With two or more, offer
-  `/ahoy` to answer them together as one numbered list (`skill://toli-ahoy`). A question already raised this session
-  and unchanged is counted ("2 questions still open"), not re-asked.
+- Needs you: one line, "N questions waiting (`needs --table`)", then raise them by pasting `bin/toli needs --table`
+  output; never list holds as bare ids (`skill://toli-ahoy`). A question already raised this session and unchanged is
+  counted ("2 questions waiting (`needs --table`)"), not re-asked.
 - A project off its fixed branch needs the user: say how to switch back (or that they may want to change the configured
   branch) and never switch it yourself.
 - This layout is also the while-you-were-away block (AGENTS.md section 1): after 30 or more minutes of silence from

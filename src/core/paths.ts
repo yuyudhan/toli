@@ -113,6 +113,8 @@ export const paths = {
     talkSent: () => join(repoRoot(), "state", "talk-sent.jsonl"),
     /** This worker's own holds raised to its coordinator, by task id, with the question raised (raise-holds.ts). */
     raisedHolds: () => join(repoRoot(), "state", "raised-holds.json"),
+    /** The last `needs --table` batch: which task each Q<n> row showed, for `task answer Q<n>` (src/records/needs-table.ts). */
+    needsTable: () => join(repoRoot(), "state", "needs-table.json"),
     /** The idle spell the idle-machine watchdog last alerted about (src/records/idle-machine.ts). */
     idleMachineState: () => join(repoRoot(), "state", "idle-machine.json"),
     /** The silent-session episode the tick last alerted about (src/fleet/silent-alert.ts). */

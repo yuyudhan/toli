@@ -1,19 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Sandbox, sandbox } from "./helpers.ts";
+import type { Sandbox } from "./helpers.ts";
+import { DB_OPTIONS, type HeldJson, NOW, type Option, task, twoProjects } from "./needs-fixture.ts";
 
-type Option = { choice: string; outcome: string };
-type HeldJson = {
-    id: string;
-    status: string;
-    question?: string;
-    options?: Option[];
-    recommend?: string;
-    blocks?: string;
-    heldAt?: string;
-    notes: string[];
-};
 type NeedItem = {
     id: string;
     project: string;
@@ -26,33 +16,6 @@ type NeedItem = {
     reply: string;
 };
 type Needs = { total: number; staleDays: number; groups: { project: string; items: NeedItem[] }[] };
-
-const NOW = "2026-03-20T10:00:00Z";
-
-/** Two registered projects. Tasks only need the registration, so no clones are made (keeps these tests fast). */
-function twoProjects(): Sandbox {
-    const box = sandbox();
-    box.ok(["init", "--name", "m1", "--role", "coordinator"]);
-    const project = (name: string) => ({
-        name,
-        url: `https://example.invalid/${name}.git`,
-        mode: "commit",
-        addedAt: "2026-01-01T00:00:00Z",
-        workspace: "same-branch",
-    });
-    mkdirSync(join(box.root, "data"), { recursive: true });
-    writeFileSync(
-        join(box.root, "data", "projects.json"),
-        JSON.stringify({ projects: [project("alpha"), project("beta")] }),
-    );
-    return box;
-}
-
-function task(box: Sandbox, id: string): HeldJson {
-    const found = (JSON.parse(box.ok(["task", "list", "--json"])) as HeldJson[]).find((entry) => entry.id === id);
-    if (!found) throw new Error(`task ${id} not listed`);
-    return found;
-}
 
 function needs(box: Sandbox): Needs {
     return JSON.parse(box.ok(["needs", "--json"], { now: NOW })) as Needs;
@@ -74,13 +37,6 @@ function legacyHolds(box: Sandbox, ids: string[], fields: ("question" | "options
     for (const entry of backlog.tasks) if (ids.includes(entry.id)) for (const field of fields) delete entry[field];
     writeFileSync(backlogPath, JSON.stringify(backlog));
 }
-
-const DB_OPTIONS = [
-    "--option",
-    "postgres => migrate the schema today",
-    "--option",
-    "sqlite => ship as is, revisit later",
-];
 
 describe("task hold with options", () => {
     test("question, options, recommendation and blocks round-trip through the backlog", () => {
@@ -294,7 +250,7 @@ describe("digest Needs you", () => {
         expect(needsSection(box.ok(["digest"], { now: NOW })).some((line) => line.includes("STALE"))).toBe(true);
     });
 
-    test("two or more questions become one batched Next action", () => {
+    test("two or more questions become one batched Next action: the needs table, never bare ids", () => {
         const box = twoProjects();
         box.ok(["task", "add", "alpha", "a"]);
         box.ok(["task", "add", "beta", "b"]);
@@ -303,7 +259,7 @@ describe("digest Needs you", () => {
         const digest = JSON.parse(box.ok(["digest", "--json"])) as { next: { action: string }[] };
         const asks = digest.next.filter((action) => action.action.startsWith("Ask the user"));
         expect(asks.map((action) => action.action)).toEqual([
-            "Ask the user the 2 Needs-you questions together as one numbered list (T1, T2)",
+            "Ask the user the 2 Needs-you questions as one table: paste bin/toli needs --table as printed, never bare ids",
         ]);
     });
 });

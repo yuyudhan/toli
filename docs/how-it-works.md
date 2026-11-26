@@ -61,9 +61,12 @@ Questions a jawan cannot answer put the task on hold (`bin/toli task hold`) with
 is refused, so every question can be answered by number), a recommendation, and
 what it blocks. Held tasks are the Needs-you queue (`bin/toli needs`, the top of the digest): the lead raises them
 together at session start, after results that add questions, or when you ask (`/ahoy`), never one at a time or every
-turn. `bin/toli task answer` records your reply verbatim in the project's `decisions.md` and names every task waiting
-on it, and the lead dispatches all of them right away. An active task whose jawan stopped with nobody re-dispatching
-it, or a machine left idle with queued work, is raised to the lead within minutes, away mode included
+turn, always as the table `bin/toli needs --table` prints (five numbered rows a batch: Q#, the task, the question,
+project, what it blocks and its age, and the lead's pick; "next batch" for more), never as a list of bare ids. You
+reply by row number ("Q1: yes, Q3: 2"); `bin/toli task answer Q<n>` records your reply verbatim in the project's
+`decisions.md` and names every task waiting on it, and the lead dispatches all of them right away. An active task
+whose jawan stopped with nobody re-dispatching it, or a machine left idle with queued work, is raised to the lead
+within minutes, away mode included
 ([fleet.md](fleet.md#oversight)). So is work that would otherwise lie buried: an answer no run took up (`resume
 now`), a delegation whose owner machine died or was removed (`re-home`), a parent whose delegated children all closed
 (`child closed`), and orphans whose last run ended with no update since. A task for later is deferred

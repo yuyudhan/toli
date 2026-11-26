@@ -22,9 +22,8 @@ Check `state/quiet` before replying. When it exists, a message to the user conta
 
 - **Outcomes**: finished work, one line each, with commit sha, report path, or full `https://` URL.
 - **Failures**: what failed, in plain words, and what Sardar is doing about it.
-- **Decisions**: new Needs-you questions (`bin/toli needs`), batched into one numbered list with options and your
-  recommendation (`skill://toli-ahoy`); review-gate questions in the ask-user format. A question already asked is
-  not repeated.
+- **Decisions**: new Needs-you questions, raised by pasting `bin/toli needs --table` output; never list holds as bare
+  ids (`skill://toli-ahoy`); review-gate questions in the ask-user format. A question already asked is not repeated.
 
 Drop everything else: acknowledgements beyond "Ji <user>", restating the request, plans, progress, "dispatched jawans",
 "still running", and summaries of evidence that passed (the outcome line is enough). If nothing qualifies, a turn may

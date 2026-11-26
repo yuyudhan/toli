@@ -61,11 +61,8 @@ export function nextActions(input: NextInput): NextAction[] {
         });
     else if (asked.length > 0)
         actions.push({
-            action:
-                asked.length === 1
-                    ? `Ask the user about ${asked[0]?.id} (${asked[0]?.project}): ${asked[0]?.question}`
-                    : `Ask the user the ${asked.length} Needs-you questions together as one numbered list (${asked.map((item) => item.id).join(", ")})`,
-            command: `bin/toli needs; record each reply verbatim with bin/toli task answer T<n> "<answer>" and dispatch the unblocked task at once (the toli-ahoy skill)`,
+            action: `Ask the user the ${asked.length} Needs-you question${asked.length === 1 ? "" : "s"} as one table: paste bin/toli needs --table as printed, never bare ids`,
+            command: `record each reply verbatim with bin/toli task answer Q<n> "<answer>" (the table's row number) and dispatch the unblocked task at once (the toli-ahoy skill)`,
         });
     for (const item of items.filter((entry) => entry.question === null).slice(0, NEXT_LIST_LIMIT))
         actions.push({

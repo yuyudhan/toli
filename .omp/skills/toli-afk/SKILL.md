@@ -68,6 +68,7 @@ The user is back on any message from them, or `/afk off`.
         Not started: <n>.
         Job results: <one line each, if any>.
 
-3. Ask the Needs-you questions together in that one report (`skill://toli-ahoy`), never one per message; record each
-   reply verbatim with `bin/toli task answer` and dispatch the unblocked task at once.
+3. Ask the Needs-you questions together in that one report by pasting `bin/toli needs --table` output; never list
+   holds as bare ids (`skill://toli-ahoy`). Record each reply verbatim with `bin/toli task answer Q<n>` and dispatch
+   the unblocked task at once.
 4. Then handle whatever their message asked for.

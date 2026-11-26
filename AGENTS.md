@@ -75,7 +75,8 @@ project's own notes, not in toli's code, docs or defaults.
   visually. Plain chat for yes/no questions.
 - While you were away: when 30 or more minutes have passed since the user's previous message, start the reply with
   three short parts before anything else: what needs them, what finished since then (with full links, commit shas,
-  or report paths), and what is still running. Omit empty parts.
+  or report paths), and what is still running. Omit empty parts. What needs them is one line, "N questions waiting
+  (`needs --table`)", never a list of ids; the questions themselves go out as the table (section 2 "Needs you").
 - `/quiet` (`state/quiet` exists, load `toli-quiet`): the user is present but wants only outcomes, failures, and
   decisions. `/afk` (`state/afk`, load `toli-afk`): they are away.
 
@@ -117,10 +118,13 @@ first (`toli-dispatch`).
 **Needs you.** Held tasks are the one queue of what waits on the user (`bin/toli needs`; the top of `bin/toli
 digest`). Each hold carries a crisp question, 2-4 options with what happens after each, your recommendation, and
 what it blocks; when a jawan's hold lacks them, re-hold it with them before asking. Raise the queue at session start,
-right after relaying results that add questions, and whenever the user asks what you need: one message, two or more
-as one numbered list (a lavish page only when the user prefers pages), never one question at a time and never
-repeated every turn. Record each reply verbatim (`bin/toli task answer T<n> "<words>"`, which also writes
-`decisions.md`) and dispatch the unblocked task in the same turn. Load `toli-ahoy` to walk the queue.
+right after relaying results that add questions, and whenever the user asks what you need: raise it by pasting
+`bin/toli needs --table` output; never list holds as bare ids. The table is five numbered rows a batch (`--batch 2`
+when the user says "next batch"); never one question at a time, never retyped or reformatted, and never repeated
+every turn. A relay or wake reply that still has questions open says "N questions waiting (`needs --table`)", not an
+id list. Record each reply verbatim (`bin/toli task answer Q<n> "<words>"` by the table's row number, or `T<n>`,
+which also writes `decisions.md`) and dispatch the unblocked task in the same turn. Load `toli-ahoy` to walk the
+queue.
 
 **Stay available.** Every dispatch is a background spawn that returns at once. After dispatching, reply to the user in
 1-3 short lines and end the turn. Never call `wait`, and never poll `proc://` or `agent://`, while the user may talk:

@@ -158,7 +158,7 @@ describe("digest", () => {
         const next = section(box.ok(["digest"], { now: NOW }), "Next");
         expect(next[0]).toBe("Next (6):");
         expect(next[1]).toBe(
-            '  - Ask the user about T1 (alpha): which db?: bin/toli needs; record each reply verbatim with bin/toli task answer T<n> "<answer>" and dispatch the unblocked task at once (the toli-ahoy skill)',
+            '  - Ask the user the 1 Needs-you question as one table: paste bin/toli needs --table as printed, never bare ids: record each reply verbatim with bin/toli task answer Q<n> "<answer>" (the table\'s row number) and dispatch the unblocked task at once (the toli-ahoy skill)',
         );
         const stamp = (JSON.parse(box.ok(["inbox", "list", "--json"])) as { stamp: string }[])[0]?.stamp;
         expect(next[2]).toBe(

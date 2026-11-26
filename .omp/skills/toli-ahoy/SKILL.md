@@ -13,8 +13,9 @@ report) counts as a pending question until it is a held task.
     bin/toli needs --json
 
 It lists every held task grouped by project, blocking and oldest first, with its question, options (each with what
-happens next), the recommendation, what it blocks, its age, and a reply hint (`"T12: 2"`). `bin/toli needs` prints
-the same as text. Also include any no-mistakes `ask-user` findings still parked in an active run (`skill://toli-nm`).
+happens next), the recommendation, what it blocks, and its age; use it to spot weak holds (below). What you show the
+user is never built from it by hand: it is `bin/toli needs --table` (next section). Also include any no-mistakes
+`ask-user` findings still parked in an active run (`skill://toli-nm`).
 
 Nothing held: tell the user nothing is waiting on them, and stop.
 
@@ -36,28 +37,35 @@ never read project code yourself.
 
 ## Ask, batched
 
-All open questions go out in one message, never one at a time across turns:
+Raise it by pasting `bin/toli needs --table` output; never list holds as bare ids. Paste it as printed, table and
+reply line, in one message:
 
-    Two things need you:
-    1. T7 (billing-api) Retry cap: (1) 3 tries => ships today; (2) back off up to 2 min => one more day. I'd pick 1.
-       Blocks: the billing release.
-    2. T9 (web) Drop the stale feature flag? (1) yes => removed in this task; (2) no => stays. I'd pick 1.
-    Reply like "T7: 1, T9: 2", or in your own words.
+    | Q# | Ask | Question | Project | Context | My pick |
+    |---|---|---|---|---|---|
+    | Q1 | T7 | Retry cap? (1) 3 tries; (2) back off up to 2 min | billing-api | blocks the billing release; held 2d | 3 tries (1) |
+    | Q2 | T9 | Drop the stale feature flag? (1) yes; (2) no | web | held 1d | none |
+    Reply "Q1: yes, Q2: 2" (option numbers or own words). Batch 1 of 1.
 
-- One question: plain chat, same shape.
-- Two or more: one numbered list like the above. A lavish `input` page (`skill://toli-lavish`) only when the user
-  prefers pages (`data/preferences.md`) or asks for one, or for many questions with options that need weighing.
+- One question or many: the same table. Five rows a batch; when the user says "next batch", paste
+  `bin/toli needs --table --batch 2` (and so on). Never retype, reorder or reformat the rows.
+- A lavish `input` page (`skill://toli-lavish`) only when the user prefers pages (`data/preferences.md`) or asks for
+  one; it carries the same rows and Q numbers.
 - A hold marked STALE (unanswered for `needs.staleDays` days, default 7; the digest re-surfaces it once) is asked
-  once more with "or drop it" as an option. If it is ignored again, leave it held and do not keep raising it.
-- Relay no-mistakes `ask-user` findings verbatim (id, file, full description); never paraphrase them.
+  once more with "or drop it" added under the table. If it is ignored again, leave it held and do not keep raising it.
+- Relay no-mistakes `ask-user` findings verbatim (id, file, full description) under the table; never paraphrase them.
 - Raise the queue at session start, right after relaying results that added held tasks, and when the user asks. Never
-  repeat it every turn; a question already asked stays in the queue until answered.
+  repeat it every turn; a question already asked stays in the queue until answered. A later reply that still has
+  questions open says "N questions waiting (`needs --table`)", never an id list.
 
 ## Record answers and dispatch at once
 
-For each answer, record the user's words exactly:
+For each answer, record the user's words exactly, by the row number they used (it resolves against the last table
+printed; a table over 24 hours old is refused, so print it again and ask by the new numbers) or by task id:
 
+    bin/toli task answer Q<n> "<the user's words>"
     bin/toli task answer T<n> "<the user's words>"
+
+Record every answer of one reply before printing another table: a new table renumbers the rows.
 
 It writes the question, options, and answer to `data/projects/<project>/decisions.md`, prints
 `unblocked: dispatch T<n> ...` and one `waiting on T<n>: ...` line per task waiting on that answer (with its brief).

@@ -261,9 +261,10 @@ The verifier re-runs the checks against every acceptance line and either lands t
   `--reversible` when the recommended option is safe to undo) and raise it with the queue.
 - `HELD` or an implementer that reports an open question: the jawan already recorded the hold. Check `bin/toli
 needs`; if the hold lacks options or a recommendation the answer needs, re-hold it with them from the report. Raise
-  it as AGENTS.md section 2 "Needs you" says (batched with any other open questions, never one by one across turns),
-  record the reply verbatim with `bin/toli task answer T<n> "<answer>"`, and dispatch the unblocked task in the same
-  turn (`skill://toli-ahoy`).
+  it by pasting `bin/toli needs --table` output; never list holds as bare ids (batched with any other open
+  questions, never one by one across turns; a relay that adds none says "N questions waiting (`needs --table`)").
+  Record the reply verbatim with `bin/toli task answer Q<n> "<answer>"` (or `T<n>`), and dispatch the unblocked task
+  in the same turn (`skill://toli-ahoy`).
 - Decide, then tell (you and every jawan): when the recommended option follows the user's earlier words (brief, notes,
   decisions) and is reversible, take it without holding and report it as `decided: <X>, reversible by <Y>`. Hold
   only for new scope or behaviour that contradicts their words, destructive or irreversible steps, security-sensitive

@@ -104,7 +104,7 @@ the reason on stderr, 2 an unknown command or, for `pick`, no machine reachable 
     task wait <id> --on "<what it waits on>"   ("slot ..." when only a free slot here: it is queue)
     task pin <id> [--reason "..."] | unpin <id> | defer <id> --until <date|30m|2h> [--reason "..."]
     task hold <id> --question "..." --option "<choice> => <what happens then>" (2-4 times) [--recommend <n|choice>] [--blocks "..."] [--reversible]
-    task answer <id|machine/T<n>> "<answer>" [--from <machine>] | drop <id>
+    task answer <id|machine/T<n>|Q<n>> "<answer>" [--from <machine>] | drop <id>
     task link <id> <machine>/T<n> | escalate <machine>/T<n> | handback <id> --reason "..." [--full] | rehome <machine>/T<n> [--reason "..."]
     delegate <machine> "<title>" --brief <file> [--project <p>] [--note "..."] [--for T<n>] [--shape ship|scout] [--verify] [--tier <t>] [--force] [--rail-ok]
     delegation receive|update|link [--from <machine>] (JSON on stdin)
@@ -113,7 +113,7 @@ the reason on stderr, 2 an unknown command or, for `pick`, no machine reachable 
     share answer <id> adopt|adapt|decline [--into learnings|preferences|notes] [--text "..."] [--note "..."]
     share receive (JSON on stdin)
     lead install|uninstall | status [--json] | run [--once] | attach | full [--reason "..."] [--until 30m|2h|<time>] | full --clear|--status | decline [<project> [--clear]] [--json] | rail [on|off] [--project <p>]... [--json]
-    needs [--json]
+    needs [--json] | needs --table [--batch <n>] [--size <n>]
 
 Every request becomes a task (`data/backlog.json`). `start` records which jawan carries it; it refuses a done or
 dropped task unless `--reopen` is given, which makes it active again for a follow-up on its landed work (its worktree
@@ -127,9 +127,15 @@ ended `oversight.staleTaskMinutes` ago (default 15) heads the digest's Next bloc
 and any answer recorded since; the tick posts it to the inbox once ([fleet.md](fleet.md#oversight)). `needs` is the
 Needs-you queue: every held task, grouped by project, blocking and oldest first, with a one-line reply hint each; the
 digest opens with the same list, flags holds with no question, and re-surfaces a hold unanswered for
-`needs.staleDays` days (`config/machine.json`, default 7) once. `hold --reversible` marks a hold whose recommended
-option is safe to undo, so an installation may apply it when the hold stays unanswered past its own timeout
-(recorded with `task answer`); it needs `--recommend` and is refused when the hold mentions push, merge, main,
+`needs.staleDays` days (`config/machine.json`, default 7) once. `needs --table` prints one batch of the queue
+(`--batch`, default 1; `--size` rows, default 5) as the markdown table the lead pastes to you: `Q#` | `Ask` (task id,
+with the other machine's fleet id for an escalated hold) | `Question` (its first sentence and numbered options) |
+`Project` | `Context` (what it blocks, and its age) | `My pick` (the recommendation, or `none`), then a reply line.
+Rows are numbered across batches (batch 2 is Q6-Q10), and the printed batch is remembered in
+`state/needs-table.json`, so `task answer Q<n> "<answer>"` answers the task that row showed; a table older than 24
+hours, or a number it did not show, is refused with a prompt to print it again. `hold --reversible` marks a hold whose
+recommended option is safe to undo, so an installation may apply it when the hold stays unanswered past its own
+timeout (recorded with `task answer`); it needs `--recommend` and is refused when the hold mentions push, merge, main,
 MR/PR, tag, release, a destructive step, security or money. `hold` on a done or dropped task reopens it as held, with
 a note on the task saying it was reopened and by whom (its jawan, the lead, or a command outside any jawan run), so a
 question from a job still running after its task closed lands in `needs` instead of being lost; a jawan still holds

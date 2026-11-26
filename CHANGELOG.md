@@ -8,6 +8,12 @@ one. See docs/releasing.md.
 
 ### Added
 
+- `bin/toli needs --table [--batch N] [--size 5]` prints the Needs-you queue as one markdown table the lead pastes to
+  the user as is: `Q#` | `Ask` | `Question` | `Project` | `Context` | `My pick`, five rows a batch numbered across
+  batches (batch 2 is Q6-Q10), and a reply line. `bin/toli task answer Q<n> "<words>"` answers the task that row of
+  the last table showed (kept in `state/needs-table.json`; a table over 24 hours old is refused). The contract, the
+  Needs-you skills and the digest's Next action now say to paste that table and never list holds as bare ids, and a
+  reply with questions still open says "N questions waiting (`needs --table`)" (docs/cli.md "Tasks", T3029).
 - A worker nobody sits at never asks questions in its own session: mark it with `bin/toli init ... --attended off`
   (`attended: false` in config/machine.json; the default is unchanged). Each `task hold` or `task escalate` there
   goes to the coordinator at once, held there with its options, recommendation and what it blocks, and the answer

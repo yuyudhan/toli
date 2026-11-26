@@ -1,13 +1,15 @@
 // The Needs-you queue: every held task is one decision waiting on the user. `bin/toli needs` lists them grouped by
 // project, blocking and oldest first, with a one-line reply hint each; the digest shows the same list at its top,
 // flags holds with no question text (a bug: jawans must hold with a question), and re-surfaces a hold unanswered
-// for `needs.staleDays` (config/machine.json, default 7) once, with the option to drop it.
+// for `needs.staleDays` (config/machine.json, default 7) once, with the option to drop it. `--table` prints the queue as
+// the numbered markdown table the lead pastes to the user (src/records/needs-table.ts).
 import { Args } from "../core/args.ts";
 import { machineSettings, questionsGoTo } from "../core/config.ts";
-import { now, out, printJson } from "../core/util.ts";
+import { now, out, printJson, ToliError } from "../core/util.ts";
 import { loadBacklog, type Task, updateBacklog } from "./backlog.ts";
 import { deferredUntilLater } from "./defer.ts";
 import { type HoldOption, matchOption } from "./hold-options.ts";
+import { printNeedsTable } from "./needs-table.ts";
 
 export const DEFAULT_STALE_DAYS = 7;
 const DAY_MS = 86_400_000;
@@ -29,6 +31,8 @@ export type NeedItem = {
     stale: boolean;
     /** Already re-surfaced as stale by an earlier digest. */
     staleSurfaced: boolean;
+    /** A hold carrying another machine's question (`task escalate`): that task's fleet id, `<machine>/T<n>`. */
+    heldFrom: string | null;
     /** What the user can type to answer, e.g. `T12: 1`. */
     reply: string;
 };
@@ -70,6 +74,7 @@ function needItem(task: Task, at: Date, days: number): NeedItem {
         reversible: task.reversible === true,
         heldAt,
         ageDays,
+        heldFrom: task.heldFrom ?? null,
         stale: ageDays >= days,
         staleSurfaced: task.staleSurfacedAt !== undefined,
         reply: replyHint(task),
@@ -100,6 +105,11 @@ export function needsQueue(tasks: Task[], at: Date = now(), days: number = stale
         else group.items.push(item);
     }
     return { total: items.length, staleDays: days, groups };
+}
+
+/** Every item of the queue in urgency order across projects: the order `needs --table` numbers them in. */
+export function queueOrder(needs: Needs): NeedItem[] {
+    return needs.groups.flatMap((group) => group.items).sort(urgency);
 }
 
 /** `needs` with `forwardedTo` set when this machine sends its questions to the coordinator (`attended: false`). */
@@ -172,11 +182,16 @@ export function renderNeeds(needs: Needs, resurface: ReadonlySet<string> = new S
     return lines;
 }
 
-/** `toli needs [--json]`: the Needs-you queue. Read-only. */
+/** `toli needs [--json | --table [--batch N] [--size N]]`: the Needs-you queue; `--table` also records its rows. */
 export function needsCommand(argv: string[]): void {
-    const args = new Args(argv, { booleans: ["json"] });
+    const args = new Args(argv, { booleans: ["json", "table"], values: ["batch", "size"] });
     args.maxPositional(0);
     const needs = withForwarding(needsQueue(loadBacklog().tasks));
+    if (args.bool("table")) {
+        out(printNeedsTable(needs, args.str("batch"), args.str("size")));
+        return;
+    }
+    if (args.has("batch") || args.has("size")) throw new ToliError("--batch and --size go with --table");
     if (args.bool("json")) {
         printJson(needs);
         return;

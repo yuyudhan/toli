@@ -20,6 +20,7 @@ import {
     matchOption,
     parseOption,
 } from "./hold-options.ts";
+import { isQuestionRef, resolveQuestionRef } from "./needs-table.ts";
 import { pinTaskCommand } from "./pin.ts";
 import { raiseHoldsNowIfUnattended } from "./raise-holds.ts";
 import { rehomeTaskCommand } from "./rehome.ts";
@@ -370,6 +371,8 @@ function drop(argv: string[]): void {
 /** Run one `task` subcommand; only `list --fleet` returns a promise (callers await it), so the rest throw synchronously. */
 export function taskCommand(argv: string[]): Promise<void> | undefined {
     const [sub, ...rest] = argv;
+    // `task answer Q<n>`: the row the last `needs --table` printed stands for its task id.
+    if (sub === "answer" && rest[0] !== undefined && isQuestionRef(rest[0])) rest[0] = resolveQuestionRef(rest[0]);
     const delegated = [routeToOwner, delegationTaskCommand, rehomeTaskCommand, deferTaskCommand];
     if (sub !== undefined && [...delegated, pinTaskCommand, startTaskCommand].some((fn) => fn(sub, rest))) return;
     switch (sub) {
