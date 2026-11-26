@@ -33,6 +33,17 @@ nothing and says who freed it:
 
     bin/toli disk keep [--dry-run] [--floor <GB>] [--json] [--background]
 
+## The floor at setup
+
+A fresh install can start with less free disk than the default floor: a laptop with 6.4 GB free under a 117 GB disk's
+17.5 GB floor would have its first tick delete every idle build folder there is, unasked. So `bin/toli init` on a
+new machine (no `config/machine.json` yet, no `capacity.diskKeepGB` set) reads free disk, and when it is under the
+default floor sets `capacity.diskKeepGB` to half of what is free (GB, one decimal, rounded down; at least 1) and says
+so: `disk floor 3.2 GB (capacity.diskKeepGB): free disk 6.4 GB at setup is under the default floor 17.5 GB ...`. The keeper
+then deletes only once free disk falls under that. The change goes to `logs/capacity.log` as made by `bin/toli init`
+([fleet.md](fleet.md#who-changed-the-capacity)); raise it once space is freed with
+`bin/toli capacity set diskKeepGB=<GB> --reason "<why>"`. Re-running `init` never resizes the floor.
+
 ## When it runs
 
 - Before every jawan starts (`bin/toli spawn`, queued runs a finishing run starts, automatic continuations) and

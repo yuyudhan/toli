@@ -206,7 +206,7 @@ describe("digest", () => {
         const next = section(first, "Next");
         expect(next[0]).toBe("Next (1):");
         expect(next[1]).toMatch(
-            /^ {2}- Setup: \d+ steps? remains? \(.*At least one project registered\): say "set up toli" to close them \(the toli-setup skill; bin\/toli setup status lists them\)$/,
+            /^ {2}- Setup: \d+ steps? remains? \(.*Lead service \(bin\/toli lead run\).*\): say "set up toli" to close them \(the toli-setup skill; bin\/toli setup status lists them\)$/,
         );
         const second = box.ok(["digest"], { now: NOW });
         expect(second).not.toMatch(/^Setup:/m);

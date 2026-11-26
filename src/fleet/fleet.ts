@@ -4,6 +4,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { Args } from "../core/args.ts";
 import {
+    hasMachine,
     inboundOff,
     inboundOffText,
     loadMachine,
@@ -19,6 +20,8 @@ import { out, requireName, run, ToliError, warn, writeJsonAtomic } from "../core
 import { runHook, seedLocal } from "../helpers/local.ts";
 import { activeRuntime, syncRuntime } from "../release/runtime.ts";
 import { upgradeCommand } from "../release/upgrade.ts";
+import { recordCapacityChange } from "./capacity-log.ts";
+import { capacityFor, diskKeepFloor, measureVolume } from "./resources.ts";
 
 export function initCommand(argv: string[]): void {
     const args = new Args(argv, {
@@ -41,6 +44,7 @@ export function initCommand(argv: string[]): void {
             "--attended off applies to workers only: the coordinator is the machine the user talks to, where every question goes",
         );
     // Re-running init (e.g. setup resuming half-done) keeps every other setting: capacity, harness, retention.
+    const fresh = !hasMachine();
     const machine: Machine = { ...machineSettings(), name, role };
     delete machine.coordinator;
     if (role === "worker") {
@@ -59,13 +63,47 @@ export function initCommand(argv: string[]): void {
     else if (attended === "on" || role !== "worker") delete machine.attended;
     for (const dir of ["config", "data", "state", "logs", "projects"])
         mkdirSync(join(paths.root(), dir), { recursive: true });
+    const floor = fresh && machine.capacity?.diskKeepGB === undefined ? setupDiskFloor() : null;
+    if (floor !== null) machine.capacity = { ...machine.capacity, diskKeepGB: floor.gb };
     writeJsonAtomic(paths.machine(), machine);
+    if (floor !== null) {
+        recordCapacityChange(
+            [{ key: "diskKeepGB", from: null, to: floor.gb }],
+            { ...machine.capacity },
+            "bin/toli init",
+            floor.why,
+        );
+    }
     if (!existsSync(paths.fleet())) writeJsonAtomic(paths.fleet(), { machines: [] });
     seedLocal();
     out(
         `initialized ${name} as ${role}${machine.coordinator ? ` (coordinator ${machine.coordinator.ssh}:${machine.coordinator.root})` : ""}${machine.inbound === false ? "; takes no inbound ssh, pulls its messages" : ""}${machine.attended === false ? "; nobody sits at it, its questions go to the coordinator" : ""}`,
     );
+    if (floor !== null)
+        out(
+            `disk floor ${floor.gb} GB (capacity.diskKeepGB): ${floor.why}, so the disk keeper deletes build output only below it; raise it once space is freed: bin/toli capacity set diskKeepGB=<GB> --reason "<why>"`,
+        );
     runHook("post-init");
+}
+
+/** Below the default floor, the setup floor is this share of the free disk, so the first tick deletes nothing. */
+const SETUP_FLOOR_SHARE = 0.5;
+
+/**
+ * The disk floor for a new machine whose free disk is under the default floor (capped at 15% of the disk,
+ * diskKeepFloor): half the free disk (GB, one decimal, rounded down; at least 1), with why. Null when free disk is at
+ * or over the default floor, or cannot be read (the default stands).
+ */
+function setupDiskFloor(): { gb: number; why: string } | null {
+    const volume = measureVolume(paths.root());
+    if (typeof volume === "string") return null;
+    const { floorGB } = diskKeepFloor(capacityFor({ name: "", role: "coordinator" }, 1).diskKeepGB, volume.totalGB);
+    if (volume.freeGB >= floorGB) return null;
+    const gb = Math.max(1, Math.floor(volume.freeGB * SETUP_FLOOR_SHARE * 10) / 10);
+    return {
+        gb,
+        why: `free disk ${volume.freeGB.toFixed(1)} GB at setup is under the default floor ${floorGB.toFixed(1)} GB`,
+    };
 }
 
 /**

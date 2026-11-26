@@ -192,7 +192,7 @@ jawan building and testing on its own:
 A heavy build anywhere on the machine (a gate, a push check, `bin/toli build-slot -- <command>`, a cargo through the
 shim or the rustc wrapper, in this checkout or in any other project's) compiles beside the stack's own recompile, and
 together they can take the machine far past its cores and memory. So while any such build runs, toli pauses the
-auto-rebuild of every live-stack project's stack the way its notes declare, and resumes each when the last build on
+auto-rebuild of every live-stack project's stack the way it is declared, and resumes each when the last build on
 the machine ends, whether it passed, failed, was stopped or timed out:
 
     ## Live stack mode
@@ -200,18 +200,16 @@ the machine ends, whether it passed, failed, was stopped or timed out:
     - Pause: `docker compose pause backend`
     - Resume: `docker compose unpause backend`
 
-    ## Local stack
-    - Pause during builds: app-frontend
-    - Stop during builds: app-backend
+    bin/toli project set app --pause-during-builds app-frontend --stop-during-builds app-backend
 
-`- Pause:` and `- Resume:` (in `## Live stack mode`, each command in backticks, both or neither) run with `sh -c` in
-the checkout; the `## Local stack` `- Pause during builds:` containers are paused with `docker pause`, and the
-`- Stop during builds:` ones stopped with `docker stop` and started again with `docker start`. Any of them may be
+`- Pause:` and `- Resume:` (in the notes' `## Live stack mode`, each command in backticks, both or neither) run with
+`sh -c` in the checkout; the containers set with `--pause-during-builds` are paused with `docker pause`, and those set
+with `--stop-during-builds` stopped with `docker stop` and started again with `docker start`. Any of them may be
 declared. A paused container keeps its memory, which a build near its memory cap may need: stop the ones that hold
-much (a dev server, a backend under its watcher); a container named on both lines is stopped. Name only the services
-that rebuild, never a database: toli touches only the containers named, and never removes one. With nothing declared
-the builds run beside the rebuilds, and toli says so once (`toli: <project>: live-stack mode, but its notes declare
-no way to pause its stack ...`).
+much (a dev server, a backend under its watcher); a container set both ways is stopped. Name only the services that
+rebuild, never a database: toli touches only the containers named, and never removes one. With nothing declared the
+builds run beside the rebuilds, and toli says so once (`toli: <project>: live-stack mode, but nothing says how to
+pause its stack ...`).
 
 Several builds count as one pause: the first pauses, the last resumes, each counted by its pid in
 `state/build-slots/live-<project>.json`, which also keeps the resume command and the paused and stopped containers,
@@ -226,20 +224,26 @@ pauses it until the command ends ([fleet.md](fleet.md#dev-stacks-and-heavy-build
 ## Dev stacks that rebuild on save
 
 A project that is not in live-stack mode can still have a dev container that recompiles on every save. Left alone it
-competes with the heavy builds that hold a build slot (a gate, `just verify`, a jawan's cargo). Declare it in the
-notes' `## Local stack` section and toli pauses or stops it for as long as a build holds a slot:
+competes with the heavy builds that hold a build slot (a gate, `just verify`, a jawan's cargo). Name it in the
+project's settings and toli pauses or stops it for as long as a build holds a slot:
 
-    ## Local stack
-    - Start: `docker compose up -d`
-    - Pause during builds: app-frontend
-    - Stop during builds: app-backend
+    bin/toli project set app --pause-during-builds app-frontend --stop-during-builds app-backend
+    bin/toli project set app --pause-during-builds none        # pause nothing any more
 
-List only the watch or dev containers (never a database): they are paused with `docker pause` or stopped with
-`docker stop`, and unpaused or started again afterwards, data kept, never removed. A paused container keeps its
-memory; a stopped one frees it. The details, and what happens when a resume fails, are in
-[fleet.md](fleet.md#dev-stacks-and-heavy-builds), as is why a project's own browser tests, gate or push check keep its
-stack running. A live-stack project's declaration is used for every heavy build on the machine instead
-([above](#pausing-the-stack-during-a-build)).
+Each flag takes container names separated by commas (`docker ps` shows them; backticks are dropped), each one name
+only: anything else (`app-frontend (the vite watcher)`) is refused and nothing is written. `bin/toli project list`
+shows them (`pause-during-builds=app-frontend stop-during-builds=app-backend`). List only the watch or dev containers
+(never a database): they are paused with `docker pause` or stopped with `docker stop`, and unpaused or started again
+afterwards, data kept, never removed. A paused container keeps its memory; a stopped one frees it. The details, and
+what happens when a resume fails, are in [fleet.md](fleet.md#dev-stacks-and-heavy-builds), as is why a project's own
+browser tests, gate or push check keep its stack running. A live-stack project's containers are used for every heavy
+build on the machine instead ([above](#pausing-the-stack-during-a-build)).
+
+toli never reads container names out of the notes. An older toli read them from `- Pause during builds:` and
+`- Stop during builds:` lines in the notes' `## Local stack` section, word by word, so prose around the names was
+taken for containers. `bin/toli migrate` (which `bin/toli upgrade` runs) moves such a line into the project's
+settings when it is a plain comma-separated list of names, and names each line it could not move with the `project
+set` command to run instead; the lines stay in the notes, unread, until you delete them.
 
 A container's cargo never sees toli's cargo shim, rustc wrapper or `CARGO_BUILD_JOBS`: it compiles with the
 container's own environment, at one job per core of the machine. While a build holds a slot it is paused or stopped

@@ -1,11 +1,11 @@
-import { existsSync, readdirSync, readlinkSync, rmSync, unlinkSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readlinkSync, rmSync, unlinkSync } from "node:fs";
 import { Args } from "../core/args.ts";
 import { git, gitOk, isGitRepo, unpushedBranches } from "../core/git.ts";
 import { paths } from "../core/paths.ts";
 import { now, out, readJson, requireName, run, ToliError, withLock, writeJsonAtomic } from "../core/util.ts";
 import { bitbucketCloneAuth } from "../forge/bitbucket.ts";
 import { ensureHooks } from "./hooks.ts";
+import { importClonesCommand } from "./import-clones.ts";
 import { isLinked, projectLinkCommand } from "./link.ts";
 import { projectListCommand } from "./list.ts";
 import { projectSetCommand } from "./set.ts";
@@ -39,6 +39,7 @@ export type HookTimeout = number | "none";
  * `liveStack`: the project runs in live-stack mode (docs/projects.md "Live-stack mode"): its jawans code in the one
  * shared checkout against the machine's running dev stack, which rebuilds on every save, instead of building
  * themselves.
+ * `duringBuilds`: dev-stack containers heavy builds `pause` or `stop` (in both: stopped; src/fleet/stack-pause.ts).
  * `role`: `verify-only` when this machine takes no ship work for the project (docs/projects.md "Verify-only machines").
  * `releasePriority`: while the project's `--work release` run runs, other projects' heavy builds on this machine wait
  * for it (docs/fleet.md "Release priority", src/fleet/release-priority.ts).
@@ -73,6 +74,7 @@ export type Project = {
     standing?: Standing;
     taskBranch?: string;
     liveStack?: true;
+    duringBuilds?: { pause: string[]; stop: string[] };
     role?: "verify-only";
     releasePriority?: true;
     slotAtHeavyStep?: true;
@@ -110,6 +112,7 @@ export function loadProjects(): Project[] {
             standing,
             taskBranch,
             liveStack,
+            duringBuilds,
             role,
             releasePriority,
             slotAtHeavyStep,
@@ -135,6 +138,7 @@ export function loadProjects(): Project[] {
             ...(standing ? { standing: { push: standing.push === true, pr: standing.pr === true } } : {}),
             ...(taskBranch ? { taskBranch } : {}),
             ...(liveStack === true ? { liveStack: true as const } : {}),
+            ...(duringBuilds ? { duringBuilds } : {}),
             ...(role === "verify-only" ? { role } : {}),
             ...(releasePriority === true ? { releasePriority: true as const } : {}),
             ...(slotAtHeavyStep === true ? { slotAtHeavyStep: true as const } : {}),
@@ -228,7 +232,7 @@ function cloneInto(name: string, url: string): string {
  * Mode and strategy of a new entry: this machine's default strategy, unstamped, so `project setup` asks the user to
  * confirm it. A per-task default turns the default mode into `pr`; an explicit `--mode commit` keeps same-branch.
  */
-function newEntryDefaults(mode: Mode | undefined): { mode: Mode; workspace: Workspace } {
+export function newEntryDefaults(mode: Mode | undefined): { mode: Mode; workspace: Workspace } {
     const workspace = machineDefaultWorkspace();
     if (!perTask(workspace)) return { mode: mode ?? "commit", workspace };
     if (mode === "commit") return { mode, workspace: "same-branch" };
@@ -351,34 +355,6 @@ function drop(argv: string[]): void {
     );
 }
 
-function importClones(argv: string[]): void {
-    const args = new Args(argv, { values: ["dir"] });
-    args.maxPositional(0);
-    const base = join(paths.root(), args.str("dir") ?? "projects");
-    if (!existsSync(base)) throw new ToliError(`${base} does not exist`);
-    const known = new Set(loadProjects().map((entry) => entry.name));
-    const found: Project[] = [];
-    const defaults = newEntryDefaults(undefined);
-    for (const entry of readdirSync(base, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-        if (!entry.isDirectory() || known.has(entry.name)) continue;
-        const dir = join(base, entry.name);
-        if (!isGitRepo(dir)) continue;
-        const origin = git(dir, ["remote", "get-url", "origin"]);
-        found.push({
-            name: entry.name,
-            url: origin.code === 0 ? origin.stdout.trim() : "",
-            addedAt: now().toISOString(),
-            ...defaults,
-        });
-    }
-    updateProjects((projects) => {
-        const present = new Set(projects.map((entry) => entry.name));
-        projects.push(...found.filter((entry) => !present.has(entry.name)));
-    });
-    for (const entry of found) out(`imported ${entry.name}${entry.url ? ` (${entry.url})` : " (no origin)"}`);
-    out(`${found.length} project${found.length === 1 ? "" : "s"} imported`);
-}
-
 const PROJECT_SUBCOMMANDS: Record<string, (argv: string[]) => void> = {
     add,
     ensure,
@@ -388,7 +364,7 @@ const PROJECT_SUBCOMMANDS: Record<string, (argv: string[]) => void> = {
     set: projectSetCommand,
     setup: projectSetupCommand,
     drop,
-    import: importClones,
+    import: importClonesCommand,
 };
 
 export function projectCommand(argv: string[]): void {

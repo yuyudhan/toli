@@ -1,6 +1,6 @@
 // `bin/toli project set`: record the user's delivery, base branch, forge, workspace strategy, task-branch pattern,
-// standing-grant, live-stack, role, release-priority, slot-at-heavy-step, commit-hook time-limit and release catch-up
-// answers.
+// standing-grant, live-stack, role, release-priority, slot-at-heavy-step, commit-hook time-limit, release catch-up
+// answers and the dev-stack containers heavy builds pause or stop.
 import { Args } from "../core/args.ts";
 import { currentBranch, git, isGitRepo } from "../core/git.ts";
 import { paths } from "../core/paths.ts";
@@ -59,6 +59,23 @@ function parseYesNo(value: string | undefined, flag: string): boolean | undefine
     if (value === undefined) return undefined;
     if (value !== "yes" && value !== "no") throw new ToliError(`${flag} must be yes or no, got "${value}"`);
     return value === "yes";
+}
+
+/** A Docker container name, as `docker ps` shows it. */
+export const CONTAINER_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
+
+/**
+ * `--pause-during-builds` / `--stop-during-builds`: container names separated by commas (backticks dropped), or
+ * `none` (empty) to clear the list. Each item must be one container name: anything else is refused whole.
+ */
+function parseContainers(value: string | undefined, flag: string): string[] | undefined {
+    if (value === undefined) return undefined;
+    if (value.trim() === "none") return [];
+    const names = value.split(",").map((item) => item.replaceAll("`", "").trim());
+    const bad = names.find((name) => !CONTAINER_NAME.test(name));
+    if (bad !== undefined)
+        throw new ToliError(`${flag}: "${bad}" is not a container name (names separated by commas, or none)`);
+    return [...new Set(names)];
 }
 
 /** `project set --role`: `full` (the default, stored as no role) or `verify-only`. */
@@ -239,6 +256,8 @@ export function projectSetCommand(argv: string[]): void {
             "catch-up-checks",
             "catch-up-push",
             "catch-up-trailer",
+            "pause-during-builds",
+            "stop-during-builds",
         ],
     });
     args.maxPositional(1);
@@ -266,6 +285,8 @@ export function projectSetCommand(argv: string[]): void {
     const catchUpChecks = parseCatchUpChecks(args.str("catch-up-checks"));
     const catchUpPush = parseYesNo(args.str("catch-up-push"), "--catch-up-push");
     const catchUpTrailer = parseCatchUpTrailer(args.str("catch-up-trailer"));
+    const pauseDuringBuilds = parseContainers(args.str("pause-during-builds"), "--pause-during-builds");
+    const stopDuringBuilds = parseContainers(args.str("stop-during-builds"), "--stop-during-builds");
     if (args.bool("keep") && workspace === undefined)
         throw new ToliError("--keep goes with --workspace: it keeps a switch to same-branch for new tasks too");
     if (
@@ -288,13 +309,15 @@ export function projectSetCommand(argv: string[]): void {
             catchUpChecks,
             catchUpPush,
             catchUpTrailer,
+            pauseDuringBuilds,
+            stopDuringBuilds,
         ].every((value) => value === undefined)
     )
         throw new ToliError(
             "nothing to set: pass --mode <m>, --branch <b>|none, --base-branch <b>|none, --task-branch <pattern>|none, --forge <f>|none, " +
                 "--forge-host <h>|none, --workspace <s>, --standing-push yes|no, --standing-pr yes|no, " +
                 "--live-stack yes|no, --role full|verify-only, --release-priority yes|no, " +
-                "--slot-at-heavy-step yes|no or " +
+                "--slot-at-heavy-step yes|no, --pause-during-builds <names>|none, --stop-during-builds <names>|none or " +
                 "--hook-timeout <seconds>|none|default, --catch-up yes|no|default, --catch-up-checks <command>|none, " +
                 "--catch-up-push yes|no, --catch-up-trailer '<Key>: <text>'|none " +
                 "(or --all --workspace <s>)",
@@ -331,6 +354,12 @@ export function projectSetCommand(argv: string[]): void {
             }
             if (liveStack === true) project.liveStack = true;
             else if (liveStack === false) delete project.liveStack;
+            if (pauseDuringBuilds !== undefined || stopDuringBuilds !== undefined) {
+                const pause = pauseDuringBuilds ?? project.duringBuilds?.pause ?? [];
+                const stop = stopDuringBuilds ?? project.duringBuilds?.stop ?? [];
+                if (pause.length > 0 || stop.length > 0) project.duringBuilds = { pause, stop };
+                else delete project.duringBuilds;
+            }
             if (role === "verify-only") project.role = role;
             else if (role === "full") delete project.role;
             if (releasePriority === true) project.releasePriority = true;
@@ -356,6 +385,12 @@ export function projectSetCommand(argv: string[]): void {
         ),
     );
     if (note !== null) out(note);
+    if (pauseDuringBuilds !== undefined || stopDuringBuilds !== undefined) {
+        const listed = (names: string[]) => (names.length === 0 ? "nothing" : names.join(", "));
+        const stop = updated.duringBuilds?.stop ?? [];
+        const pause = (updated.duringBuilds?.pause ?? []).filter((container) => !stop.includes(container));
+        out(`${updated.name}: pause during builds ${listed(pause)}; stop during builds ${listed(stop)}`);
+    }
     const switched = typeof branch === "string" ? switchClone(name, branch) : null;
     if (switched !== null) out(switched);
 }

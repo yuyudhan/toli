@@ -7,6 +7,7 @@ import { isValidName, out, printJson, readJson, ToliError, warn, withLock, write
 import { hasIdentity, initIdentity } from "../peer/identity.ts";
 import { loadProjects, migrateWorkspaces, projectsMissingWorkspace } from "../projects/projects.ts";
 import { loadBacklog, type Task } from "./backlog.ts";
+import { migrateBuildPauseLines } from "./migrate-build-pause.ts";
 
 /**
  * One-time move of the old flat data layout into one directory per project:
@@ -309,18 +310,21 @@ export function migrateCommand(argv: string[]): void {
         const plan = planMigration();
         if (dryRun) {
             const workspaces = projectsMissingWorkspace();
-            if (args.bool("json")) printJson({ applied: false, ...plan, workspaces });
-            else out([render(plan, false), ...workspaceLines(workspaces, false)].join("\n"));
+            const buildPause = migrateBuildPauseLines(false);
+            if (args.bool("json")) printJson({ applied: false, ...plan, workspaces, buildPause });
+            else out([render(plan, false), ...workspaceLines(workspaces, false), ...buildPause].join("\n"));
             return;
         }
         const references = applyMigration(plan);
         const workspaces = migrateWorkspaces();
+        const buildPause = migrateBuildPauseLines(true);
         const identity = hasMachine() && !hasIdentity() && peerIdentity();
         const done = { ...plan, references };
-        if (args.bool("json")) printJson({ applied: true, ...done, workspaces, peerIdentityMade: identity });
+        if (args.bool("json"))
+            printJson({ applied: true, ...done, workspaces, buildPause, peerIdentityMade: identity });
         else {
             const identityLine = identity ? ["peer identity made (config/peer/)"] : [];
-            out([render(done, true), ...workspaceLines(workspaces, true), ...identityLine].join("\n"));
+            out([render(done, true), ...workspaceLines(workspaces, true), ...buildPause, ...identityLine].join("\n"));
         }
     });
 }

@@ -1,7 +1,9 @@
+import { wantsHelp } from "./core/args.ts";
 import { dropInheritedGitEnv } from "./core/git-env.ts";
 import { adoptUserToolDirs } from "./core/tool-path.ts";
 import { out, ToliError, warn } from "./core/util.ts";
 import { buildSlotCommand } from "./fleet/build-slots.ts";
+import { capacityCommand } from "./fleet/capacity-log.ts";
 import { delegateCommand } from "./fleet/delegate.ts";
 import { delegationCommand } from "./fleet/delegation-receive.ts";
 import { diskCommand } from "./fleet/disk-command.ts";
@@ -61,7 +63,7 @@ const USAGE = `usage: bin/toli <command> [args]
               [--forge github|gitlab|bitbucket|none] [--forge-host <h>|none] [--workspace same-branch|branch-per-task|worktree-per-task] [--standing-push yes|no]
               [--standing-pr yes|no] [--live-stack yes|no] [--role full|verify-only] [--release-priority yes|no] [--slot-at-heavy-step yes|no]
               [--hook-timeout <seconds>|none|default] [--catch-up yes|no|default] [--catch-up-checks <command>|none] [--catch-up-push yes|no]
-              [--catch-up-trailer '<Key>: <text>'|none] [--keep]
+              [--catch-up-trailer '<Key>: <text>'|none] [--pause-during-builds <names>|none] [--stop-during-builds <names>|none] [--keep]
   project set --all --workspace <strategy> [--keep]
   project drop <name> [--delete-clone] [--delete-data] | import [--dir projects]
   project setup <name> [--json] | setup --all [--json]
@@ -122,6 +124,7 @@ const USAGE = `usage: bin/toli <command> [args]
   migrate [--dry-run] [--json]
   sync [--all]
   resources [--json]
+  capacity set <key>=<value>... --reason "<why>" [--by "<who>"] [--json] | log [--lines <n>]
   build-slot -- <command...>
   disk keep [--dry-run] [--floor <GB>] [--json] [--background]
   disk alert
@@ -272,6 +275,7 @@ const COMMANDS: Record<string, (argv: string[]) => number | Promise<number>> = {
         resourcesCommand(argv);
         return 0;
     },
+    capacity: capacityCommand,
     disk: (argv) => {
         diskCommand(argv);
         return 0;
@@ -351,12 +355,6 @@ function commandUsage(command: string, sub: string | undefined): string {
     const only = chosen.length === 1 ? (chosen[0] as string) : undefined;
     if (only !== undefined && !only.includes("\n")) return `usage: bin/toli ${only.trimStart()}`;
     return `usage: bin/toli ${command} [args]\n\n${chosen.join("\n")}`;
-}
-
-/** Whether `argv` asks for help: `--help` or `-h` before any bare `--`. */
-function wantsHelp(argv: readonly string[]): boolean {
-    const end = argv.indexOf("--");
-    return (end === -1 ? argv : argv.slice(0, end)).some((word) => word === "--help" || word === "-h");
 }
 
 /**

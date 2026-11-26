@@ -100,6 +100,10 @@ export const paths = {
     /** The update check's last result and the versions the user was told about (src/release/update-check.ts). */
     updateCheck: () => join(repoRoot(), "state", "update-check.json"),
     updateCheckLog: () => join(repoRoot(), "logs", "update-check.log"),
+    /** Every change to config/machine.json `capacity`: who, what and why (src/fleet/capacity-log.ts). */
+    capacityLog: () => join(repoRoot(), "logs", "capacity.log"),
+    /** The `capacity` the capacity log last recorded, so the tick spots an edit made outside toli. */
+    capacitySeen: () => join(repoRoot(), "state", "capacity-seen.json"),
     /** Which stale active tasks the tick already posted, per ended run (src/records/stale.ts). */
     staleTasksState: () => join(repoRoot(), "state", "stale-tasks.json"),
     /** The tasks the tick re-dispatched once after their jawan died (src/records/redispatch.ts). */

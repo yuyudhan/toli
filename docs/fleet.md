@@ -237,6 +237,22 @@ For ship work (builds, and verify work, which is ship work's check) of a project
 Scout work, release work sent with `--rail-ok`, and `talk` still reach a rail. Unlike `lead full`, explicit work and
 `pick --shape scout` still go to it; unlike `lead decline`, it leaves scout work of the project to it.
 
+### Who changed the capacity
+
+    bin/toli capacity set maxRuns=7 buildSlots=2 --reason "box at 100 C"   # change it and say why
+    bin/toli capacity set maxRuns=default --reason "cooled down"            # drop a key: its default applies
+    bin/toli capacity log [--lines <n>]                                      # the last changes, newest last
+
+Several hands change `capacity`: you, the lead, a jawan sent to cool a hot box down, `bin/toli init` sizing the disk
+floor ([disk.md](disk.md#the-floor-at-setup)), another machine's lead over ssh. Each change goes to
+`logs/capacity.log` as one line: when, who, every key from its old value to its new one, and why. `capacity set` takes
+`<key>=<value>` for the scalar keys (`maxRuns`, `buildSlots`, `cargoJobs`, `diskKeepGB`, `diskKeep`, ...), refuses a
+value `bin/toli resources` would refuse (writing nothing), and needs `--reason`. Who is recorded as the jawan's task
+when a jawan runs it, else "the lead or user on this machine"; `--by "<who>"` names someone else, such as the machine
+whose lead asked for it. An edit made to `config/machine.json` directly is spotted by the minute tick and recorded as
+`outside toli (config/machine.json edited directly)` with no reason, so no change goes unrecorded
+(`state/capacity-seen.json` holds the capacity the log last recorded).
+
 ### Fleet health and work
 
     bin/toli fleet health [--json]            # every machine's CPUs, CPU use, load, RAM, swap, disk, with a TOTAL row
@@ -622,16 +638,15 @@ slot waits for it.
 
 A dev container that rebuilds its project on every save (a backend under a file watcher, compiling inside Docker) is a
 build outside every slot: beside a gate it doubles the load and fills the disk with its own target copy. A project
-declares such containers in its notes' `## Local stack` section, one line per way (see
-[projects.md](projects.md#dev-stacks-that-rebuild-on-save)):
+names such containers in its settings, one flag per way (see
+[projects.md](projects.md#dev-stacks-that-rebuild-on-save)); toli never reads them out of the notes:
 
-    - Pause during builds: app-frontend
-    - Stop during builds: app-backend
+    bin/toli project set app --pause-during-builds app-frontend --stop-during-builds app-backend
 
 While any command holds a slot (`bin/toli build-slot`, a gate or push check, a cargo the rustc wrapper holds a slot
-for), each declared container that runs is paused with `docker pause` (its processes freeze, its memory and data
+for), each such container that runs is paused with `docker pause` (its processes freeze, its memory and data
 stay) or stopped with `docker stop` (its processes end and free their memory, its data stays). A paused container
-still holds its memory, so beside a build near its memory cap stop it instead; one named on both lines is stopped.
+still holds its memory, so beside a build near its memory cap stop it instead; one set both ways is stopped.
 The first holder in pauses or stops them, and the last holder out unpauses them or starts them again (`docker
 start`), once no command holds a slot and none waits for one, so a queue of builds does it once. Containers are never
 removed, and only those named are touched: a database is never paused or stopped. Nothing is paused or stopped that

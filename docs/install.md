@@ -111,7 +111,7 @@ them. After an upgrade, restart your agent session so it loads the new contract 
 
 ## Update check
 
-Every 3 days toli looks for a newer release on its own, so you hear about it without asking:
+Every day toli looks for a newer release on its own, so you hear about it without asking:
 
     bin/toli update status            # on/off, installed, last and next check, latest, told, snoozed
     bin/toli update check             # check now (the minute tick does this when due)
@@ -132,6 +132,10 @@ Every 3 days toli looks for a newer release on its own, so you hear about it wit
   `logs/update-check.log`.
 - The next `bin/toli digest` (run at every session start, in every harness) shows a newer release once: the
   version, its CHANGELOG sections, and how to update. The same version is never shown twice.
+- A release that replaced another since the last check settles for an hour first: the check that first sees it is
+  repeated an hour later, and the digest names it only once that check still finds it the latest
+  (`latestSince` in `state/update-check.json`). Two releases cut inside an hour are told once, as the newer one, so
+  you are never asked about an upgrade twice in a row. What the first check on a machine finds is told at once.
 - Nothing upgrades by itself. When you confirm, the lead sends a jawan to run `bin/toli upgrade`, which also runs
   `migrate` and `harness sync`, and the jawan reports the result. On a development clone (HEAD on a branch, where
   `upgrade` refuses) the notice says so, and a jawan updates the clone with git instead.

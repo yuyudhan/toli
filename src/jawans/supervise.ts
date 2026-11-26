@@ -31,7 +31,7 @@ import { autoResume } from "./continue.ts";
 import { LIMIT_STOP, signalDeathText } from "./death.ts";
 import { ensureNodePreloadStub, jawanEnv, machineFakeVideoFile } from "./env.ts";
 import { startQueued } from "./launch.ts";
-import { deadlineSection, hasReport, onlyHarnessErrors, usedTimeLimit } from "./limits.ts";
+import { deadlineSection, hasReport, onlyHarnessErrors, usedTimeLimit, withoutMcpConnectWarnings } from "./limits.ts";
 import {
     modelApiHost,
     NETWORK_REASON,
@@ -68,8 +68,9 @@ export function killedExit(exit: ChildExit): ChildExit {
     return name === undefined ? exit : { ...exit, code: null, signal: name };
 }
 
-/** The inbox title and body for a finished run. */
+/** The inbox title and body for a finished run; its output without omp's MCP connection warnings. */
 export function outcomeMessage(run: JawanRun, output: string): { title: string; body: string } {
+    const answer = withoutMcpConnectWarnings(output);
     const where = [run.task, run.project === null ? null : `(${run.project})`].filter(Boolean).join(" ");
     const title = `jawan ${run.id} ${run.status}: ${run.harness}${where === "" ? "" : ` ${where}`}`;
     const exit =
@@ -102,7 +103,7 @@ export function outcomeMessage(run: JawanRun, output: string): { title: string; 
         "## Final output",
         "",
         "```text",
-        output === "" ? "(no output)" : output,
+        answer === "" ? "(no output)" : answer,
         "```",
     ];
     return { title, body: lines.join("\n") };

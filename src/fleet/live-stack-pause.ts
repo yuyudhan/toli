@@ -1,16 +1,14 @@
 // A live-stack project's dev stack (docs/projects.md "Live-stack mode") recompiles on every save. Beside a heavy build
 // anywhere on the machine (a build in its own checkout, which skips the heavy-build slots, or any build holding a
 // slot, src/fleet/build-slots.ts) that recompile doubles the load. So while any heavy build runs, toli pauses or stops
-// every live-stack project's auto-rebuild the way each project's notes declare, and resumes each once the last build
-// ends, however it ends:
+// every live-stack project's auto-rebuild the way each project declares, and resumes each once the last build ends,
+// however it ends. The commands come from its notes, the containers from its settings (src/projects/set.ts):
 //
 //     ## Live stack mode
 //     - Pause: `docker compose pause backend`
 //     - Resume: `docker compose unpause backend`
 //
-//     ## Local stack
-//     - Pause during builds: app-frontend
-//     - Stop during builds: app-backend
+//     bin/toli project set app --pause-during-builds app-frontend --stop-during-builds app-backend
 //
 // Both commands run with `sh -c` in the checkout; the named containers are paused with `docker pause` or stopped with
 // `docker stop` (src/fleet/stack-pause.ts), never removed. The builds are counted by pid in
@@ -26,9 +24,9 @@ import { pidAlive, readJson, run, warn, writeJsonAtomic, writeTextAtomic } from 
 import { loadProjects } from "../projects/projects.ts";
 import {
     claimStack,
-    parseStackDeclaration,
     pauseContainers,
     releaseStack,
+    stackDeclarationOf,
     stacksInUse,
     startContainers,
     stopContainers,
@@ -42,7 +40,7 @@ const HEADING = /^## /;
 const COMMAND = /^\s*[-*]\s*(pause|resume)\s*:\s*`([^`]+)`\s*$/i;
 const RECORD_FILE = /^live-(.+)\.json$/;
 
-/** How a live-stack project's notes say to pause and resume its stack's auto-rebuild. */
+/** How a live-stack project says to pause and resume its stack's auto-rebuild: notes commands, settings containers. */
 export type LiveStackDeclaration = {
     pause: string | null;
     resume: string | null;
@@ -62,7 +60,7 @@ type LiveRecord = { holders: number[]; paused: Paused | null };
 const recordFile = (project: string): string => join(paths.buildSlotsDir(), `live-${project}.json`);
 const undeclaredFile = (project: string): string => join(paths.buildSlotsDir(), `live-${project}.undeclared`);
 
-/** A notes file's `## Live stack mode` `- Pause:` / `- Resume:` commands and its `## Local stack` containers. */
+/** A notes file's `## Live stack mode` `- Pause:` / `- Resume:` commands (no containers: those are settings). */
 export function parseLiveStackDeclaration(notes: string): LiveStackDeclaration {
     const declared: LiveStackDeclaration = { pause: null, resume: null, containers: [], stop: [] };
     let inSection = false;
@@ -76,15 +74,14 @@ export function parseLiveStackDeclaration(notes: string): LiveStackDeclaration {
         if (match[1].toLowerCase() === "pause") declared.pause = match[2].trim();
         else declared.resume = match[2].trim();
     }
-    const stack = parseStackDeclaration(notes);
-    declared.containers = stack.containers;
-    declared.stop = stack.stop;
     return declared;
 }
 
-function declarationOf(project: string): LiveStackDeclaration {
-    const file = paths.projectNotes(project);
-    return parseLiveStackDeclaration(existsSync(file) ? readFileSync(file, "utf8") : "");
+function declarationOf(name: string): LiveStackDeclaration {
+    const file = paths.projectNotes(name);
+    const commands = parseLiveStackDeclaration(existsSync(file) ? readFileSync(file, "utf8") : "");
+    const { containers, stop } = stackDeclarationOf(loadProjects().find((project) => project.name === name) ?? {});
+    return { ...commands, containers, stop };
 }
 
 function readRecord(project: string): LiveRecord {
@@ -105,7 +102,7 @@ function writeRecord(project: string, record: LiveRecord): void {
 /** Say once (until the project declares a way again) that its stack keeps rebuilding beside heavy builds. */
 function sayUndeclaredOnce(project: string, declared: LiveStackDeclaration): void {
     if (existsSync(undeclaredFile(project))) return;
-    let why = "its notes declare no way to pause its stack";
+    let why = "nothing says how to pause its stack (no notes commands, no containers set)";
     if (declared.pause !== null) why = "its notes declare its stack's `- Pause:` command without `- Resume:`";
     if (declared.resume !== null) why = "its notes declare its stack's `- Resume:` command without `- Pause:`";
     warn(

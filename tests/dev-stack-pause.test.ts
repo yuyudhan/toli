@@ -1,19 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { parseStackDeclaration } from "../src/fleet/stack-pause.ts";
+import { parseLegacyStackLines } from "../src/records/migrate-build-pause.ts";
 import { holdSlot, slotBox, start, toliArgs, until } from "./build-slot-fixture.ts";
 import { type Sandbox, withProject } from "./helpers.ts";
 
+/** Notes that talk about the stack in prose: toli never reads container names out of them. */
 const NOTES = [
     "# app",
     "",
     "## Local stack",
     "- Start: `docker compose up -d`",
-    "- Pause during builds: app-watch, `app-web`",
+    "- Pause during builds: app-watch (the vite watcher), app-web",
     "",
-    "## URLs",
-    "- Pause during builds: not-in-the-stack-section",
 ].join("\n");
 
 /**
@@ -44,11 +43,10 @@ function dockerBox(slots: number, names: string[]): { box: Sandbox; log: string;
 }
 
 // Not named `declare`: Bun 1.3 parses a statement `declare(...)` as a TypeScript `declare` and drops the call.
-/** Register `project` with the stack NOTES declare; returns its clone. */
+/** Register `project` with `app-watch` and `app-web` set to pause during builds; returns its clone. */
 function declareStack(box: Sandbox, project: string): string {
     const clone = withProject(box, project);
-    mkdirSync(join(box.root, "data", "projects", project), { recursive: true });
-    writeFileSync(join(box.root, "data", "projects", project, "notes.md"), NOTES);
+    box.ok(["project", "set", project, "--pause-during-builds", "app-watch,app-web"]);
     return clone;
 }
 
@@ -56,16 +54,70 @@ const status = (state: string, name: string): string => readFileSync(join(state,
 const dockerCalls = (log: string): string[] => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []);
 
 describe("a project's declared dev-stack containers", () => {
-    test("are read from the Local stack section only, names cleaned of backticks and commas", () => {
-        expect(parseStackDeclaration(NOTES)).toEqual({ containers: ["app-watch", "app-web"], stop: [], invalid: [] });
-        expect(parseStackDeclaration("## Local stack\n- Pause during builds: a b;c, a\n")).toEqual({
-            containers: ["a"],
-            stop: [],
-            invalid: ["b;c"],
-        });
+    test("come from the project's settings, never from words in its notes", async () => {
+        const { box, log } = dockerBox(1, ["app-watch", "app-web", "the"]);
+        withProject(box, "app");
+        mkdirSync(join(box.root, "data", "projects", "app"), { recursive: true });
+        writeFileSync(join(box.root, "data", "projects", "app", "notes.md"), NOTES);
+        expect((await start(box, toliArgs("build-slot", "--", "true")).done).code).toBe(0);
+        expect(dockerCalls(log)).toEqual([]);
+
+        const refused = box.toli(["project", "set", "app", "--pause-during-builds", "app-watch,the vite watcher"]);
+        expect(refused.stderr).toContain('--pause-during-builds: "the vite watcher" is not a container name');
+        expect(box.ok(["project", "set", "app", "--pause-during-builds", "app-watch, `app-web`"])).toContain(
+            "pause during builds app-watch, app-web",
+        );
+        box.ok(["project", "set", "app", "--stop-during-builds", "app-web"]);
+        expect(box.ok(["project", "list"])).toContain("pause-during-builds=app-watch\tstop-during-builds=app-web");
+        expect((await start(box, toliArgs("build-slot", "--", "true")).done).code).toBe(0);
+        expect(dockerCalls(log).filter((call) => !call.startsWith("inspect"))).toEqual([
+            "pause app-watch",
+            "stop app-web",
+            "unpause app-watch",
+            "start app-web",
+        ]);
+        box.ok(["project", "set", "app", "--pause-during-builds", "none", "--stop-during-builds", "none"]);
+        expect(box.ok(["project", "list"])).not.toContain("during-builds");
+    }, 30_000);
+
+    test("a notes declaration that is a plain list of names converts; prose never does", () => {
         expect(
-            parseStackDeclaration("## Local stack\n- Stop during builds: `a`, b\n- Pause during builds: b, c\n"),
-        ).toEqual({ containers: ["c"], stop: ["a", "b"], invalid: [] });
+            parseLegacyStackLines(
+                "## Local stack\n- Pause during builds: app-watch, `app-web`\n- Stop during builds: db-ui\n",
+            ),
+        ).toEqual({ pause: ["app-watch", "app-web"], stop: ["db-ui"], unconverted: [] });
+        expect(parseLegacyStackLines(NOTES)).toEqual({
+            pause: [],
+            stop: [],
+            unconverted: ["- Pause during builds: app-watch (the vite watcher), app-web"],
+        });
+        expect(parseLegacyStackLines("## URLs\n- Pause during builds: not-in-the-stack-section\n")).toEqual({
+            pause: [],
+            stop: [],
+            unconverted: [],
+        });
+    });
+
+    test("migrate moves a notes list into the project's settings and names the prose it could not", () => {
+        const { box } = dockerBox(1, []);
+        withProject(box, "app");
+        withProject(box, "web");
+        const notes = (project: string, text: string) => {
+            mkdirSync(join(box.root, "data", "projects", project), { recursive: true });
+            writeFileSync(join(box.root, "data", "projects", project, "notes.md"), text);
+        };
+        notes("app", "## Local stack\n- Pause during builds: app-watch, `app-web`\n- Stop during builds: db-ui\n");
+        notes("web", NOTES);
+        const migrated = box.ok(["migrate"]);
+        expect(migrated).toContain(
+            "app: pause during builds app-watch, app-web; stop during builds db-ui (moved from its notes; toli no longer reads those lines)",
+        );
+        expect(migrated).toContain(
+            "web: not moved, not a plain list of container names: `- Pause during builds: app-watch (the vite watcher), app-web`; set them with bin/toli project set web --pause-during-builds <names>",
+        );
+        const listed = box.ok(["project", "list"]);
+        expect(listed).toContain("pause-during-builds=app-watch,app-web\tstop-during-builds=db-ui");
+        expect(box.ok(["migrate"])).not.toContain("during builds app-watch");
     });
 
     test("are paused while a build holds a slot and unpaused after, databases and others untouched", async () => {
@@ -114,14 +166,10 @@ describe("a project's declared dev-stack containers", () => {
         expect(status(state, "app-watch")).toBe("running");
     }, 30_000);
 
-    test("declared `Stop during builds` are stopped while a build holds a slot and started after", async () => {
+    test("set to stop during builds are stopped while a build holds a slot and started after", async () => {
         const { box, log, state } = dockerBox(1, ["app-watch", "app-db"]);
         withProject(box, "app");
-        mkdirSync(join(box.root, "data", "projects", "app"), { recursive: true });
-        writeFileSync(
-            join(box.root, "data", "projects", "app", "notes.md"),
-            "# app\n\n## Local stack\n- Stop during builds: app-watch\n",
-        );
+        box.ok(["project", "set", "app", "--stop-during-builds", "app-watch"]);
         const seen = join(box.root, ".seen");
         const built = await start(box, toliArgs("build-slot", "--", "sh", "-c", `cat "${state}/app-watch" > "${seen}"`))
             .done;

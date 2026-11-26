@@ -22,8 +22,11 @@ The user's notes file declares the stack; Sardar only reads it. Typical shape:
     - Migrate: `<command>`
     - Logs: `<command>` or <log file path>
     - Health: <local URL> (expect <status or text>)
-    - Pause during builds: <watch/dev container names>   (toli pauses them while heavy builds run; docs/fleet.md)
-    - Stop during builds: <watch/dev container names>    (toli stops them instead, freeing their memory; docs/fleet.md)
+
+The containers toli pauses or stops while heavy builds run are not in the notes: they are the project's settings,
+`bin/toli project set <project> --pause-during-builds <names> --stop-during-builds <names>` (docs/fleet.md "Dev stacks
+and heavy builds"). A notes line `- Pause during builds:` or `- Stop during builds:` is not read; `bin/toli migrate`
+moves a plain list of names from it into the settings.
 
 A live-stack project's `## Live stack mode` section may also carry `- Pause: \`<command>\``and`- Resume: \`<command>\``: toli runs them itself around every heavy build on the machine (docs/projects.md "Pausing the stack
 during a build"); Sardar never runs them, nor the containers' pause or stop.

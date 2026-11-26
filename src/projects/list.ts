@@ -8,11 +8,14 @@ import { loadProjects, type Project } from "./projects.ts";
 import { standingText } from "./strategy.ts";
 
 /**
- * `branch=`, `base-branch=`, `task-branch=`, `forge=`, `forge-host=`, `standing=`, `live-stack=`, `role=`,
- * `release-priority=`, `slot-at-heavy-step=`, `hook-timeout=`, `catch-up=`, `catch-up-checks=`, `catch-up-push=`,
- * `catch-up-trailer=` labels for the fields set.
+ * `branch=`, `base-branch=`, `task-branch=`, `forge=`, `forge-host=`, `standing=`, `live-stack=`,
+ * `pause-during-builds=`, `stop-during-builds=`, `role=`, `release-priority=`, `slot-at-heavy-step=`, `hook-timeout=`,
+ * `catch-up=`, `catch-up-checks=`, `catch-up-push=`, `catch-up-trailer=` labels for the fields set. A container set
+ * both ways is listed as stopped only, as builds treat it.
  */
 export function overrideLabels(project: Project): string[] {
+    const stop = project.duringBuilds?.stop ?? [];
+    const pause = (project.duringBuilds?.pause ?? []).filter((name) => !stop.includes(name));
     return [
         ...(project.branch ? [`branch=${project.branch}`] : []),
         ...(project.baseBranch ? [`base-branch=${project.baseBranch}`] : []),
@@ -21,6 +24,8 @@ export function overrideLabels(project: Project): string[] {
         ...(project.forgeHost ? [`forge-host=${project.forgeHost}`] : []),
         ...(project.standing ? [`standing=${standingText(project.standing)}`] : []),
         ...(project.liveStack ? ["live-stack=yes"] : []),
+        ...(pause.length > 0 ? [`pause-during-builds=${pause.join(",")}`] : []),
+        ...(stop.length > 0 ? [`stop-during-builds=${stop.join(",")}`] : []),
         ...(project.role ? [`role=${project.role}`] : []),
         ...(project.releasePriority ? ["release-priority=yes"] : []),
         ...(project.slotAtHeavyStep ? ["slot-at-heavy-step=yes"] : []),
@@ -47,6 +52,7 @@ export function projectListCommand(argv: string[]): void {
                 taskBranch: entry.taskBranch ?? null,
                 standing: entry.standing ?? { push: false, pr: false },
                 liveStack: entry.liveStack === true,
+                duringBuilds: entry.duringBuilds ?? { pause: [], stop: [] },
                 releasePriority: entry.releasePriority === true,
                 slotAtHeavyStep: entry.slotAtHeavyStep === true,
                 hookTimeoutSeconds: entry.hookTimeoutSeconds ?? null,

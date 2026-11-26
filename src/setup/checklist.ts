@@ -1,24 +1,18 @@
 // The install-level setup checklist behind `bin/toli setup status`: one item per step, with a stable id, its state,
-// who closes it, and the exact fix. Probes that touch the machine outside TOLI_ROOT are injectable for tests.
+// who closes it, and the exact fix. Probes that touch the machine outside TOLI_ROOT (src/setup/probe.ts) are
+// injectable for tests.
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { hasMachine, loadFleet, loadMachine, type Machine } from "../core/config.ts";
-import { git } from "../core/git.ts";
 import { paths } from "../core/paths.ts";
 import { addressName, DEFAULT_PERSONA, persona } from "../core/persona.ts";
 import { isJsonObject, readJson } from "../core/util.ts";
-import {
-    configuredHarnesses,
-    defaultHarness,
-    HARNESSES,
-    type Harness,
-    harnessLogin,
-    harnessPath,
-    SPECS,
-} from "../harness/harness.ts";
+import { SPECS } from "../harness/harness.ts";
 import { syncHarness } from "../harness/sync.ts";
-import { CRON_LEFTOVER_WARNING, missingBunWarning, scheduleStatus } from "../jobs/schedule.ts";
+import { CRON_LEFTOVER_WARNING, missingBunWarning } from "../jobs/schedule.ts";
+import { hasIdentity } from "../peer/identity.ts";
 import { loadProjects } from "../projects/projects.ts";
+import { liveProbe, type SetupProbe } from "./probe.ts";
 
 export const SETUP_ITEM_IDS = [
     "tools",
@@ -28,9 +22,12 @@ export const SETUP_ITEM_IDS = [
     "harness-sync",
     "harness-cli",
     "scheduler",
+    "lead-service",
     "local",
     "git-hooks",
     "fleet",
+    "peer-identity",
+    "netbird",
     "project",
 ] as const;
 export type SetupItemId = (typeof SETUP_ITEM_IDS)[number];
@@ -54,79 +51,6 @@ export type SetupItem = {
     /** The exact command, or the question to ask the user followed by the command that records the answer. */
     fix: string;
 };
-
-export type HarnessReadiness = {
-    /** The first harness found installed with a usable (or uncheckable) login. */
-    ready: Harness | null;
-    detail: string;
-    /** Installed harnesses whose CLI reports no login. */
-    loggedOut: Harness[];
-};
-
-/** Probes that touch the machine outside TOLI_ROOT; tests replace them. */
-export type SetupProbe = {
-    which(tool: string): string | null;
-    harness(): HarnessReadiness;
-    scheduler(): SchedulerFacts;
-    hooksPath(): string | null;
-};
-
-/** Harnesses to try, the jawan default first, stopping at the first ready one so session start stays fast. */
-function harnessOrder(): Harness[] {
-    let preferred: Harness[] = [];
-    try {
-        preferred = [defaultHarness(), ...configuredHarnesses()];
-    } catch {
-        // An invalid harness block in config/machine.json is reported by `bin/toli doctor`; try every harness here.
-    }
-    return [...new Set([...preferred, ...HARNESSES])];
-}
-
-function liveHarnessReadiness(): HarnessReadiness {
-    const loggedOut: Harness[] = [];
-    for (const harness of harnessOrder()) {
-        if (harnessPath(harness) === null) continue;
-        const login = harnessLogin(harness);
-        if (login.loggedIn === false) {
-            loggedOut.push(harness);
-            continue;
-        }
-        const state = login.loggedIn === null ? "login not checkable" : "logged in";
-        return { ready: harness, detail: `${SPECS[harness].label} installed, ${state}: ${login.detail}`, loggedOut };
-    }
-    return {
-        ready: null,
-        detail:
-            loggedOut.length > 0
-                ? `installed but not logged in: ${loggedOut.map((harness) => SPECS[harness].label).join(", ")}`
-                : `none of ${HARNESSES.join(", ")} is on PATH`,
-        loggedOut,
-    };
-}
-
-export type SchedulerFacts = {
-    scheduler: string;
-    installed: boolean;
-    loaded: boolean;
-    /** The `bin/toli` an installed tick runs when that is another toli checkout; null when it runs this one. */
-    otherBin: string | null;
-    /** The absolute bun this checkout's installed tick runs when that file is gone; null when it exists. */
-    missingBun: string | null;
-    /** A crontab tick line left beside a launchd or systemd tick (two ticks a minute). */
-    cronLeftover: boolean;
-};
-
-export function liveProbe(): SetupProbe {
-    return {
-        which: (tool) => Bun.which(tool, { PATH: process.env.PATH ?? "" }),
-        harness: liveHarnessReadiness,
-        scheduler: scheduleStatus,
-        hooksPath: () => {
-            const result = git(paths.root(), ["config", "--get", "core.hooksPath"]);
-            return result.code === 0 ? result.stdout.trim() : null;
-        },
-    };
-}
 
 function message(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
@@ -359,6 +283,47 @@ function projectItem(): SetupItem {
           };
 }
 
+const LEAD_INSTALL_FIX =
+    "bin/toli lead install (on macOS from a Terminal in the user's login session; on Linux the user service needs `loginctl enable-linger`; docs/sardars.md)";
+
+function leadServiceItem(probe: SetupProbe): SetupItem {
+    const base = { id: "lead-service" as const, title: "Lead service (bin/toli lead run)", who: "jawan" as const };
+    const lead = probe.leadService();
+    if (lead.installed && lead.running) return { ...base, status: "done", detail: lead.detail, fix: "" };
+    const state = lead.installed ? "installed but not running" : "not installed";
+    return { ...base, status: "missing", detail: `${state} (${lead.detail})`, fix: LEAD_INSTALL_FIX };
+}
+
+function peerIdentityItem(): SetupItem {
+    const base = {
+        id: "peer-identity" as const,
+        title: "Peer identity (config/peer/), for talking to other machines over HTTPS",
+        who: "lead-command" as const,
+    };
+    return hasIdentity()
+        ? { ...base, status: "done", detail: "config/peer/ holds this install's keys and certificate", fix: "" }
+        : { ...base, status: "missing", detail: "no peer identity yet", fix: "bin/toli peer init" };
+}
+
+function netbirdItem(probe: SetupProbe): SetupItem {
+    const base = { id: "netbird" as const, title: "NetBird login (the office network)", who: "user" as const };
+    const netbird = probe.netbird();
+    if (netbird.state === "connected") return { ...base, status: "done", detail: netbird.detail, fix: "" };
+    if (netbird.state === "absent")
+        return {
+            ...base,
+            status: "optional",
+            detail: `${netbird.detail}: machines are reached over ssh or a pairing instead`,
+            fix: "Question: is this machine on the office NetBird network? If so, a jawan installs the NetBird client and the user signs in with `netbird up` (docs/peers.md)",
+        };
+    return {
+        ...base,
+        status: "missing",
+        detail: netbird.detail,
+        fix: "log in yourself: netbird up (opens a browser to sign in the first time); then bin/toli peer add <host> pairs with a machine on the network (docs/peers.md)",
+    };
+}
+
 function guarded(id: SetupItemId, title: string, build: () => SetupItem): SetupItem {
     try {
         return build();
@@ -384,9 +349,12 @@ export function setupChecklist(probe: SetupProbe = liveProbe()): SetupItem[] {
         guarded("harness-sync", "Harness shims in sync", harnessSyncItem),
         guarded("harness-cli", "A harness CLI installed and logged in", () => harnessCliItem(probe)),
         guarded("scheduler", "Scheduler tick", () => schedulerItem(probe)),
+        guarded("lead-service", "Lead service", () => leadServiceItem(probe)),
         guarded("local", "Private helpers dir", localItem),
         guarded("git-hooks", "Git hooks", () => gitHooksItem(probe)),
         guarded("fleet", "Fleet", fleetItem),
+        guarded("peer-identity", "Peer identity", peerIdentityItem),
+        guarded("netbird", "NetBird login", () => netbirdItem(probe)),
         guarded("project", "First project", projectItem),
     ];
 }

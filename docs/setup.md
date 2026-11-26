@@ -9,7 +9,7 @@ bookkeeping commands, and sends a jawan for the installs. Saying it again later 
 `bin/toli setup status` (or `--json`) always shows the full state:
 
 ```
-toli setup: 3 of 10 steps remain, 2 optional - say "set up toli"
+toli setup: 3 of 12 steps remain, 3 optional - say "set up toli"
 
 done     tools - Bun and git: bun 1.3.14, git /usr/bin/git
 missing  machine - Machine config (config/machine.json): config/machine.json missing
@@ -19,26 +19,32 @@ missing  machine - Machine config (config/machine.json): config/machine.json mis
 
 Each item has a stable id, a status, who closes it, and the exact fix command or question:
 
-| id             | what is checked                                                     | status when absent                             | who              |
-| -------------- | ------------------------------------------------------------------- | ---------------------------------------------- | ---------------- |
-| `tools`        | Bun (always, it runs `bin/toli`) and git on PATH                    | missing                                        | jawan            |
-| `machine`      | `config/machine.json` (`bin/toli init`)                             | missing                                        | user             |
-| `persona`      | `config/persona.json`; the default names are fine                   | optional                                       | user             |
-| `first-name`   | `userFirstName` in `config/persona.json`, a name or `""` for none   | missing                                        | user             |
-| `harness-sync` | harness shims match `bin/toli harness sync`                         | missing                                        | jawan            |
-| `harness-cli`  | at least one harness CLI installed and logged in                    | missing                                        | jawan, then user |
-| `scheduler`    | the per-minute tick (`bin/toli schedule status`) runs this checkout | missing (runs another checkout: user decides)  | jawan            |
-| `local`        | `local/` seeded (scripts/, hooks/, helpers.json, README.md)         | missing                                        | lead-command     |
-| `git-hooks`    | `core.hooksPath` is `.githooks` (only when the checkout has one)    | missing                                        | jawan            |
-| `fleet`        | other machines in `config/fleet.json`; a worker's coordinator       | optional (worker without coordinator: missing) | user             |
-| `project`      | at least one project in `data/projects.json`                        | missing                                        | user             |
+| id              | what is checked                                                     | status when absent                             | who              |
+| --------------- | ------------------------------------------------------------------- | ---------------------------------------------- | ---------------- |
+| `tools`         | Bun (always, it runs `bin/toli`) and git on PATH                    | missing                                        | jawan            |
+| `machine`       | `config/machine.json` (`bin/toli init`)                             | missing                                        | user             |
+| `persona`       | `config/persona.json`; the default names are fine                   | optional                                       | user             |
+| `first-name`    | `userFirstName` in `config/persona.json`, a name or `""` for none   | missing                                        | user             |
+| `harness-sync`  | harness shims match `bin/toli harness sync`                         | missing                                        | jawan            |
+| `harness-cli`   | at least one harness CLI installed and logged in                    | missing                                        | jawan, then user |
+| `scheduler`     | the per-minute tick (`bin/toli schedule status`) runs this checkout | missing (runs another checkout: user decides)  | jawan            |
+| `lead-service`  | the lead service (`bin/toli lead install`) is installed and running | missing                                        | jawan            |
+| `local`         | `local/` seeded (scripts/, hooks/, helpers.json, README.md)         | missing                                        | lead-command     |
+| `git-hooks`     | `core.hooksPath` is `.githooks` (only when the checkout has one)    | missing                                        | jawan            |
+| `fleet`         | other machines in `config/fleet.json`; a worker's coordinator       | optional (worker without coordinator: missing) | user             |
+| `peer-identity` | this install's peer identity (`bin/toli peer init`, `config/peer/`) | missing                                        | lead-command     |
+| `netbird`       | the NetBird client is logged in (`netbird status`: management up)   | optional when `netbird` is not installed       | user             |
+| `project`       | at least one project in `data/projects.json`                        | missing                                        | user             |
 
 - **user**: needs your answer (or your own login, which may open a browser).
 - **lead-command**: one `bin/toli` command that writes only toli's own records; the lead runs it.
 - **jawan**: changes outside toli's records (installs, launchd/systemd/crontab, git config, tracked files); a jawan
   does it.
 
-The harness check stops at the first ready harness, starting with the default jawan harness, so it stays fast.
+The harness check stops at the first ready harness, starting with the default jawan harness, so it stays fast. The
+NetBird check runs `netbird status --json` only when `netbird` is on PATH; logged out (or its daemon down), the fix is
+your own `netbird up`, which opens a browser to sign in the first time, after which other machines on the office
+network are reached and paired with `bin/toli peer add <host>` ([peers.md](peers.md#talking-on-the-office-network)).
 
 ### Before bun
 

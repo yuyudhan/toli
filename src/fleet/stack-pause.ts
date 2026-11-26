@@ -1,18 +1,18 @@
 // Dev-stack containers that rebuild on save, paused or stopped while a heavy build holds a slot (docs/fleet.md "Dev
 // stacks and heavy builds"). A watch container compiling its project inside Docker is a build outside every slot: next
-// to a gate it doubles the load and fills the disk with its own target copy. A project declares such containers in its
-// notes' `## Local stack` section, one line per way:
+// to a gate it doubles the load and fills the disk with its own target copy. A project names such containers in its
+// settings (data/projects.json, src/projects/set.ts), one list per way, never in its notes (whose words were once
+// taken for container names):
 //
-//     - Pause during builds: app-frontend
-//     - Stop during builds: app-backend
+//     bin/toli project set app --pause-during-builds app-frontend --stop-during-builds app-backend
 //
 // Whoever takes a heavy-build slot (src/fleet/build-slots.ts, src/fleet/cargo-slot.ts) pauses (`docker pause`:
-// processes frozen, data and memory kept) or stops (`docker stop`: memory freed, data kept) the declared containers
+// processes frozen, data and memory kept) or stops (`docker stop`: memory freed, data kept) the named containers
 // that run, and whoever frees the last busy slot with nobody waiting unpauses or starts them again. A container named
-// on both lines is stopped. The names are recorded in state/build-slots/stacks.paused and stacks.stopped, so the
-// resume needs no notes and a stack left by a holder that was killed is resumed by the next idle moment (any slot
+// both ways is stopped. The names are recorded in state/build-slots/stacks.paused and stacks.stopped, so the
+// resume needs no settings and a stack left by a holder that was killed is resumed by the next idle moment (any slot
 // freed, or the minute tick). Containers are only ever paused, unpaused, stopped and started: never removed or
-// inspected beyond their status. A live-stack project's declaration is handled per build instead
+// inspected beyond their status. A live-stack project's containers are handled per build instead
 // (src/fleet/live-stack-pause.ts).
 //
 // A command in a slot that uses a project's stack (its browser tests signing in against the local backend, run in that
@@ -24,16 +24,12 @@ import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, 
 import { join } from "node:path";
 import { paths } from "../core/paths.ts";
 import { pidAlive, run, warn, writeTextAtomic } from "../core/util.ts";
-import { loadProjects } from "../projects/projects.ts";
+import { loadProjects, type Project } from "../projects/projects.ts";
 import { flock, LOCK_EX } from "./cargo-lock.ts";
 
 const DOCKER_TIMEOUT_MS = 20_000;
 /** `docker stop` waits up to 10 s for the container to exit before killing it; leave room for that. */
 const DOCKER_STOP_TIMEOUT_MS = 40_000;
-const SECTION = /^## Local stack\s*$/i;
-const HEADING = /^## /;
-const DECLARATION = /^\s*[-*]\s*(pause|stop) during builds\s*:\s*(.+?)\s*$/i;
-const CONTAINER_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 
 const pausedFile = (): string => join(paths.buildSlotsDir(), "stacks.paused");
 const stoppedFile = (): string => join(paths.buildSlotsDir(), "stacks.stopped");
@@ -41,40 +37,18 @@ const lockFile = (): string => join(paths.buildSlotsDir(), "stacks.lock");
 const userFile = (pid: number): string => join(paths.buildSlotsDir(), `stack-user-${pid}`);
 const USER_FILE = /^stack-user-(\d+)$/;
 
-/** A `## Local stack` section's containers to pause and to stop during builds, and names it could not use. */
-export type StackDeclaration = { containers: string[]; stop: string[]; invalid: string[] };
+/** A project's containers to pause and to stop during builds; a container named both ways is only stopped. */
+export type StackDeclaration = { containers: string[]; stop: string[] };
 
-/**
- * The containers a notes file's `## Local stack` section declares to pause (`containers`) and to stop (`stop`) during
- * builds, and names it could not use. A container on both lines is only stopped.
- */
-export function parseStackDeclaration(notes: string): StackDeclaration {
-    const pause: string[] = [];
-    const stop: string[] = [];
-    const invalid: string[] = [];
-    let inSection = false;
-    for (const line of notes.split("\n")) {
-        if (HEADING.test(line)) {
-            inSection = SECTION.test(line);
-            continue;
-        }
-        const match = inSection ? DECLARATION.exec(line) : null;
-        if (match === null) continue;
-        const into = match[1]?.toLowerCase() === "stop" ? stop : pause;
-        for (const word of (match[2] ?? "").split(/[\s,]+/)) {
-            const name = word.replaceAll("`", "");
-            if (name === "") continue;
-            if (!CONTAINER_NAME.test(name)) invalid.push(name);
-            else if (!into.includes(name)) into.push(name);
-        }
-    }
-    return { containers: pause.filter((name) => !stop.includes(name)), stop, invalid };
+/** `project`'s containers to pause (`containers`) and to stop (`stop`) during builds, from its settings. */
+export function stackDeclarationOf(project: Pick<Project, "duringBuilds">): StackDeclaration {
+    const stop = project.duringBuilds?.stop ?? [];
+    return { containers: (project.duringBuilds?.pause ?? []).filter((name) => !stop.includes(name)), stop };
 }
 
-/** `project`'s `## Local stack` declaration, from its notes (nothing declared without them). */
-export function stackDeclarationOf(project: string): StackDeclaration {
-    const file = paths.projectNotes(project);
-    return parseStackDeclaration(existsSync(file) ? readFileSync(file, "utf8") : "");
+/** Registered project `name`'s StackDeclaration; nothing for a name not registered. */
+function declarationNamed(name: string): StackDeclaration {
+    return stackDeclarationOf(loadProjects().find((project) => project.name === name) ?? {});
 }
 
 /**
@@ -101,7 +75,7 @@ export function stacksInUse(): Set<string> {
 export function claimStack(project: string): void {
     mkdirSync(paths.buildSlotsDir(), { recursive: true });
     writeTextAtomic(userFile(process.pid), `${project}\n`);
-    const declared = stackDeclarationOf(project);
+    const declared = declarationNamed(project);
     const own = new Set([...declared.containers, ...declared.stop]);
     const paused = readNames(pausedFile());
     const stopped = readNames(stoppedFile());
@@ -116,18 +90,13 @@ export function releaseStack(): void {
     rmSync(userFile(process.pid), { force: true });
 }
 
-/**
- * Every project's declared containers, live-stack projects and those whose stack a command uses (`inUse`) excluded;
- * unusable names are reported once per call.
- */
+/** Every project's containers, live-stack projects and those whose stack a command uses (`inUse`) excluded. */
 function declaredContainers(inUse: Set<string>): { pause: string[]; stop: string[] } {
     const pause = new Set<string>();
     const stop = new Set<string>();
     for (const project of loadProjects()) {
         if (project.liveStack === true || inUse.has(project.name)) continue;
-        const declared = stackDeclarationOf(project.name);
-        for (const bad of declared.invalid)
-            warn(`toli: ${project.name}: "${bad}" is not a container name, not paused during builds`);
+        const declared = stackDeclarationOf(project);
         for (const name of declared.containers) pause.add(name);
         for (const name of declared.stop) stop.add(name);
     }

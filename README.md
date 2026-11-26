@@ -96,7 +96,7 @@ flowchart LR
   ([heavy-build slots](docs/fleet.md#heavy-build-slots)).
 - **Messages survive a sleeping laptop.** Anything meant for a computer that is offline waits in an outbox and is
   delivered when it is reachable again. A computer that must not accept incoming `ssh` pulls its messages instead.
-- **Upgrades that never cut work short.** toli checks for a new release every 3 days and tells you once; nothing
+- **Upgrades that never cut work short.** toli checks for a new release every day and tells you once; nothing
   changes until you say so. `bin/toli sync --all` on the coordinator (the computer that keeps the fleet list) then
   moves every computer to it. Running workers finish on the code they started with, and each lead service switches
   to the new code between turns

@@ -21,21 +21,25 @@ function dockerStub(box: Sandbox, state: string, log: string): void {
     );
 }
 
-/** Register live-stack project `name` with `notes`; returns its checkout. */
-function liveProject(box: Sandbox, name: string, notes: string): string {
+/** Register live-stack project `name` with `notes` and `settings` (`project set` flags); returns its checkout. */
+function liveProject(box: Sandbox, name: string, notes: string, settings: string[] = []): string {
     const checkout = withProject(box, name);
-    box.ok(["project", "set", name, "--live-stack", "yes"]);
+    box.ok(["project", "set", name, "--live-stack", "yes", ...settings]);
     mkdirSync(join(box.root, "data", "projects", name), { recursive: true });
     writeFileSync(join(box.root, "data", "projects", name, "notes.md"), notes);
     return checkout;
 }
 
 /**
- * A live-stack project `app` whose notes declare `notes`, beside a `docker` stub that keeps container states, on a
- * machine of two build slots. Its `cargo` stub runs its argument as a shell script (`build`): the stacks pause for a
- * compile, and a command in the checkout that is not cargo keeps its project's stack running (T1492).
+ * A live-stack project `app` whose notes declare `notes` and whose `settings` name its containers to pause or stop,
+ * beside a `docker` stub that keeps container states, on a machine of two build slots. Its `cargo` stub runs its
+ * argument as a shell script (`build`): the stacks pause for a compile, and a command in the checkout that is not
+ * cargo keeps its project's stack running (T1492).
  */
-function liveBox(notes: (stackLog: string) => string): {
+function liveBox(
+    notes: (stackLog: string) => string,
+    settings: string[] = ["--pause-during-builds", "app-watch"],
+): {
     box: Sandbox;
     checkout: string;
     stackLog: string;
@@ -50,7 +54,7 @@ function liveBox(notes: (stackLog: string) => string): {
     dockerStub(box, state, dockerLog);
     box.stub("cargo", 'exec sh -c "$1"');
     const stackLog = join(box.root, ".stack-log");
-    const checkout = liveProject(box, "app", notes(stackLog));
+    const checkout = liveProject(box, "app", notes(stackLog), settings);
     return { box, checkout, stackLog, dockerLog, state };
 }
 
@@ -63,20 +67,10 @@ const DECLARED = (stackLog: string): string =>
         `- Pause: \`echo pause >> ${stackLog}\``,
         `- Resume: \`echo resume >> ${stackLog}\``,
         "",
-        "## Local stack",
-        "- Pause during builds: app-watch",
-        "",
     ].join("\n");
 
-// A container named on both lines is stopped: stopping frees its memory, pausing keeps it.
-const STOP_NOTES = [
-    "# app",
-    "",
-    "## Local stack",
-    "- Stop during builds: app-watch",
-    "- Pause during builds: app-watch",
-    "",
-].join("\n");
+// A container set both to stop and to pause is stopped: stopping frees its memory, pausing keeps it.
+const STOP_SETTINGS = ["--stop-during-builds", "app-watch", "--pause-during-builds", "app-watch"];
 
 const lines = (file: string): string[] => (existsSync(file) ? readFileSync(file, "utf8").trim().split("\n") : []);
 /** `bin/toli build-slot` running `script` as a compile (the `cargo` stub of `liveBox`). */
@@ -137,12 +131,12 @@ describe("a live-stack project's stack while a build runs in its checkout", () =
     }, 30_000);
 
     test("with nothing declared is left alone, said once", async () => {
-        const { box, checkout, dockerLog } = liveBox(() => "# app\n\n## Live stack mode\n- Start: `make up`\n");
+        const { box, checkout, dockerLog } = liveBox(() => "# app\n\n## Live stack mode\n- Start: `make up`\n", []);
         const first = await start(box, build("true"), {}, checkout).done;
         const second = await start(box, build("true"), {}, checkout).done;
         expect([first.code, second.code]).toEqual([0, 0]);
-        expect(first.stderr).toContain("app: live-stack mode, but its notes declare no way to pause its stack");
-        expect(second.stderr).not.toContain("declare no way to pause");
+        expect(first.stderr).toContain("app: live-stack mode, but nothing says how to pause its stack");
+        expect(second.stderr).not.toContain("nothing says how to pause");
         expect(lines(dockerLog)).toEqual([]);
     }, 30_000);
 
@@ -161,8 +155,8 @@ describe("a live-stack project's stack while a build runs in its checkout", () =
 });
 
 describe("every live-stack project's stack while any heavy build runs on the machine", () => {
-    test("declared `Stop during builds` is stopped, not paused, and started again; databases untouched", async () => {
-        const { box, checkout, dockerLog, state } = liveBox(() => STOP_NOTES);
+    test("a container set to stop during builds is stopped, not paused, and started again; databases untouched", async () => {
+        const { box, checkout, dockerLog, state } = liveBox(() => "# app\n", STOP_SETTINGS);
         const seen = join(box.root, ".seen");
         const built = await start(box, build(`cat "${state}/app-watch" > "${seen}"`), {}, checkout).done;
         expect(built.code).toBe(0);
@@ -192,7 +186,7 @@ describe("every live-stack project's stack while any heavy build runs on the mac
 
     test("a build in one live-stack checkout pauses every other live-stack project's stack too", async () => {
         const { box, checkout, stackLog, state } = liveBox(DECLARED);
-        liveProject(box, "web", "# web\n\n## Local stack\n- Pause during builds: web-watch\n");
+        liveProject(box, "web", "# web\n", ["--pause-during-builds", "web-watch"]);
         const seen = join(box.root, ".seen");
         const built = await start(box, build(`cat "${state}/app-watch" "${state}/web-watch" > "${seen}"`), {}, checkout)
             .done;

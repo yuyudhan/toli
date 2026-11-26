@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { liveProbe, pendingIds, type SetupItem, type SetupProbe, setupChecklist } from "../src/setup/checklist.ts";
+import { pendingIds, type SetupItem, setupChecklist } from "../src/setup/checklist.ts";
+import { liveProbe, type SetupProbe } from "../src/setup/probe.ts";
 import { noticeText, readMarker, takeSetupNotice } from "../src/setup/setup.ts";
 import { type Sandbox, sandbox } from "./helpers.ts";
 
@@ -20,6 +21,8 @@ const bareProbe: SetupProbe = {
         cronLeftover: false,
     }),
     hooksPath: () => null,
+    leadService: () => ({ installed: false, running: false, detail: "no crontab line" }),
+    netbird: () => ({ state: "absent", detail: "netbird is not on PATH" }),
 };
 
 /** Everything outside TOLI_ROOT in place. */
@@ -35,6 +38,8 @@ const readyProbe: SetupProbe = {
         cronLeftover: false,
     }),
     hooksPath: () => ".githooks",
+    leadService: () => ({ installed: true, running: true, detail: "toli-lead.service" }),
+    netbird: () => ({ state: "connected", detail: "management connected" }),
 };
 
 function status(items: SetupItem[]): Record<string, string> {
@@ -92,7 +97,7 @@ describe("setup checklist", () => {
         expect(item?.fix).toBe("bin/toli schedule install");
     });
 
-    test("a fresh clone has every required step missing; persona and fleet are optional", () => {
+    test("a fresh clone has every required step missing; persona, fleet and NetBird are optional", () => {
         const items = setupChecklist(bareProbe);
         expect(status(items)).toEqual({
             tools: "missing",
@@ -102,9 +107,12 @@ describe("setup checklist", () => {
             "harness-sync": "missing",
             "harness-cli": "missing",
             scheduler: "missing",
+            "lead-service": "missing",
             local: "missing",
             "git-hooks": "missing",
             fleet: "optional",
+            "peer-identity": "missing",
+            netbird: "optional",
             project: "missing",
         });
         for (const item of items.filter((entry) => entry.status !== "done")) expect(item.fix).not.toBe("");
@@ -113,6 +121,27 @@ describe("setup checklist", () => {
         expect(machine?.fix).toContain("bin/toli init --name <machine> --role coordinator");
         expect(items.find((item) => item.id === "local")?.who).toBe("lead-command");
         expect(items.find((item) => item.id === "scheduler")?.fix).toBe("bin/toli schedule install");
+        const lead = items.find((item) => item.id === "lead-service");
+        expect(lead).toMatchObject({ who: "jawan", detail: "not installed (no crontab line)" });
+        expect(lead?.fix).toContain("bin/toli lead install");
+        const identity = items.find((item) => item.id === "peer-identity");
+        expect(identity).toMatchObject({ who: "lead-command", fix: "bin/toli peer init" });
+    });
+
+    test("NetBird installed but logged out asks the user to log in; connected is done; a stopped lead is missing", () => {
+        const loggedOut = setupChecklist({
+            ...bareProbe,
+            netbird: () => ({ state: "logged-out", detail: "Daemon status: NeedsLogin" }),
+        }).find((item) => item.id === "netbird");
+        expect(loggedOut).toMatchObject({ status: "missing", who: "user", detail: "Daemon status: NeedsLogin" });
+        expect(loggedOut?.fix).toContain("netbird up");
+        const connected = setupChecklist(readyProbe).find((item) => item.id === "netbird");
+        expect(connected).toMatchObject({ status: "done", detail: "management connected" });
+        const stopped = setupChecklist({
+            ...readyProbe,
+            leadService: () => ({ installed: true, running: false, detail: "toli-lead.service" }),
+        }).find((item) => item.id === "lead-service");
+        expect(stopped).toMatchObject({ status: "missing", detail: "installed but not running (toli-lead.service)" });
     });
 
     test("init closes the machine and local steps; the probes and a project close the rest", () => {
@@ -125,6 +154,8 @@ describe("setup checklist", () => {
 
         box.ok(["harness", "sync"]);
         box.ok(["setup", "first-name", "Robin"]);
+        expect(pendingIds(setupChecklist(readyProbe))).toContain("peer-identity");
+        box.ok(["peer", "init"]);
         mkdirSync(join(box.root, "data"), { recursive: true });
         writeFileSync(
             join(box.root, "data", "projects.json"),
@@ -289,9 +320,12 @@ describe("setup CLI", () => {
             "harness-sync",
             "harness-cli",
             "scheduler",
+            "lead-service",
             "local",
             "git-hooks",
             "fleet",
+            "peer-identity",
+            "netbird",
             "project",
         ]);
         expect(json.remaining).toBeGreaterThan(0);

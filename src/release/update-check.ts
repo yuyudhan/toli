@@ -1,13 +1,16 @@
-// toli checks for its own updates every 3 days (`bin/toli update check|status|snooze|off|on`). The minute tick
+// toli checks for its own updates every day (`bin/toli update check|status|snooze|off|on`). The minute tick
 // (src/jobs/tick.ts) claims a due check (records the attempt time under a lock) and starts `bin/toli update check`
 // as a detached process, so neither the tick nor the digest ever waits on the network and two ticks never start
 // two checks. The check runs `git ls-remote --tags` against the clone's origin (or TOLI_REPO_URL) with a short
 // timeout, and for a newer stable vX.Y.Z fetches that one tag into FETCH_HEAD (never a local ref) to read its
 // CHANGELOG.md; the result goes to state/update-check.json. A network failure records only the attempt time, so
 // the next tick an hour later tries again. The digest reads the state file and tells the user about a newer
-// version once (never the same version twice). config/updates.json holds the user's settings: `check: false` stops
-// every network call, `snoozed` lists versions never to mention; a corrupt settings file counts as off, a corrupt
-// state file as empty. Nothing upgrades on its own: on the user's word the lead dispatches a jawan to run
+// version once (never the same version twice). A release that appeared since the last check settles first: the
+// user hears of it only after a check an hour (SETTLE_MS) or more after it was first seen still finds it the
+// latest, and that check is due then, so two releases cut inside an hour are told once, as the newer one, instead of
+// asking the user about an upgrade twice. config/updates.json holds the user's settings: `check: false` stops every
+// network call, `snoozed` lists versions never to mention; a corrupt settings file counts as off, a corrupt state
+// file as empty. Nothing upgrades on its own: on the user's word the lead dispatches a jawan to run
 // `bin/toli upgrade`.
 import { spawn as spawnChild } from "node:child_process";
 import { closeSync, mkdirSync, openSync, writeSync } from "node:fs";
@@ -33,7 +36,9 @@ import { installedVersion, releaseRemote } from "./upgrade.ts";
 
 const DAY_MS = 86_400_000;
 /** A successful check is repeated after this many days. */
-export const CHECK_INTERVAL_DAYS = 3;
+export const CHECK_INTERVAL_DAYS = 1;
+/** A newly seen release is told once a check this long later still finds it the latest (a newer restarts the wait). */
+export const SETTLE_MS = 60 * 60 * 1000;
 /** After a failed attempt (offline), the tick waits this long before trying again. */
 const RETRY_MS = 60 * 60 * 1000;
 /** Each network git call (ls-remote, the tag fetch) is killed after this long. */
@@ -52,6 +57,8 @@ export type UpdateState = {
     latest?: string | null;
     /** CHANGELOG.md sections after the installed version up to `latest`, read from the tag; only for a newer one. */
     changelog?: string;
+    /** When a check first saw `latest` replace another (ISO time); absent: the first check's find, told at once. */
+    latestSince?: string;
     /** Versions the user has been told about. */
     notified?: string[];
 };
@@ -81,6 +88,7 @@ export function readUpdateState(): UpdateState {
     if (typeof raw.lastAttempt === "string") state.lastAttempt = raw.lastAttempt;
     if (typeof raw.latest === "string" || raw.latest === null) state.latest = raw.latest;
     if (typeof raw.changelog === "string") state.changelog = raw.changelog;
+    if (typeof raw.latestSince === "string") state.latestSince = raw.latestSince;
     return state;
 }
 
@@ -107,14 +115,24 @@ function timeOf(iso: string | undefined): number | null {
     return Number.isNaN(time) ? null : time;
 }
 
-/** When the next check is due: 3 days after the last success, and never within an hour of the last attempt. */
+/** When `latest` settles (SETTLE_MS after first seen); null: no wait (the first check's find, or already confirmed). */
+function settlesAt(state: UpdateState): number | null {
+    const since = timeOf(state.latestSince);
+    if (since === null) return null;
+    const checked = timeOf(state.lastChecked);
+    return checked !== null && checked >= since + SETTLE_MS ? null : since + SETTLE_MS;
+}
+
+/**
+ * When the next check is due: a day after the last success, or as soon as a newly seen release has settled, and never
+ * within an hour of the last attempt.
+ */
 export function nextDue(state: UpdateState): number {
     const checked = timeOf(state.lastChecked);
     const attempt = timeOf(state.lastAttempt);
-    return Math.max(
-        checked === null ? 0 : checked + CHECK_INTERVAL_DAYS * DAY_MS,
-        attempt === null ? 0 : attempt + RETRY_MS,
-    );
+    const settles = settlesAt(state);
+    const regular = checked === null ? 0 : checked + CHECK_INTERVAL_DAYS * DAY_MS;
+    return Math.max(settles === null ? regular : Math.min(regular, settles), attempt === null ? 0 : attempt + RETRY_MS);
 }
 
 export function checkDue(state: UpdateState, at: Date): boolean {
@@ -206,6 +224,9 @@ export function runUpdateCheck(at: Date = now()): CheckOutcome {
         const next: UpdateState = { ...state, lastChecked: attempt, latest };
         if (changelog === undefined) delete next.changelog;
         else next.changelog = changelog;
+        // The first check's find is told at once; a release that replaced another waits to settle (SETTLE_MS).
+        if (state.latest !== undefined && state.latest !== latest) next.latestSince = attempt;
+        else if (state.latest === undefined) delete next.latestSince;
         return next;
     });
     return { ok: true, installed, latest, newer, notified: (previous.notified ?? []).includes(latest ?? "") };
@@ -227,7 +248,8 @@ export function updateNoticeText(latest: string, installed: string, branch: stri
 
 /**
  * The digest's told-once update notice: the newer release from the last check, unless the check is off, the
- * version is snoozed, or the user was already told. Marks the version told. Never touches the network.
+ * version is snoozed, the user was already told, or it has not settled yet (SETTLE_MS). Marks the version told.
+ * Never touches the network.
  */
 export function takeUpdateNotice(): string | null {
     const root = paths.root();
@@ -236,7 +258,8 @@ export function takeUpdateNotice(): string | null {
     const state = readUpdateState();
     const latest = state.latest;
     if (typeof latest !== "string") return null;
-    if ((state.notified ?? []).includes(latest) || settings.snoozed.includes(latest)) return null;
+    if ((state.notified ?? []).includes(latest) || settings.snoozed.includes(latest) || settlesAt(state) !== null)
+        return null;
     const installed = installedVersion(root);
     if (!isNewer(latest, installed.version)) return null;
     updateState((current) => ({ ...current, notified: [...(current.notified ?? []), latest] }));

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { checkDue, type UpdateState } from "../src/release/update-check.ts";
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { CHECK_INTERVAL_DAYS, checkDue, SETTLE_MS, type UpdateState } from "../src/release/update-check.ts";
 import { type Sandbox, sandbox } from "./helpers.ts";
 import { releaseInstall as releaseCheckout } from "./release-fixture.ts";
 
@@ -39,11 +39,23 @@ const state = (box: Sandbox): UpdateState => {
 
 describe("checkDue", () => {
     const at = new Date(NOW);
-    test("due on the first run and every 3 days after a successful check", () => {
+    test("due on the first run and every day after a successful check", () => {
+        expect(CHECK_INTERVAL_DAYS).toBe(1);
         expect(checkDue({}, at)).toBe(true);
-        expect(checkDue({ lastChecked: later(-2), lastAttempt: later(-2) }, at)).toBe(false);
-        expect(checkDue({ lastChecked: later(-2.99), lastAttempt: later(-2.99) }, at)).toBe(false);
-        expect(checkDue({ lastChecked: later(-3), lastAttempt: later(-3) }, at)).toBe(true);
+        expect(checkDue({ lastChecked: later(-0.5), lastAttempt: later(-0.5) }, at)).toBe(false);
+        expect(checkDue({ lastChecked: later(-0.99), lastAttempt: later(-0.99) }, at)).toBe(false);
+        expect(checkDue({ lastChecked: later(-1), lastAttempt: later(-1) }, at)).toBe(true);
+    });
+
+    test("a release first seen by the last check is checked again once it has settled for an hour", () => {
+        const seen: UpdateState = { lastChecked: NOW, lastAttempt: NOW, latest: "v0.2.1", latestSince: NOW };
+        expect(SETTLE_MS).toBe(DAY_MS / 24);
+        expect(checkDue(seen, new Date(later(0.5 / 24)))).toBe(false);
+        expect(checkDue(seen, new Date(later(1 / 24)))).toBe(true);
+        // Once a check an hour or more after it was first seen still finds it, the daily cadence resumes.
+        const settled: UpdateState = { ...seen, lastChecked: later(1 / 24), lastAttempt: later(1 / 24) };
+        expect(checkDue(settled, new Date(later(2 / 24)))).toBe(false);
+        expect(checkDue(settled, new Date(later(1 + 1 / 24)))).toBe(true);
     });
 
     test("a failed attempt (offline) is retried an hour later, not every tick", () => {
@@ -51,6 +63,53 @@ describe("checkDue", () => {
         expect(checkDue(failed, at)).toBe(false);
         expect(checkDue({ ...failed, lastAttempt: later(-1 / 24) }, at)).toBe(true);
         expect(checkDue({ lastAttempt: later(-0.5 / 24) }, at)).toBe(false);
+    });
+});
+
+/** A private copy of the release origin for `box`, which a test may add release tags to. */
+function ownOrigin(box: Sandbox): string {
+    const shared = box.git(box.root, ["remote", "get-url", "origin"]).trim();
+    const copy = join(box.root, ".origin", "toli.git");
+    mkdirSync(dirname(copy), { recursive: true });
+    cpSync(shared, copy, { recursive: true });
+    box.git(box.root, ["remote", "set-url", "origin", copy]);
+    return copy;
+}
+
+/** Publish release `tag` on `origin` (on v0.2.0's commit: its changelog section is not needed here). */
+function publish(box: Sandbox, origin: string, tag: string): void {
+    box.git(origin, ["tag", "--annotate", tag, "--message", tag, "v0.2.0^{commit}"]);
+}
+
+describe("closely spaced releases", () => {
+    const hour = 1 / 24;
+
+    test("two releases inside an hour are told once, as the newer one, after it settled", () => {
+        const box = releaseInstall();
+        const origin = ownOrigin(box);
+        box.ok(["update", "check"], { now: NOW });
+        // The first check on a machine has nothing to compare with: what it finds is told at once.
+        expect(box.ok(["digest"], { now: NOW })).toContain("Update: toli v0.2.0 is out");
+
+        publish(box, origin, "v0.2.1");
+        box.ok(["update", "check", "--due"], { now: later(1) });
+        expect(state(box).latest).toBe("v0.2.1");
+        expect(box.ok(["digest"], { now: later(1) })).not.toContain("Update:");
+
+        // A second release half an hour later: the check an hour after the first sighting finds it, and waits again.
+        publish(box, origin, "v0.2.2");
+        box.ok(["update", "check", "--due"], { now: later(1 + hour / 2) });
+        expect(state(box).latest).toBe("v0.2.1");
+        box.ok(["update", "check", "--due"], { now: later(1 + hour) });
+        expect(state(box).latest).toBe("v0.2.2");
+        expect(box.ok(["digest"], { now: later(1 + hour) })).not.toContain("Update:");
+
+        box.ok(["update", "check", "--due"], { now: later(1 + 2 * hour) });
+        const told = box.ok(["digest"], { now: later(1 + 2 * hour) });
+        expect(told).toContain("Update: toli v0.2.2 is out (installed 0.1.0)");
+        expect(state(box).notified).toEqual(["v0.2.0", "v0.2.2"]);
+        expect(box.ok(["digest"], { now: later(1 + 3 * hour) })).not.toContain("Update:");
+        expect(lsRemoteCalls(box)).toBe(4);
     });
 });
 
@@ -142,9 +201,9 @@ describe("bin/toli update check", () => {
     test("a due check runs only when due", () => {
         const box = releaseInstall();
         box.ok(["update", "check", "--due"], { now: NOW });
-        box.ok(["update", "check", "--due"], { now: later(1) });
+        box.ok(["update", "check", "--due"], { now: later(0.5) });
         expect(lsRemoteCalls(box)).toBe(1);
-        box.ok(["update", "check", "--due"], { now: later(3) });
+        box.ok(["update", "check", "--due"], { now: later(1) });
         expect(lsRemoteCalls(box)).toBe(2);
     });
 

@@ -73,6 +73,7 @@ describe("fixed working branch", () => {
                 workspace: "branch-per-task",
                 standing: { push: false, pr: false },
                 liveStack: false,
+                duringBuilds: { pause: [], stop: [] },
                 releasePriority: false,
                 slotAtHeavyStep: false,
                 hookTimeoutSeconds: null,

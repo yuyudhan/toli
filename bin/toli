@@ -16,6 +16,9 @@
 // survives half-edited files in the working tree. TOLI_DEV=1, or TOLI_ROOT (set by the tests), runs the working tree.
 // For `bin/toli disk` it turns off Bun's runtime transpiler cache, so the disk keeper starts with nothing written even
 // on a full disk (docs/disk.md).
+// Bun runs it with `--no-env-file`: Bun otherwise loads the `.env` files of the directory toli is started in, and a
+// command toli wraps from a project's checkout (`bin/toli build-slot -- <command>`, through the cargo and bun shims)
+// then ran with that project's ports and keys in its environment (T310).
 // Keep this file free of src/ imports: it must work while src/ is mid-edit. See src/release/runtime.ts.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";

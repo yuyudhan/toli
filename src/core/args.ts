@@ -123,3 +123,9 @@ export function parseMinutes(value: string | undefined): number | undefined {
     if (!Number.isInteger(minutes) || minutes < 1) throw new ToliError("--max-time must be a whole number of minutes");
     return minutes;
 }
+
+/** Whether `argv` asks for help: `--help` or `-h` before any bare `--`. */
+export function wantsHelp(argv: readonly string[]): boolean {
+    const end = argv.indexOf("--");
+    return (end === -1 ? argv : argv.slice(0, end)).some((word) => word === "--help" || word === "-h");
+}

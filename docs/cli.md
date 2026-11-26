@@ -51,7 +51,7 @@ the reason on stderr, 2 an unknown command or, for `pick`, no machine reachable 
   [sardars.md](sardars.md)), and memory budget.
 - `digest`: the session-start summary; `--fleet` adds every machine.
 - `version`, `upgrade`: the installed release and moving to another one ([install.md](install.md)).
-- `update`: the 3-day check for a new release, snoozing a version, switching the check off
+- `update`: the daily check for a new release, snoozing a version, switching the check off
   ([install.md](install.md#update-check)).
 
 ### Projects
@@ -64,7 +64,7 @@ the reason on stderr, 2 an unknown command or, for `pick`, no machine reachable 
                 [--forge github|gitlab|bitbucket|none] [--forge-host <h>|none] [--workspace same-branch|branch-per-task|worktree-per-task] [--standing-push yes|no]
                 [--standing-pr yes|no] [--live-stack yes|no] [--role full|verify-only] [--release-priority yes|no] [--slot-at-heavy-step yes|no]
                 [--hook-timeout <seconds>|none|default] [--catch-up yes|no|default] [--catch-up-checks <command>|none] [--catch-up-push yes|no]
-                [--catch-up-trailer '<Key>: <text>'|none] [--keep]
+                [--catch-up-trailer '<Key>: <text>'|none] [--pause-during-builds <names>|none] [--stop-during-builds <names>|none] [--keep]
     project set --all --workspace <strategy> [--keep]
     project drop <name> [--delete-clone] [--delete-data] | import [--dir projects]
     project setup <name> [--json] | setup --all [--json]
@@ -89,7 +89,9 @@ the reason on stderr, 2 an unknown command or, for `pick`, no machine reachable 
   keeps every catch-up merge local on this machine, for a box that cannot run the project's push gate, and
   `--catch-up-trailer '<Key>: <text>'` ends each catch-up merge message with that trailer line (`{tag}`, `{base}`,
   `{branch}` filled in) for a project whose commit-msg hook demands one (`none`: no trailer)
-  ([projects.md](projects.md#release-catch-up)). Switching a per-task
+  ([projects.md](projects.md#release-catch-up)). `--pause-during-builds <names>` and `--stop-during-builds <names>`
+  name the dev-stack containers every heavy build pauses or stops (comma-separated; `none` clears;
+  [fleet.md](fleet.md#dev-stacks-and-heavy-builds)). Switching a per-task
   project to `same-branch` while a live task still works in its per-task workspace records a toggle:
   `workspace prepare` refuses new tasks until it switches back, or `--keep` keeps the switch for them too
   ([projects.md](projects.md#workspace-strategy)).
@@ -359,6 +361,7 @@ Budget, ageing, and retention rules: [memory.md](memory.md). `migrate` moves dat
 
     sync [--all]
     resources [--json]
+    capacity set <key>=<value>... --reason "<why>" [--by "<who>"] [--json] | log [--lines <n>]
     build-slot -- <command...>
     disk keep [--dry-run] [--floor <GB>] [--json] [--background]
     disk alert
@@ -383,6 +386,10 @@ Budget, ageing, and retention rules: [memory.md](memory.md). `migrate` moves dat
 - `resources`, `fleet status`: capacity and queue of this machine and of all machines. `fleet queues`, `pick`:
   machines ranked by queue depth, shortest first, and the one for a task
   ([fleet.md](fleet.md#capacity-and-picking-a-machine)).
+- `capacity set`: change `capacity` in `config/machine.json` (`maxRuns=7`, `buildSlots=2`, `<key>=default` to drop
+  one) with the reason; `logs/capacity.log` records who changed what and why, and the minute tick records an edit
+  made to the file directly as made outside toli. `capacity log` prints its last lines
+  ([fleet.md](fleet.md#who-changed-the-capacity)).
 - `fleet health`, `fleet work`: one table of every machine's CPUs, CPU use, load, RAM, swap and disk with a TOTAL
   row, and what every machine is doing (its lead, the jawans running with their task, open tasks and unpushed
   commits per project); both read each machine with plain tools over ssh, whatever toli release it runs

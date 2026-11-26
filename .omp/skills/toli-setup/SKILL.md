@@ -10,19 +10,22 @@ description: First-run and resumed setup of this toli installation, done by the 
 question to ask. Setup is idempotent: run the same flow on a fresh clone or a half-done one and it picks up where it
 stopped.
 
-| id             | closes it       | fix                                                                                         |
-| -------------- | --------------- | ------------------------------------------------------------------------------------------- |
-| `tools`        | jawan           | install bun first when missing (below), then git                                            |
-| `machine`      | user, then lead | ask name and role, then `bin/toli init --name <m> --role coordinator\|worker [...]`         |
-| `persona`      | user (optional) | defaults are fine; custom names go in `config/persona.json`                                 |
-| `first-name`   | user, then lead | ask their first name, then `bin/toli setup first-name <name>` (nobody sits here: `--none`)  |
-| `harness-sync` | jawan           | `bin/toli harness sync` (writes tracked shim files)                                         |
-| `harness-cli`  | jawan + user    | a jawan installs a harness CLI; the user logs in (browser or API key)                       |
-| `scheduler`    | jawan           | `bin/toli schedule install` (launchd agent, systemd user timer, or crontab line)            |
-| `local`        | lead            | `bin/toli setup seed-local`                                                                 |
-| `git-hooks`    | jawan           | `git config core.hooksPath .githooks` in toli's root                                        |
-| `fleet`        | user (optional) | other machines in `config/fleet.json`; a worker needs its coordinator (`skill://toli-sync`) |
-| `project`      | user, then lead | ask which repo, then `/add-project <name> <git-url>` (`skill://toli-projects`)              |
+| id              | closes it       | fix                                                                                         |
+| --------------- | --------------- | ------------------------------------------------------------------------------------------- |
+| `tools`         | jawan           | install bun first when missing (below), then git                                            |
+| `machine`       | user, then lead | ask name and role, then `bin/toli init --name <m> --role coordinator\|worker [...]`         |
+| `persona`       | user (optional) | defaults are fine; custom names go in `config/persona.json`                                 |
+| `first-name`    | user, then lead | ask their first name, then `bin/toli setup first-name <name>` (nobody sits here: `--none`)  |
+| `harness-sync`  | jawan           | `bin/toli harness sync` (writes tracked shim files)                                         |
+| `harness-cli`   | jawan + user    | a jawan installs a harness CLI; the user logs in (browser or API key)                       |
+| `scheduler`     | jawan           | `bin/toli schedule install` (launchd agent, systemd user timer, or crontab line)            |
+| `lead-service`  | jawan           | `bin/toli lead install` (macOS: from a Terminal in the user's login session)                |
+| `local`         | lead            | `bin/toli setup seed-local`                                                                 |
+| `git-hooks`     | jawan           | `git config core.hooksPath .githooks` in toli's root                                        |
+| `fleet`         | user (optional) | other machines in `config/fleet.json`; a worker needs its coordinator (`skill://toli-sync`) |
+| `peer-identity` | lead            | `bin/toli peer init` (this install's keys for HTTPS messages to other machines)             |
+| `netbird`       | user (optional) | the user signs in with `netbird up`; optional where NetBird is not installed                |
+| `project`       | user, then lead | ask which repo, then `/add-project <name> <git-url>` (`skill://toli-projects`)              |
 
 ## Flow
 
@@ -48,7 +51,8 @@ stopped.
       branch and PR/MR; a full checkout and build per task, which does not scale to many agents);
     - the first project to add: a name and its git URL, plus how it ships (`skill://toli-projects` delivery question);
     - whether toli runs on other machines (only when the role is coordinator and `fleet` is optional);
-    - any harness login the checklist says is missing: they run it themselves (it may open a browser).
+    - any harness login the checklist says is missing, and the NetBird login (`netbird up`) when `netbird` is
+      `missing`: they run it themselves (it may open a browser).
 
     Skip questions whose answers are already recorded. End the turn after asking.
 
@@ -61,15 +65,16 @@ stopped.
     - default jawan harness: set `"harness": {"jawan": "<h>"}` in `config/machine.json` (`docs/harnesses.md`);
     - workspace strategy: set `"defaults": {"workspace": "<strategy>"}` in `config/machine.json`;
     - `bin/toli setup seed-local`;
+    - `bin/toli peer init` when `peer-identity` is missing;
     - the first project: follow `/add-project` in `skill://toli-projects`;
     - other machines: add them to `config/fleet.json` (`skill://toli-sync`).
 4. Dispatch **one jawan** (`docs/brief-template.md`; it works in toli's root) for every remaining
    `jawan` item, with the exact fix commands from the checklist as its steps and `bin/toli setup status` as its
-   acceptance check: harness CLI installs, `bin/toli harness sync`, `bin/toli schedule install`, the git hooks path,
-   git. Install commands for harnesses are in `docs/harnesses.md`; a login is never done by a jawan, it reports the
-   login command for the user instead. Setup works on toli itself, not a registered project, so there is no
-   `bin/toli task` for it: dispatch in the background (`bin/toli spawn --brief <file>` records its run) and track it
-   with the re-check below.
+   acceptance check: harness CLI installs, `bin/toli harness sync`, `bin/toli schedule install`,
+   `bin/toli lead install`, the git hooks path, git. Install commands for harnesses are in `docs/harnesses.md`; a
+   login is never done by a jawan, it reports the login command for the user instead. Setup works on toli itself, not
+   a registered project, so there is no `bin/toli task` for it: dispatch in the background
+   (`bin/toli spawn --brief <file>` records its run) and track it with the re-check below.
 5. When the jawan reports, run `bin/toli setup status` again. Relay what is now done in one or two lines; repeat steps
    2-4 for anything still `missing`. Setup is finished when status says `complete`.
 

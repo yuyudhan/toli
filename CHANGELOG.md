@@ -8,6 +8,17 @@ one. See docs/releasing.md.
 
 ### Added
 
+- `bin/toli capacity set <key>=<value>... --reason "<why>"` changes `config/machine.json` `capacity` and records who
+  changed what and why in `logs/capacity.log`; `capacity log` prints the last changes. The minute tick records an
+  edit made to the file directly (`maxRuns 8 -> 7` with no record) as made outside toli, so no capacity change goes
+  unrecorded (docs/fleet.md "Who changed the capacity").
+- `bin/toli setup status` tracks three more steps: the lead service (`lead-service`, `bin/toli lead install`), this
+  install's peer identity (`peer-identity`, `bin/toli peer init`) and the NetBird login (`netbird`, the user's own
+  `netbird up`; optional where NetBird is not installed) (docs/setup.md).
+- A project's dev-stack containers to pause or stop during heavy builds are set with
+  `bin/toli project set <p> --pause-during-builds <names> --stop-during-builds <names>` (`none` clears) and shown by
+  `project list`.
+
 - `task add --brief <file>|-`, `delegate --brief -` and `spawn --brief -`: a brief read from stdin (or a file), byte
   for byte and never through a shell, so a brief handed over with a quoted heredoc (`--brief - <<'EOF'`) keeps its
   backticks and `$(...)` as text. `task add --brief` saves it as the task's `briefs/T<n>.md` and refuses one without
@@ -46,6 +57,13 @@ one. See docs/releasing.md.
   Needs-you queue (docs/cli.md "Tasks", docs/fleet.md "Oversight", T3108).
 
 ### Fixed
+
+- `bin/toli build-slot` (and the cargo and bun shims that go through it) no longer hands a project's `.env` variables
+  to the command it wraps: Bun loaded the `.env` files of the directory toli started in, so a build or test run from
+  a checkout got that project's ports and keys, and a test that expects them unset failed only under the slot.
+  bin/toli now runs Bun with `--no-env-file`.
+- A jawan's result no longer carries omp's `Warning: MCP server "<name>" failed to connect` lines for servers the run
+  did not use; the run's log keeps them.
 
 - A fresh install without bun no longer dead-ends at `bun not found`: `bin/toli` prints the one-line bun install
   (`curl -fsSL https://bun.sh/install | bash`) and the next commands, and `bin/toli setup status [--json]` answers
@@ -155,6 +173,19 @@ status` print the same checks as warnings; a machine with no lead service or tic
 - A Node script that starts Vitest or Jest through their APIs (`vitest/node`, `jest`, `jest-cli`, `@jest/core`) now
   takes a heavy-build slot like the runners' CLIs, instead of running its suite beside the busy slots: toli's Node
   preload takes the slot as the API first loads, on Node 22.15+ and 23.5+ (docs/fleet.md "Heavy-build slots", T558).
+
+### Changed
+
+- toli no longer reads container names out of a project's notes (`- Pause during builds:` / `- Stop during builds:`
+  in `## Local stack`): words around the names were taken for containers, and the containers meant were not paused.
+  `bin/toli migrate` (run by `bin/toli upgrade`) moves a declaration that is a plain comma-separated list of names into
+  the project's settings and names any line it could not (docs/projects.md "Live-stack mode").
+- The update check runs every day instead of every 3 days, and a release that replaced another since the last check
+  waits an hour, re-checked then, before the digest names it: two releases cut inside an hour are told once, as the
+  newer one, instead of asking about an upgrade twice (docs/install.md "Update check").
+- `bin/toli init` on a new machine with less free disk than the disk keeper's default floor sets
+  `capacity.diskKeepGB` to half of the free disk and says so, so the first tick never deletes build folders on a
+  fresh install (docs/disk.md "The floor at setup").
 
 ## v0.7.5 - 2026-11-25
 

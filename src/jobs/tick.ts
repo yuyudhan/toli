@@ -6,6 +6,7 @@ import { tryPidLock } from "../core/pid-lock.ts";
 import { now, out, pidAlive, readJson, ToliError } from "../core/util.ts";
 import { alertLowBattery } from "../fleet/battery.ts";
 import { resumeDevStacksWhenIdle } from "../fleet/build-slots.ts";
+import { noticeCapacityEdits } from "../fleet/capacity-log.ts";
 import { onOutboxDelivered } from "../fleet/delegate.ts";
 import { keepDiskBeforeWork } from "../fleet/disk-before-work.ts";
 import { jobsPause } from "../fleet/dispatch-pause.ts";
@@ -232,6 +233,8 @@ export async function tick(): Promise<void> {
     }
     await exchangeMessages(machine);
     for (const note of failStaleRuns()) log(note);
+    // A capacity edit made without `bin/toli capacity set` (by hand, by a script) goes to logs/capacity.log as such.
+    logStep("capacity edits not checked", noticeCapacityEdits);
     // Low disk never stops work: under the floor the tick starts the disk keeper detached (src/fleet/disk.ts) and goes
     // on, so a keeper slowed by a starved disk never holds up a tick. The queue drain below leaves the disk to it.
     const disk = keepDiskBeforeWork("detached");

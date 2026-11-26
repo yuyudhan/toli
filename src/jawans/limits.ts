@@ -37,6 +37,25 @@ export function onlyHarnessErrors(output: string): boolean {
 }
 
 /**
+ * omp's line for an MCP server it could not reach at startup, e.g. `Warning: MCP server "rea" failed to connect: ...`.
+ * It prints one per unreachable configured server on every run, whether or not the run uses that server.
+ */
+const MCP_CONNECT_WARNING = /^\s*Warning: MCP server\b.*\bfailed to connect\b/;
+
+/**
+ * The run's output for its outcome message: without omp's MCP connection warnings, which repeat in every result while
+ * a configured server is down and say nothing about the run (a run that needed the server reports that itself). The
+ * run's log keeps them.
+ */
+export function withoutMcpConnectWarnings(output: string): string {
+    return output
+        .split("\n")
+        .filter((line) => !MCP_CONNECT_WARNING.test(line))
+        .join("\n")
+        .trim();
+}
+
+/**
  * Whether a run lasting `elapsedMs` used up its `maxMinutes` limit: the supervisor killed it for time, or it lasted
  * at least 95% of the limit (omp's own `--max-time` stops it at the limit and exits 0).
  */

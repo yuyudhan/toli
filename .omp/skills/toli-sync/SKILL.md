@@ -61,8 +61,9 @@ turn; relay its result when it arrives.
 
 ## New toli releases
 
-Every 3 days the tick checks for a newer toli release in the background (`bin/toli update status`); the next
-digest shows it once as `Update: toli vX.Y.Z is out ...` with its CHANGELOG sections.
+Every day the tick checks for a newer toli release in the background (`bin/toli update status`); the next
+digest shows it once as `Update: toli vX.Y.Z is out ...` with its CHANGELOG sections, after it has settled for an hour
+(two releases cut inside an hour are told once, as the newer one).
 
 - Tell the user once, in plain words: the new version, the few changes that matter to them, and that it updates only on
   their word. Never raise the same version again; the digest will not either.

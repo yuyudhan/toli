@@ -114,7 +114,7 @@ lead once more after the upgrade, then ack as usual.
 
 Besides due jobs, every tick retries the outbox (results, alerts, delegations, delegated-task reports and `talk`
 messages waiting for an unreachable machine), marks stale runs as failed, once a week posts the
-`bin/toli prune` dry run to the inbox ([memory.md](memory.md#pruning)), and every 3 days starts the update check in
+`bin/toli prune` dry run to the inbox ([memory.md](memory.md#pruning)), and every day starts the update check in
 the background ([install.md](install.md#update-check)). It also runs oversight that no job prompt can switch off,
 away mode included: an active task whose jawan died (a reboot, a dead lead session) is re-dispatched once and held
 when that dies too, other active tasks no live run works on go to the inbox once, and on the coordinator `bin/toli
