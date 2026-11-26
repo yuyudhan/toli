@@ -10,6 +10,8 @@ import { run } from "../core/util.ts";
 const TICKET_KEY = /\b[A-Z][A-Z0-9]{1,9}-\d+\b/;
 /** A branch's last path segment that starts with a ticket key in lower case (`abc-123-fix-login`). */
 const BRANCH_KEY = /^([a-z][a-z0-9]{1,9}-\d+)(?:\b|_)/;
+/** A task id anywhere in a branch name (`scratch/T14-x`): such a branch is chased whatever the patterns say. */
+const TASK_IN_BRANCH = /(?<![A-Za-z0-9])T\d+(?![0-9])/;
 /** How far before the oldest commit in question the integration branch's patches are read. */
 const PATCH_WINDOW_SECONDS = 86_400;
 
@@ -262,8 +264,8 @@ export function branchPattern(pattern: string, project: string): RegExp {
 export type RemoteBranch = { name: string; tip: string; pushedAt: string; commits: number };
 
 /**
- * origin's branches in `dir` that match `patterns` and hold commits the integration branch lacks (after the landing
- * heuristics), and how many matching branches count as landed though git does not see them merged.
+ * origin's branches in `dir` that match `patterns` or name a task id and hold commits the integration branch lacks
+ * (after the landing heuristics), and how many such branches count as landed though git does not see them merged.
  */
 export function remoteBranches(
     dir: string,
@@ -279,7 +281,12 @@ export function remoteBranches(
         .split("\n")
         .map((line) => line.split("\t"))
         .flatMap(([name, tip, time]) =>
-            name && tip && time && name !== integration && name !== "HEAD" && matchers.some((m) => m.test(name))
+            name &&
+            tip &&
+            time &&
+            name !== integration &&
+            name !== "HEAD" &&
+            (TASK_IN_BRANCH.test(name) || matchers.some((m) => m.test(name)))
                 ? [{ name, tip, time: Number(time) }]
                 : [],
         );

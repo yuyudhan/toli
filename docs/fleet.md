@@ -831,14 +831,18 @@ and whether it lands by PR only:
 
 Each `fleet check` (the hourly one included) then reads, per such project:
 
-- **Remote branches** of origin matching `oversight.landingBranches` (default `toli/*` and
-  `<project>/<machine>/*`; `*` matches anything, `<project>` the project's name, `<machine>` one path segment)
+- **Remote branches** of origin matching `oversight.landingBranches` (default `toli/*`, `fix/*`, `wf/*` and
+  `<project>/<machine>/*`; `*` matches anything, `<project>` the project's name, `<machine>` one path segment) or
+  naming a task id (`scratch/T14-x`) whatever the patterns say,
   with commits not in the integration branch. The rail reads its own clone, fetched first; without a rail, the checking
   machine reads its clone. A branch counts as landed when git sees it merged, when every commit's patch (what
   `git cherry` compares) or subject is in the integration branch (a squash merge lists them), or when its tip sha or
-  its ticket key (`ABC-123`, from the branch's last segment or a commit subject) appears in the integration log.
+  its ticket key (`ABC-123`, from the branch's last segment or a commit subject) appears in the integration log. Its
+  owner is the task here that made it, else a branch segment naming a fleet machine, else the machine that asked for
+  its last push (`data/pushes.jsonl` `--by`/`--for`, reported by the machine that pushed).
 - **Local work** in every machine's clone of the project and every worktree of it (`git worktree list`): local
-  branches and detached worktrees with commits no remote branch holds, with their uncommitted files.
+  branches and detached worktrees with commits no remote branch holds, with their uncommitted files, and worktrees
+  with only uncommitted files.
 - **Done and dropped tasks** whose recorded commit (`task done --commit`) is not in the integration branch and on no
   branch above.
 - **Parked files** in `data/projects/<p>/` `bundles`, `outbox`, `patches`, `inbox-patches`, `salvage` and `parked`: a
@@ -856,7 +860,8 @@ done:
   in `data/projects/<p>/briefs/landing-verify-*.md`), which records its verdict with `task done --note "verified: ..."`.
 - A PR-only project's branch with no open PR gets a PR-needed line to the rail (else the owner) instead: never an
   offer, never a merge.
-- Local-only commits older than `oversight.localOnlyHours` (default 2) are told to their machine.
+- Local-only commits older than `oversight.localOnlyHours` (default 2) are told to their machine; uncommitted files in a
+  worktree with no such commits are named once the newest change is that old (never told: the files may be in use).
 
 Offered or asked work still not landed `oversight.landingStuckHours` (default 12) later is named in the check and the
 hourly update, one line each, until it lands or is retired with `bin/toli task done <task> --note "retired: <branch or
@@ -864,6 +869,7 @@ sha>: <why>"`:
 
     landing: <project> <branch>@<sha> owner <machine>/<task> offered 13 h ago, rail <machine>
     landing: <project> <branch>@<sha> owner <machine> local-only in <path>: 3 commits, oldest 5 h old
+    landing: <project> uncommitted in <path> owner <machine>: 2 files, last changed 3 h ago
     landing: <project> patch data/projects/<project>/patches/<file> on <machine>: neither reverse-applies to ...
     landing-blind: <machine> (<why it was not read>): last known 2 h ago: <its lines>
 
@@ -879,7 +885,7 @@ remotes (the rail's `git fetch origin` aside): it never pushes, merges or delete
         "landingStuckHours": 12,
         "localOnlyHours": 2,
         "landingActionsPerRun": 10,
-        "landingBranches": ["toli/*", "<project>/<machine>/*"]
+        "landingBranches": ["toli/*", "fix/*", "wf/*", "<project>/<machine>/*"]
     }
 }
 ```

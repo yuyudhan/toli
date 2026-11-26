@@ -11,9 +11,9 @@ import { paths } from "../core/paths.ts";
 import { ToliError } from "../core/util.ts";
 import { loadProjects } from "../projects/projects.ts";
 import { fetchOrigin, integrationRef, type RemoteBranch, remoteBranches } from "./landing-git.ts";
-import type { LandingTask, LocalLanding } from "./landing-local.ts";
+import type { LandingPush, LandingTask, LocalLanding } from "./landing-local.ts";
 
-export const DEFAULT_LANDING_BRANCHES = ["toli/*", "<project>/<machine>/*"];
+export const DEFAULT_LANDING_BRANCHES = ["toli/*", "fix/*", "wf/*", "<project>/<machine>/*"];
 /** A task id in a branch name (`toli/<machine>/T12-fix-login`). */
 const BRANCH_TASK = /(?:^|\/)(T\d+)(?:\b|_)/;
 
@@ -122,12 +122,12 @@ export type LandingReport = {
     items: LandingItem[];
     local: LocalItem[];
     files: { machine: string; project: string; path: string; kind: string; detail: string }[];
-    dirty: { machine: string; project: string; path: string; files: number }[];
+    dirty: { machine: string; project: string; path: string; files: number; changedAt: string; flagged: boolean }[];
     /** Machines whose own work could not be read, with what was last known on them. */
     blind: { machine: string; reason: string; knownAt: string | null; known: string[] }[];
     /** What this run did (or, dry, would do), one line each. */
     actions: string[];
-    /** Each named line: stuck work, local-only commits past their hours, parked files still open, blind machines. */
+    /** Each named line: stuck work, local-only commits and uncommitted files past their hours, open parked files, blind machines. */
     lines: string[];
     notes: string[];
 };
@@ -185,14 +185,22 @@ export function matchTask(
 /** One project's remote branches not in its integration branch, as one machine's clone saw them. */
 export type BranchScan = { project: string; machine: string; branches: RemoteBranch[]; landed: number };
 
-/** Items for the remote branches of one project's scan, each with its owner, task, verify pass and retirement (a). */
+/**
+ * Items for the remote branches of one project's scan, each with its owner, task, verify pass and retirement (a). A
+ * branch no segment, task or sha names is owned by the machine that asked for its last push (`pushes`).
+ */
 export function branchItems(
     scan: BranchScan,
     machines: readonly string[],
     tasks: readonly MachineTask[],
+    pushes: readonly LandingPush[],
 ): LandingItem[] {
     return scan.branches.map((branch): LandingItem => {
-        const owner = branchOwner(branch.name, machines);
+        const pushed = pushes
+            .filter((push) => push.project === scan.project && push.branch === branch.name)
+            .sort((a, b) => b.at.localeCompare(a.at))[0];
+        const named = branchOwner(branch.name, machines);
+        const owner = named ?? pushed?.by ?? null;
         const match = matchTask(tasks, scan.project, branch.name, branch.tip, owner);
         const done = match.made?.doneAt ? Date.parse(match.made.doneAt) : 0;
         return {
@@ -203,8 +211,8 @@ export function branchItems(
             sha: branch.tip,
             commits: branch.commits,
             since: new Date(Math.max(Date.parse(branch.pushedAt), done)).toISOString(),
-            owner: owner ?? match.made?.machine ?? null,
-            task: match.task,
+            owner: named ?? match.made?.machine ?? pushed?.by ?? null,
+            task: match.task ?? (pushed?.task ? `${pushed.by}/${pushed.task}` : null),
             verified: match.verified,
             retired: match.retired,
             status: "grace",

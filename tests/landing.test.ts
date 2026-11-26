@@ -14,6 +14,7 @@ type Report = {
     dryRun: boolean;
     items: { ref: string; sha: string; status: string; to: string | null; owner: string | null; task: string | null }[];
     local: { branch: string | null; path: string; flagged: boolean; toldAt: string | null }[];
+    dirty: { machine: string; path: string; files: number; flagged: boolean }[];
     files: { path: string; kind: string; detail: string }[];
     blind: { machine: string; known: string[] }[];
     actions: string[];
@@ -289,6 +290,43 @@ describe("landing guard", () => {
         expect(inbox(box)).toEqual([]);
         expect(existsSync(join(box.root, "data", "landing.json"))).toBe(false);
         expect(box.toli(["fleet", "check", "--dry-run", "--wake"], { env: ENV }).code).toBe(1);
+    });
+
+    test("a pushed branch is chased by a glob (fix/*, wf/*) or by naming a task id, not by anything else", () => {
+        const box = landingFleet();
+        const clone = alpha(box);
+        for (const branch of ["fix/hotfix", "wf/flow", "scratch/T14-x", "scratch/other"])
+            pushBranch(box, clone, branch, [[`${branch.replaceAll("/", "-")}.txt`, "x\n", `Work on ${branch}`]]);
+        const refs = check(box, 5).items.map((item) => item.ref);
+        expect(refs.sort()).toEqual(["fix/hotfix", "scratch/T14-x", "wf/flow"]);
+    });
+
+    test("a branch's owner and task come from the push log when no task here or machine segment names them", () => {
+        const box = landingFleet();
+        const clone = alpha(box);
+        const tip = pushBranch(box, clone, "fix/pushed", [["p.txt", "p\n", "Pushed for m2"]]);
+        const record = { at: later(-1), machine: "m1", project: "alpha", branch: "fix/pushed" };
+        writeFileSync(
+            join(box.root, "data", "pushes.jsonl"),
+            `${JSON.stringify({ ...record, old: null, new: tip, by: "m2", task: "T9", word: null })}\n`,
+        );
+        expect(check(box, 5).items).toMatchObject([{ ref: "fix/pushed", owner: "m2", task: "m2/T9" }]);
+    });
+
+    test("a worktree with only uncommitted files is named once they are older than localOnlyHours", () => {
+        const box = landingFleet();
+        const clone = alpha(box);
+        const tree = join(box.root, "trees", "dirty");
+        mkdirSync(join(box.root, "trees"));
+        box.git(clone, ["worktree", "add", "-q", "--detach", tree, "origin/main"]);
+        writeFileSync(join(tree, "scratch.txt"), "not committed\n");
+
+        expect(check(box, 1).lines.filter((line) => line.includes("uncommitted"))).toEqual([]);
+        const report = check(box, 5);
+        expect(report.dirty).toMatchObject([{ machine: "m1", path: realpathSync(tree), files: 1, flagged: true }]);
+        expect(report.lines).toContain(
+            "landing: alpha uncommitted in trees/dirty owner m1: 1 file, last changed 5 h ago",
+        );
     });
 
     test("project set records the integration branch, rail and PR-only mode, and project list shows them", () => {

@@ -23,6 +23,10 @@ one. See docs/releasing.md.
   a PR (PR-only projects), or told to its machine once per tip, and named in the check and the hourly update once it
   sits over `oversight.landingStuckHours` (12) unlanded. Projects opt in with `project set --integration-branch`
   (plus `--rail` and `--pr-only`); `fleet check --dry-run` only reads (docs/fleet.md "Landing guard").
+- The landing guard also chases pushed branches that name a task id (`scratch/T14-x`) or match `fix/*` and `wf/*`,
+  names a branch's owner from the push log (`--by`/`--for`) when no task or machine segment does, and names a worktree
+  holding only uncommitted files once they are `oversight.localOnlyHours` old (T3441, folding the second landing-guard
+  build into the one scan).
 - `bin/toli capacity set <key>=<value>... --reason "<why>"` changes `config/machine.json` `capacity` and records who
   changed what and why in `logs/capacity.log`; `capacity log` prints the last changes. The minute tick records an
   edit made to the file directly (`maxRuns 8 -> 7` with no record) as made outside toli, so no capacity change goes

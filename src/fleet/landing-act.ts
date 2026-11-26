@@ -28,7 +28,7 @@ import {
     taskItems,
 } from "./landing.ts";
 import type { LocalLanding } from "./landing-local.ts";
-import { blindLine, fileLine, itemLine, localLine } from "./landing-text.ts";
+import { blindLine, dirtyLine, fileLine, itemLine, localLine } from "./landing-text.ts";
 import type { LocalOversight } from "./oversight-local.ts";
 import { rankMachines } from "./pick.ts";
 import type { FleetEntry } from "./resources.ts";
@@ -223,7 +223,8 @@ export async function runLanding(
     const reported = [...landing.values()].flatMap((mine) => mine.branches);
     const { scans, notes } = branchScans(projects, reported, settings.patterns, !act);
     const machines = fleetNames();
-    const branches = scans.flatMap((scan) => branchItems(scan, machines, tasks));
+    const pushes = [...landing.values()].flatMap((mine) => mine.pushes);
+    const branches = scans.flatMap((scan) => branchItems(scan, machines, tasks, pushes));
     const items = [...branches, ...taskItems(tasks, branches, at)].sort((a, b) => a.since.localeCompare(b.since));
     const state = loadState();
     const report: LandingReport = {
@@ -318,7 +319,12 @@ export async function runLanding(
             }
         }
         for (const file of mine.files) if (file.open) report.files.push({ machine, ...file });
-        for (const dirty of mine.dirty) report.dirty.push({ machine, ...dirty });
+        for (const dirty of mine.dirty)
+            report.dirty.push({
+                machine,
+                ...dirty,
+                flagged: at.getTime() - Date.parse(dirty.changedAt) >= settings.localOnlyHours * HOUR_MS,
+            });
         for (const note of mine.notes) report.notes.push(`${machine}: ${note}`);
     }
     // Acted on: stuck that long after the action; held back (no rail, no verifier, waiting, failed, missing): after the
@@ -328,10 +334,13 @@ export async function runLanding(
         return from !== null && at.getTime() - Date.parse(from) >= settings.stuckHours * HOUR_MS;
     };
     const named = items.filter((item) => item.status !== "retired" && item.status !== "pr-open" && stuck(item));
-    // What only that machine holds and no other machine can see: its local-only commits and parked files (its pushed
-    // branches are read from origin by the rail or this machine).
+    // What only that machine holds and no other machine can see: its local-only commits, uncommitted files and parked
+    // files (its pushed branches are read from origin by the rail or this machine).
     const held = (machine: string): string[] => [
         ...report.local.filter((item) => item.machine === machine && item.flagged).map((item) => localLine(item, at)),
+        ...report.dirty
+            .filter((entry) => entry.machine === machine && entry.flagged)
+            .map((entry) => dirtyLine(entry, at)),
         ...report.files.filter((file) => file.machine === machine).map((file) => fileLine(file)),
     ];
     for (const { machine, reason } of blind) {
@@ -343,6 +352,7 @@ export async function runLanding(
     report.lines = [
         ...named.map((item) => itemLine(item, projects.get(item.project), at)),
         ...report.local.filter((item) => item.flagged).map((item) => localLine(item, at)),
+        ...report.dirty.filter((entry) => entry.flagged).map((entry) => dirtyLine(entry, at)),
         ...report.files.map(fileLine),
         ...report.blind.map((entry) => blindLine(entry, at)),
     ];

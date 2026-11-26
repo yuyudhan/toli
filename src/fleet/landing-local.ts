@@ -4,7 +4,7 @@
 // recorded commit is not in the integration branch, and the bundles and patches parked in its data folder that the
 // integration branch does not hold; on the project's rail machine also origin's branches not in it. Read with plain
 // git; the only write is the rail's `git fetch origin`, and none with `--dry-run`.
-import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { hasMachine, loadMachine } from "../core/config.ts";
@@ -13,6 +13,7 @@ import { paths } from "../core/paths.ts";
 import { isJsonObject, run } from "../core/util.ts";
 import { loadProjects } from "../projects/projects.ts";
 import type { Task } from "../records/backlog.ts";
+import { listPushes } from "../records/push-log.ts";
 import { type BranchScan, landingSettings } from "./landing.ts";
 import {
     branchCommits,
@@ -69,14 +70,19 @@ export type LocalWork = {
 /** A bundle or patch in the project's data folder and whether the integration branch or a remote holds it. */
 export type ParkedFile = { project: string; path: string; kind: "bundle" | "patch"; open: boolean; detail: string };
 
+/** A branch's last push from this machine: the machine that asked for it and its task there. */
+export type LandingPush = { project: string; branch: string; by: string; task: string | null; at: string };
+
 export type LocalLanding = {
     /** Each project's landing record on this machine, so the checking machine knows rails it has no record of. */
     projects: { name: string; branch: string; rail: string | null; prOnly: boolean }[];
     tasks: LandingTask[];
     local: LocalWork[];
-    /** Worktrees with uncommitted files and no local-only commits: counted, not chased. */
-    dirty: { project: string; path: string; files: number }[];
+    /** Worktrees with uncommitted files and no local-only commits: named once they sit `localOnlyHours` unchanged. */
+    dirty: { project: string; path: string; files: number; changedAt: string }[];
     files: ParkedFile[];
+    /** Who asked for each branch's last push from this machine (data/pushes.jsonl). */
+    pushes: LandingPush[];
     /** Origin's branches not in the integration branch, for each project this machine is the rail of. */
     branches: BranchScan[];
     notes: string[];
@@ -99,6 +105,34 @@ function worktrees(dir: string): { path: string; branch: string | null; head: st
     });
 }
 
+/** The paths a `git status --porcelain=v1 -z` lists (a rename's source left out). */
+function statusPaths(stdout: string): string[] {
+    const fields = stdout.split("\0");
+    const found: string[] = [];
+    for (let i = 0; i < fields.length; i++) {
+        const field = fields[i] ?? "";
+        if (field.length < 4) continue;
+        found.push(field.slice(3));
+        if (field[0] === "R" || field[0] === "C") i++;
+    }
+    return found;
+}
+
+/** A worktree's uncommitted files and when the newest was changed (deleted ones have no time; else the worktree's). */
+function uncommitted(tree: string): { files: number; changedAt: string } {
+    const changed = statusPaths(git(tree, ["status", "--porcelain=v1", "-z"]).stdout);
+    let newest = 0;
+    for (const file of changed) {
+        try {
+            newest = Math.max(newest, lstatSync(join(tree, file)).mtimeMs);
+        } catch {
+            // deleted in the worktree: its removal has no time of its own
+        }
+    }
+    const at = newest > 0 ? newest : statSync(tree).mtimeMs;
+    return { files: changed.length, changedAt: new Date(at).toISOString() };
+}
+
 /** Local branches and detached worktrees with commits no remote branch holds (b). */
 function localWork(project: string, dir: string): { local: LocalWork[]; dirty: LocalLanding["dirty"] } {
     const trees = worktrees(dir);
@@ -106,9 +140,7 @@ function localWork(project: string, dir: string): { local: LocalWork[]; dirty: L
         .map((line) => line.split("\t"))
         .flatMap(([branch, tip]): { branch: string | null; tip: string }[] => (branch && tip ? [{ branch, tip }] : []));
     for (const tree of trees) if (tree.branch === null) heads.push({ branch: null, tip: tree.head });
-    const dirtyOf = new Map(
-        trees.map((tree) => [tree.path, lines(git(tree.path, ["status", "--porcelain"]).stdout).length]),
-    );
+    const dirtyOf = new Map(trees.map((tree) => [tree.path, uncommitted(tree.path)]));
     const local: LocalWork[] = [];
     for (const head of heads) {
         const times = lines(git(dir, ["log", "--format=%ct", head.tip, "--not", "--remotes"]).stdout);
@@ -125,13 +157,15 @@ function localWork(project: string, dir: string): { local: LocalWork[]; dirty: L
             tip: head.tip,
             commits: times.length,
             oldestAt: new Date(Number(oldest) * 1000).toISOString(),
-            dirty: tree === undefined ? 0 : (dirtyOf.get(tree.path) ?? 0),
+            dirty: tree === undefined ? 0 : (dirtyOf.get(tree.path)?.files ?? 0),
         });
     }
     const chased = new Set(local.map((work) => work.path));
     const dirty = trees.flatMap((tree) => {
-        const files = dirtyOf.get(tree.path) ?? 0;
-        return files > 0 && !chased.has(tree.path) ? [{ project, path: tree.path, files }] : [];
+        const found = dirtyOf.get(tree.path);
+        return found !== undefined && found.files > 0 && !chased.has(tree.path)
+            ? [{ project, path: tree.path, ...found }]
+            : [];
     });
     return { local, dirty };
 }
@@ -251,7 +285,25 @@ export function localLanding(tasks: Task[], fetch: boolean): LocalLanding | null
     const projects = loadProjects().filter((project) => project.landing !== undefined);
     if (projects.length === 0) return null;
     const self = hasMachine() ? loadMachine().name : "(unnamed)";
-    const report: LocalLanding = { projects: [], tasks: [], local: [], dirty: [], files: [], branches: [], notes: [] };
+    const report: LocalLanding = {
+        projects: [],
+        tasks: [],
+        local: [],
+        dirty: [],
+        files: [],
+        branches: [],
+        pushes: [],
+        notes: [],
+    };
+    // Who asked for each branch's last push from this machine, newest record winning.
+    const latestPushes = [
+        ...new Map(
+            listPushes().map((push) => [
+                `${push.project} ${push.branch}`,
+                { project: push.project, branch: push.branch, by: push.by, task: push.task, at: push.at },
+            ]),
+        ).values(),
+    ];
     for (const project of projects) {
         const landing = project.landing;
         if (landing === undefined) continue;
@@ -270,6 +322,7 @@ export function localLanding(tasks: Task[], fetch: boolean): LocalLanding | null
                     task.commit !== null || task.branch !== null || task.verified !== null || task.retired !== null,
             );
         report.tasks.push(...mine);
+        report.pushes.push(...latestPushes.filter((push) => push.project === project.name));
         const dir = paths.projectDir(project.name);
         if (!isGitRepo(dir)) {
             report.notes.push(`${project.name}: not cloned here`);
@@ -307,5 +360,7 @@ export function parseLocalLanding(value: unknown): LocalLanding | null {
     if (!lists.every((key) => objects(value[key]))) return null;
     const notes = value.notes;
     if (!Array.isArray(notes) || !notes.every((note) => typeof note === "string")) return null;
-    return value as LocalLanding;
+    // `pushes` is newer than the other fields: a machine on an older toli reports none.
+    const pushes = Array.isArray(value.pushes) && value.pushes.every(isJsonObject) ? value.pushes : [];
+    return { ...value, pushes } as LocalLanding;
 }

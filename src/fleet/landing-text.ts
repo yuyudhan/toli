@@ -52,6 +52,12 @@ export function localLine(item: LocalItem, at: Date): string {
     return `landing: ${item.project} ${item.branch ?? "(detached)"}@${item.sha.slice(0, 9)} owner ${item.machine} local-only in ${shortPath(item.path)}: ${plural(item.commits, "commit")}, oldest ${age} old${dirty}`;
 }
 
+/** `landing: <project> uncommitted in <path> owner <box>: <n> files, last changed <age> ago`. */
+export function dirtyLine(entry: LandingReport["dirty"][number], at: Date): string {
+    const age = waited(at.getTime() - Date.parse(entry.changedAt));
+    return `landing: ${entry.project} uncommitted in ${shortPath(entry.path)} owner ${entry.machine}: ${plural(entry.files, "file")}, last changed ${age} ago`;
+}
+
 /** `landing: <project> bundle|patch <path> on <box>: <why it still holds work>`. */
 export function fileLine(file: LandingReport["files"][number]): string {
     return `landing: ${file.project} ${file.kind} ${shortPath(file.path)} on ${file.machine}: ${file.detail}`;
