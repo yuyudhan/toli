@@ -41,7 +41,7 @@ const NO_HANDSHAKE = "no TLS handshake within";
  * The probe socket is destroyed, never just ended: `end()` only half-closes it, and against a peer that never closes
  * its side (a firewall that drops the reset) the socket sat in FIN-WAIT-2 and kept the process alive for good (T1339).
  */
-async function handshakes(addr: string, cert: string, connectMs: number): Promise<string | null> {
+export async function handshakes(addr: string, cert: string, connectMs: number): Promise<string | null> {
     const { host, port } = splitHostPort(addr, DEFAULT_PORT);
     const { promise, resolve } = Promise.withResolvers<string | null>();
     const socket = connect({ host, port, ca: cert, servername: TLS_NAME });

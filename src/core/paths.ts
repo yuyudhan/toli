@@ -151,6 +151,8 @@ export const paths = {
     peerStats: () => join(repoRoot(), "state", "peer", "stats.jsonl"),
     /** Per peer and address, when it first failed its TLS handshake since it last answered (src/peer/addr-health.ts). */
     peerAddrFailures: () => join(repoRoot(), "state", "peer", "addr-failures.json"),
+    /** When the tick last looked for paired peers that moved, and the impostors it already raised (addr-refresh.ts). */
+    peerAddrRefresh: () => join(repoRoot(), "state", "peer", "addr-refresh.json"),
     /**
      * On a relay: items held for a peer that pulls them here (`held/<its fingerprint>/`) and its sealed receipts held
      * for their sender (`receipts/<its fingerprint>/`); on a sender, `sent.json`: what each relay last said it holds.

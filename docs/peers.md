@@ -198,6 +198,19 @@ completed no handshake for 24 hours while another address of the same peer answe
 `state/peer/addr-failures.json`). A peer none of whose addresses answers keeps them all; its next announce adds back
 an address it uses again.
 
+**Peers that moved.** An announce brings a new address only when it gets here, so the tick also looks for a peer
+that moved while this machine was away: at most every 10 minutes it tries a TLS handshake with each active peer's
+pinned certificate on all its addresses, and for a peer none of whose addresses completes one it asks where the mesh
+VPN (`netbird status --json`, `tailscale status --json`, as `peer scan`) and its fleet entry's ssh host, resolved
+again (`ssh -G`, then DNS), say machines are now, on the ports its addresses use. An address is taken only where a
+TLS handshake against the pinned certificate completes and the hello there carries the pinned key: it goes first in
+`config/peers.json`, the old addresses stay to be aged as above, and both `logs/peer.log` and the inbox (an item
+titled `address for <peer> changed`) say `address for <peer> changed: it answers at <addr> (found through <source>);
+none of <old addrs> completed a TLS handshake`. A name is never enough and nothing is re-pinned: a machine there
+calling itself that peer with another key changes nothing and is raised once per key as `someone may be passing for
+<name>` (`state/peer/addr-refresh.json` keeps when the tick last looked and which keys it raised). A peer that
+answers where it is pinned is left alone.
+
 **A peer that takes no inbound connection.** A machine whose firewall resets every inbound connection can still pair
 (it connects out) and pull. Its pull says so (`inbound: false` in the `pending` body, from its `--inbound off`; a
 listener that is merely off does not set it, nor does `"inbound": false` on its entry in the fleet list, which only

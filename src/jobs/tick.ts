@@ -20,6 +20,7 @@ import { choiceText } from "../harness/models.ts";
 import { runHook } from "../helpers/local.ts";
 import { reportUnpostedRuns } from "../jawans/adopt.ts";
 import { drainQueue } from "../jawans/supervise.ts";
+import { refreshPeerAddrs } from "../peer/addr-refresh.ts";
 import { hasIdentity } from "../peer/identity.ts";
 import { syncIntroductions } from "../peer/introducer.ts";
 import { pullPeers } from "../peer/pull-peers.ts";
@@ -98,6 +99,14 @@ async function exchangeMessages(machine: Machine): Promise<void> {
         } catch (error) {
             log(`pull failed: ${error instanceof Error ? error.message : String(error)}`);
         }
+        // A paired peer none of whose addresses answers is looked for where the mesh VPN and its fleet entry say it is
+        // now, at most every 10 minutes; one found there with its pinned key moves, and the user is told (T3116).
+        if (hasIdentity())
+            try {
+                for (const line of await refreshPeerAddrs()) log(`peer address: ${line}`);
+            } catch (error) {
+                log(`peer address refresh failed: ${error instanceof Error ? error.message : String(error)}`);
+            }
         // An introducer keeps its introductions current before its outbox goes out: boxes added to the fleet since,
         // a subject's rotated key, pins about to expire (src/peer/introducer.ts; nothing when it introduced nobody).
         if (hasIdentity())

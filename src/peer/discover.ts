@@ -87,35 +87,48 @@ export function candidates(options: ScanOptions): Candidate[] {
     return found.filter((candidate) => !seen.has(candidate.address) && seen.add(candidate.address));
 }
 
-/** Ask every candidate for its hello, CONCURRENCY at a time; the ones that answer, in candidate order. */
-export async function scan(options: ScanOptions): Promise<Found[]> {
-    const pending = candidates(options);
-    const results: Array<Found | null> = new Array(pending.length).fill(null);
+/**
+ * Ask every target for its hello, CONCURRENCY at a time, HELLO_MS each; each answer (null: none, or not a checked
+ * hello) in target order. The scan and the tick's address refresh (src/peer/addr-refresh.ts) both ask this way.
+ */
+export async function helloEach(targets: ReadonlyArray<{ host: string; port: number }>): Promise<Array<Hello | null>> {
+    const results: Array<Hello | null> = new Array(targets.length).fill(null);
     let next = 0;
     const worker = async () => {
         for (;;) {
             const index = next;
             next += 1;
-            const candidate = pending[index];
-            if (candidate === undefined) return;
-            let hello: Hello;
+            const target = targets[index];
+            if (target === undefined) return;
             try {
-                hello = (await fetchHello(candidate.address, options.port, HELLO_MS)).hello;
+                results[index] = (await fetchHello(target.host, target.port, HELLO_MS)).hello;
             } catch {
-                continue;
+                // No listener, or not a hello whose certificate its key vouches for: nothing found there.
             }
-            results[index] = {
+        }
+    };
+    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, targets.length) }, worker));
+    return results;
+}
+
+/** Ask every candidate for its hello; the ones that answer, in candidate order. */
+export async function scan(options: ScanOptions): Promise<Found[]> {
+    const pending = candidates(options);
+    const hellos = await helloEach(pending.map((candidate) => ({ host: candidate.address, port: options.port })));
+    return pending.flatMap((candidate, index) => {
+        const hello = hellos[index];
+        if (hello === null || hello === undefined) return [];
+        return [
+            {
                 address: hostPort(candidate.address, options.port),
                 name: hello.name,
                 version: hello.version,
                 fingerprint: hello.fingerprint,
                 source:
                     candidate.name === candidate.address ? candidate.source : `${candidate.source} (${candidate.name})`,
-            };
-        }
-    };
-    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, pending.length) }, worker));
-    return results.filter((found): found is Found => found !== null);
+            },
+        ];
+    });
 }
 
 /** `peer scan [--netbird] [--tailscale] [--subnet <cidr>] [--port <n>] [--json]`: list the listeners that answer. */
