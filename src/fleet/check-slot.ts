@@ -26,7 +26,9 @@ import {
     dropExitedStepHolds,
     slotRequestFile,
 } from "./heavy-step-slot.ts";
+import { idleWatch, sampleIdle } from "./idle-slots.ts";
 import { pauseLiveStacks, resumeLiveStacks, whileStackInUse } from "./live-stack-pause.ts";
+import { processTable, treeRunning } from "./outside-builds.ts";
 import { capacityWhileWaiting } from "./slot-capacity.ts";
 import { pauseDevStacks } from "./stack-pause.ts";
 
@@ -103,10 +105,12 @@ export async function runCheckInSlot(
  * slot: it gets this process's pid as TOLI_DEFERRED_SLOT and the Node heap cap a slot's build gets (`nodeHeapEnv`, so
  * a test runner and its workers keep it), and no scope, so its cheap steps run at once. Once a heavy step asks for the
  * slot, this process waits in line for one (saying so, then again every `noteEveryMs`), pauses the stacks as
- * `withBuildSlot` does and holds the slot until `body` ends, dropping each step cargo's held record once that cargo
- * exits (`dropExitedStepHolds`). A check that never reaches a heavy step, or fails before one, never queues. Inside a
- * slot already, in a live-stack project's checkout or without flock(2) it runs as `withBuildSlot` does; inside another
- * such check, its heavy steps take that check's slot.
+ * `withBuildSlot` does and holds the slot, dropping each step cargo's held record once that cargo exits
+ * (`dropExitedStepHolds`), until `body` ends or everything below this process has run nothing for the idle window
+ * (T982: a push held its slot through its hook's idle phases and `git push` talking to the remote while builds queued
+ * behind it). Then it gives the slot back, and its next heavy step asks for one again. A check that never reaches a
+ * heavy step, or fails before one, never queues. Inside a slot already, in a live-stack project's checkout or without
+ * flock(2) it runs as `withBuildSlot` does; inside another such check, its heavy steps take that check's slot.
  */
 async function withSlotAtHeavyStep<T>(
     cwd: string,
@@ -122,25 +126,42 @@ async function withSlotAtHeavyStep<T>(
     const run = process.pid;
     clearSlotRequest(run);
     const state: { ended: boolean; held: { index: number; fd: number } | null } = { ended: false, held: null };
-    const serve = (async (): Promise<void> => {
-        while (!state.ended && !existsSync(slotRequestFile(run))) await Bun.sleep(POLL_MS);
-        if (state.ended) return;
-        const capacity = capacityWhileWaiting(slotSizing().capacity);
-        const note = setInterval(
-            () => warn(`toli: still waiting for a heavy-build slot (${capacity().buildSlots} busy)`),
-            noteEveryMs,
-        );
-        try {
-            state.held = await takeInTurn(capacity, lock, slotHolder(cwd), run, () => !state.ended);
-        } finally {
-            clearInterval(note);
-        }
+    const giveBack = (): void => {
         if (state.held === null) return;
-        pauseDevStacks();
-        pauseLiveStacks();
+        lock(state.held.fd, LOCK_UN);
+        closeSync(state.held.fd);
+        state.held = null;
+        resumeLiveStacks();
+        resumeDevStacksWhenIdle();
+    };
+    const serve = (async (): Promise<void> => {
         while (!state.ended) {
-            dropExitedStepHolds(run);
-            await Bun.sleep(POLL_MS);
+            while (!state.ended && !existsSync(slotRequestFile(run))) await Bun.sleep(POLL_MS);
+            if (state.ended) return;
+            const capacity = capacityWhileWaiting(slotSizing().capacity);
+            const note = setInterval(
+                () => warn(`toli: still waiting for a heavy-build slot (${capacity().buildSlots} busy)`),
+                noteEveryMs,
+            );
+            try {
+                state.held = await takeInTurn(capacity, lock, slotHolder(cwd), run, () => !state.ended);
+            } finally {
+                clearInterval(note);
+            }
+            if (state.held === null) return;
+            pauseDevStacks();
+            pauseLiveStacks();
+            const watch = idleWatch();
+            let idle = false;
+            while (!state.ended && !idle) {
+                dropExitedStepHolds(run);
+                await Bun.sleep(POLL_MS);
+                idle = sampleIdle(watch, String(run), treeRunning(processTable(), run, false));
+            }
+            if (state.ended) return;
+            // Clear the request before the slot goes, so a step that finds the slot gone asks again and is heard.
+            clearSlotRequest(run);
+            giveBack();
         }
     })();
     try {
@@ -150,11 +171,6 @@ async function withSlotAtHeavyStep<T>(
         state.ended = true;
         await serve;
         clearSlotRequest(run);
-        if (state.held !== null) {
-            lock(state.held.fd, LOCK_UN);
-            closeSync(state.held.fd);
-            resumeLiveStacks();
-            resumeDevStacksWhenIdle();
-        }
+        giveBack();
     }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { holdSlot, type Run, runs, type Started, slotBox, start, toliArgs, until } from "./build-slot-fixture.ts";
 import type { Sandbox } from "./helpers.ts";
@@ -54,5 +54,50 @@ describe("build slot waiters, first come first served", () => {
         const results = await Promise.all([holder.done, first.done, second.done]);
         expect(results.map((result) => result.code)).toEqual([0, 0, 0]);
         expect(runs(log).map((run) => run.label)).toEqual(["a", "w1", "w2"]);
+    }, 60_000);
+
+    // T982: a test runner's (or bypassing cargo's) detached holder took its ticket only once it had started, so a runner
+    // that arrived later but whose holder started sooner went first. The place is taken as the runner asks.
+    test("a holder that starts late keeps its runner's place in line", async () => {
+        const { box, log } = slotBox(1, 3);
+        const queue = join(box.root, "state", "build-slots", "queue");
+        const started: Started[] = [];
+        const live = (): Started => {
+            const proc = start(box, ["sh", "-c", `while kill -0 ${process.pid} 2>/dev/null; do sleep 0.3; done`]);
+            started.push(proc);
+            return proc;
+        };
+        try {
+            const holder = await holdSlot(box, log);
+            const [early, late] = [live(), live()];
+            const slow = {
+                BUN_OPTIONS: `--preload ${join(import.meta.dir, "slow-holder-preload.ts")}`,
+                SLOW_HOLDER_MS: "4000",
+            };
+            const first = start(box, toliArgs("build-slot", "--runner", String(early.proc.pid)), slow);
+            started.push(first);
+            await until("the first runner waiting", () =>
+                first.stderr.join("").includes("waiting for a heavy-build slot"),
+            );
+            const second = start(box, toliArgs("build-slot", "--runner", String(late.proc.pid)));
+            started.push(second);
+            await until(
+                "both holders in line",
+                () => existsSync(queue) && readdirSync(queue).filter((name) => name.endsWith(".wait")).length === 2,
+            );
+            let secondDone = false;
+            void second.done.then(() => {
+                secondDone = true;
+            });
+            writeFileSync(`${log}.done-a`, "");
+            expect((await holder.done).code).toBe(0);
+            expect((await first.done).code).toBe(0);
+            expect(secondDone).toBe(false);
+            early.proc.kill("SIGKILL");
+            expect((await second.done).code).toBe(0);
+        } finally {
+            writeFileSync(`${log}.done-a`, "");
+            for (const proc of started) proc.proc.kill("SIGKILL");
+        }
     }, 60_000);
 });

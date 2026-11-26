@@ -94,7 +94,11 @@ export function heldCargosByHolder(): Map<number, number> {
     return byHolder;
 }
 
-/** The machine's processes, by pid: `ps -A` (every user's, a container's too on Linux), or `TOLI_PROCESS_TABLE`. */
+/**
+ * The machine's processes, by pid: `ps -A` (every user's, a container's too on Linux), or `TOLI_PROCESS_TABLE`. The
+ * `ps` this process runs to read it is left out: it runs as it reads, so a process watching its own tree for work
+ * (src/fleet/check-slot.ts) would always find some.
+ */
 export function processTable(): ProcessTable {
     const file = process.env.TOLI_PROCESS_TABLE ?? "";
     let text = "";
@@ -113,12 +117,10 @@ export function processTable(): ProcessTable {
         const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line);
         if (match === null) continue;
         const pid = Number(match[1]);
-        table.set(pid, {
-            pid,
-            ppid: Number(match[2]),
-            stat: match[3] as string,
-            argv: (match[4] as string).split(/\s+/),
-        });
+        const ppid = Number(match[2]);
+        const argv = (match[4] as string).split(/\s+/);
+        if (ppid === process.pid && basename(argv[0] ?? "") === "ps") continue;
+        table.set(pid, { pid, ppid, stat: match[3] as string, argv });
     }
     return table;
 }
@@ -196,6 +198,23 @@ function daemonCompiles(table: ProcessTable, proc: Proc, chain: number[], asked:
 }
 
 /**
+ * The build each compilation (`compileKey`) outside the slots belongs to, by the outermost cargo above the client that
+ * asks for it, so a compiler daemon's rustc for it (no cargo above) counts with that build, never as a second one
+ * (T982: a cargo-llvm-cov run outside the slots counted twice and held up the queue's head).
+ */
+function outsideClientBuilds(table: ProcessTable, inSlot: (chain: number[]) => boolean): Map<string, number> {
+    const builds = new Map<string, number>();
+    for (const proc of table.values()) {
+        const key = compileKey(proc.argv);
+        if (key === null || builds.has(key)) continue;
+        const chain = lineage(table, proc.pid);
+        const root = inSlot(chain) ? undefined : cargosAbove(table, chain).at(-1);
+        if (root !== undefined) builds.set(key, root);
+    }
+    return builds;
+}
+
+/**
  * Whether one of Linux process `pid`'s threads runs now (`ACTIVE_STAT`, from `/proc/<pid>/task/<tid>/stat`). `ps`
  * shows only the main thread's state, and rustc compiles on a thread of its own while its main thread sleeps on it (so
  * do a test binary's harness, mold and lld): `Sl` while it works flat out (T2050). False where there is no /proc.
@@ -269,7 +288,8 @@ function frozen(pid: number): boolean {
  * The heavy builds running now outside every slot: those with a compiling rustc whose lineage holds none of `inside`
  * (slot holders and held cargos) and that no compiler daemon runs for a build inside them (`daemonCompiles`), and that
  * are not `waiter`'s own ancestors (a build waiting for a slot from inside an outside build, such as its build script's
- * cargo, must never wait for the build it runs in).
+ * cargo, must never wait for the build it runs in). A daemon's rustc for a build outside the slots is part of that
+ * build (`outsideClientBuilds`).
  */
 export function outsideBuilds(
     inside: readonly number[],
@@ -279,6 +299,7 @@ export function outsideBuilds(
     const insideSet = new Set(inside);
     const inSlot = (chain: number[]): boolean => chain.some((pid) => insideSet.has(pid));
     const askedInSlots = compilesAskedBy(table, inSlot);
+    const clientBuilds = outsideClientBuilds(table, inSlot);
     const waiterLine = new Set(waiter === null ? [] : lineage(table, waiter));
     const builds = new Map<number, OutsideBuild>();
     for (const proc of table.values()) {
@@ -286,7 +307,7 @@ export function outsideBuilds(
         if (crate === null || /^[TtZ]/.test(proc.stat)) continue;
         const chain = lineage(table, proc.pid);
         if (inSlot(chain) || daemonCompiles(table, proc, chain, askedInSlots)) continue;
-        const root = cargosAbove(table, chain).at(-1) ?? proc.pid;
+        const root = cargosAbove(table, chain).at(-1) ?? clientBuilds.get(compileKey(proc.argv) ?? "") ?? proc.pid;
         if (waiterLine.has(root) || frozen(proc.pid)) continue;
         const build = builds.get(root) ?? {
             pid: root,

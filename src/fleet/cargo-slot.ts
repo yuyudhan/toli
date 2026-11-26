@@ -15,6 +15,7 @@ import { basename, join, resolve } from "node:path";
 import { ancestry } from "../core/ancestry.ts";
 import { paths } from "../core/paths.ts";
 import { out, pidAlive, run, warn, writeTextAtomic } from "../core/util.ts";
+import { placeInLine } from "./build-line.ts";
 import { buildsOutsideSlots, busyBuildSlots, heldByText, POLL_MS, slotHolder, takeInTurn } from "./build-queue.ts";
 import { FORWARDED_SIGNALS, liveStackProjectAt, resumeDevStacksWhenIdle } from "./build-slots.ts";
 import { type Flock, flock, LOCK_EX, LOCK_NB, LOCK_UN } from "./cargo-lock.ts";
@@ -136,9 +137,10 @@ function sweepHolderFiles(lock: Flock): void {
 }
 
 /**
- * `bin/toli build-slot --hold <pid> --cwd <dir> [--keep-stacks]` (detached, started by `slotForProcess`): the one
- * holder of that cargo's (or test runner's) slot, recorded as building in `cwd` into this environment's
- * CARGO_TARGET_DIR (the cargo's, inherited). It waits in line, holds the slot while the process lives and frees it once
+ * `bin/toli build-slot --hold <pid> --cwd <dir> [--keep-stacks] [--place <n>]` (detached, started by `slotForProcess`):
+ * the one holder of that cargo's (or test runner's) slot, recorded as building in `cwd` into this environment's
+ * CARGO_TARGET_DIR (the cargo's, inherited). It waits in line at `place` (the number `slotForProcess` took as the
+ * process asked, T982; a number of its own without one), holds the slot while the process lives and frees it once
  * it exits, or when it is itself stopped, however (a flock dies with its process). A cargo's slot pauses the dev and
  * live stacks as every compile does; a test runner's (`keepStacks`) leaves them running, since its tests may talk to
  * them (a paused backend accepts a request and never answers it). A test runner's slot is also freed once the runner
@@ -147,7 +149,12 @@ function sweepHolderFiles(lock: Flock): void {
  * already inside a slot (`enclosingSlot` of that process) runs in that slot: its holder takes nothing and returns at
  * once, never queueing behind the slot its own ancestor holds.
  */
-export async function holdForCargo(cargoPid: number, cwd: string, keepStacks = false): Promise<number> {
+export async function holdForCargo(
+    cargoPid: number,
+    cwd: string,
+    keepStacks = false,
+    place: number | null = null,
+): Promise<number> {
     const lock = flock();
     if (lock === null) return 1;
     if (enclosingSlot(cargoPid) !== null) return 0;
@@ -159,7 +166,7 @@ export async function holdForCargo(cargoPid: number, cwd: string, keepStacks = f
     }
     sweepHolderFiles(lock);
     const capacity = capacityWhileWaiting(machineCapacity());
-    const held = await takeInTurn(capacity, lock, slotHolder(cwd), cargoPid, () => pidAlive(cargoPid));
+    const held = await takeInTurn(capacity, lock, slotHolder(cwd), cargoPid, () => pidAlive(cargoPid), place);
     const release = (): void => {
         rmSync(heldFile(cargoPid), { force: true });
         if (held !== null) {
@@ -252,13 +259,17 @@ async function slotForProcess(pid: number, keepStacks: boolean): Promise<number 
     let owner = ancestry().find((anc) => anc !== process.pid && anc !== pid && claimed(anc, lock)) ?? pid;
     let told = false;
     let toldRelease: string | null = null;
+    // This process's place in line, taken as it first starts a holder: the holder may start seconds later on a loaded
+    // machine, and waits at this number, ahead of every build that asked after this one (T982).
+    let place: number | null = null;
     while (pidAlive(owner) && !holderHolds(owner)) {
         if (!claimed(owner, lock)) {
             if (owner !== pid) {
                 owner = pid; // The ancestor's holder gave up: queue for this process after all.
                 continue;
             }
-            const holder = spawnChild(process.execPath, [TOLI_SCRIPT, ...holderArgs], {
+            place ??= placeInLine(lock);
+            const holder = spawnChild(process.execPath, [TOLI_SCRIPT, ...holderArgs, "--place", String(place)], {
                 cwd: paths.root(),
                 detached: true,
                 stdio: "ignore",

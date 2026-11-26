@@ -148,6 +148,25 @@ describe("heavy builds outside the slots", () => {
         useTable(rows.map(([pid, ppid, stat, args]) => [pid, ppid, pid === 7101 ? "Sl" : stat, args]));
         expect(treeRunning(processTable(), 7000, false)).toBe(false);
     });
+
+    // T982: a cargo-llvm-cov run outside the slots counted twice (builds 4/2): once for its cargo's sccache client, and
+    // again for the rustc sccache's server ran for that very client, which no cargo is above.
+    test("a compiler daemon's rustc for a build outside the slots counts with that build, not as a second one", () => {
+        useTable([
+            [3000, 1, "Ss", "-bash"],
+            [3100, 3000, "Sl", "cargo-llvm-cov llvm-cov --workspace"],
+            [3101, 3100, "Sl", "/home/u/.cargo/bin/cargo test --tests --manifest-path Cargo.toml"],
+            [3102, 3101, "S", "sccache rustc --crate-name app_sheets --edition=2021 -C metadata=cc3"],
+            [3200, 1, "Sl", "/home/u/.cargo/bin/sccache"],
+            [3201, 3200, "Rl", "rustc --crate-name app_sheets --edition=2021 -C metadata=cc3"],
+            // A compilation no client asks for stays a build of its own.
+            [3202, 3200, "Rl", "rustc --crate-name orphan --edition=2021 -C metadata=dd4"],
+        ]);
+        expect(outsideBuilds([]).map((build) => [build.pid, build.crates])).toEqual([
+            [3100, ["app_sheets"]],
+            [3202, ["orphan"]],
+        ]);
+    });
 });
 
 describe("a waiter counts every heavy build against the slots", () => {

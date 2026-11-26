@@ -349,13 +349,13 @@ function pidFlag(value: string, flag: string): number {
 /**
  * `bin/toli build-slot -- <command...>`: refuse a build outside the places toli knows (`checkBuildPlace`, AGENTS.md
  * rule 5), then run the command in a heavy-build slot (`withBuildSlot`), in its own memory-capped systemd scope where
- * the host has one; a nested one stays in its parent's scope. `--cargo <pid>` and `--hold <pid> [--keep-stacks]` are
- * toli's rustc wrapper's (`slotForCargo`, `holdForCargo`); `--runner <pid>` is toli's Node preload's, for a test
- * runner (`slotForRunner`). Those three hold a slot for a process already running and take no command: one given
- * after `--` is refused, never silently dropped.
+ * the host has one; a nested one stays in its parent's scope. `--cargo <pid>` and `--hold <pid> [--keep-stacks]
+ * [--place <n>]` are toli's rustc wrapper's (`slotForCargo`, `holdForCargo`); `--runner <pid>` is toli's Node
+ * preload's, for a test runner (`slotForRunner`). Those three hold a slot for a process already running and take no
+ * command: one given after `--` is refused, never silently dropped.
  */
 export async function buildSlotCommand(argv: string[]): Promise<number> {
-    const args = new Args(argv, { values: ["cargo", "hold", "cwd", "runner"], booleans: ["keep-stacks"] });
+    const args = new Args(argv, { values: ["cargo", "hold", "cwd", "runner", "place"], booleans: ["keep-stacks"] });
     args.maxPositional(0);
     const command = args.rest;
     const holding = ["cargo", "runner", "hold"].find((flag) => args.str(flag) !== undefined);
@@ -368,8 +368,17 @@ export async function buildSlotCommand(argv: string[]): Promise<number> {
     const runner = args.str("runner");
     if (runner !== undefined) return await slotForRunner(pidFlag(runner, "--runner"));
     const hold = args.str("hold");
-    if (hold !== undefined)
-        return await holdForCargo(pidFlag(hold, "--hold"), args.str("cwd") ?? process.cwd(), args.bool("keep-stacks"));
+    if (hold !== undefined) {
+        const place = args.str("place");
+        if (place !== undefined && !/^\d+$/.test(place))
+            throw new ToliError(`--place must be a number in line, got "${place}"`);
+        return await holdForCargo(
+            pidFlag(hold, "--hold"),
+            args.str("cwd") ?? process.cwd(),
+            args.bool("keep-stacks"),
+            place === undefined ? null : Number(place),
+        );
+    }
     if (command.length === 0) throw new ToliError("usage: bin/toli build-slot -- <command...>");
     checkBuildPlace(process.cwd(), command);
     const stackUser = stackUserOf(process.cwd(), command);

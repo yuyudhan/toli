@@ -12,12 +12,20 @@
 // runner's API (`vitest/node`, `jest`, `jest-cli`, `@jest/core`): that one takes the slot as the API first resolves,
 // through a synchronous module hook (`module.registerHooks`, Node 22.15+ and 23.5+; older Node only sees the CLIs).
 // Watch and UI modes never end on their own, so a CLI in one never takes a slot; a script's API call cannot be read
-// that early, so its slot is freed by the idle window instead. `playwright test` never takes one either (T2635): an
-// e2e run drives browsers at a stack that is already up and compiles nothing, and queueing it behind other projects'
-// cargo builds left that stack idle for hours; a build its config starts (a cargo through the shim or the rustc
-// wrapper) takes a slot of its own. Every other Node process, and Bun (which ignores NODE_OPTIONS' `--require`),
-// returns at once. It never fails: a runner runs even when toli cannot take a slot.
+// that early, so its slot is freed by the idle window instead. Neither does a light CLI run (T982): one naming at most
+// LIGHT_RUN_FILES test files and no other filter (a folder, a name pattern) runs those few files beside the slots
+// instead of waiting hours in line for a whole one; a run of more files, of a folder or of the whole suite still takes
+// one. `playwright test` never takes one either (T2635): an e2e run drives browsers at a stack that is already up and
+// compiles nothing, and queueing it behind other projects' cargo builds left that stack idle for hours; a build its
+// config starts (a cargo through the shim or the rustc wrapper) takes a slot of its own. Every other Node process, and
+// Bun (which ignores NODE_OPTIONS' `--require`), returns at once. It never fails: a runner runs even when toli cannot
+// take a slot.
 "use strict";
+
+/** The most test files a light run names. */
+const LIGHT_RUN_FILES = 3;
+/** A test file's name, as Vitest and Jest find them by default (`*.test.ts`, `*.spec.jsx`, ...). */
+const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/;
 
 (() => {
     const { spawnSync } = require("node:child_process");
@@ -48,7 +56,16 @@
             (["watch", "dev"].includes(positional[0] ?? "") ||
                 flag("--watch", "-w", "--ui") ||
                 (positional[0] !== "run" && process.stdin.isTTY === true && (process.env.CI ?? "") === ""));
-        if (!vitestWatch && !(jest && flag("--watch", "--watchAll"))) takeSlot();
+        // A light run's filters: its words that are neither an option, an option's value (a word that names no test
+        // file after an option without `=`) nor Vitest's `run` command, every one a test file.
+        const command = vitest && positional[0] === "run" ? args.indexOf("run") : -1;
+        const filters = args.filter((arg, at) => {
+            if (arg.startsWith("-") || at === command) return false;
+            return TEST_FILE.test(arg) || !/^-[^=]+$/.test(args[at - 1] ?? "");
+        });
+        const light =
+            filters.length > 0 && filters.length <= LIGHT_RUN_FILES && filters.every((arg) => TEST_FILE.test(arg));
+        if (!vitestWatch && !(jest && flag("--watch", "--watchAll")) && !light) takeSlot();
         return;
     }
     const { registerHooks } = require("node:module");

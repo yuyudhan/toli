@@ -75,6 +75,8 @@ export type BusySlot = SlotHolder & { slot: number; pid: number; beside: LentMar
  * A build that gives way to a release-priority run (src/fleet/release-priority.ts) waits for it outside the line, and
  * leaves the line to wait again when one starts before its turn comes, so it never holds up the release's own builds
  * behind its ticket; it keeps the number it arrived with, so it rejoins the line ahead of every build that came later.
+ * `arrival` is the number a waiter that asked on the build's behalf took as it arrived (`placeInLine`), so a detached
+ * holder that starts late still takes its place in line by when its build asked (T982).
  */
 export async function takeInTurn(
     capacity: () => Pick<Capacity, "buildSlots" | "cargoJobs">,
@@ -82,9 +84,10 @@ export async function takeInTurn(
     holder: SlotHolder,
     waiter: number,
     wanted: () => boolean = () => true,
+    arrival: number | null = null,
 ): Promise<{ index: number; fd: number } | null> {
     const watch = idleWatch();
-    let place = placeInLine(lock);
+    let place = arrival ?? placeInLine(lock);
     for (;;) {
         if (!(await giveWayToPriorityRelease(holder.cwd, wanted))) return null;
         const ticket = takeTicket(lock, place);
@@ -182,6 +185,28 @@ function heldSlots(lock: Flock): Set<number> {
         closeSync(fd);
     }
     return held;
+}
+
+/**
+ * Whether slot `slot` (counting from 1) is held now: its lock file's flock is taken, whatever record (if any) its
+ * holder managed to write (a full disk leaves it empty).
+ */
+export function slotHeld(slot: number): boolean {
+    const lock = flock();
+    if (lock === null) return false;
+    let fd: number;
+    try {
+        fd = openSync(slotFile(slot - 1), "r");
+    } catch {
+        return false; // Never taken on this machine.
+    }
+    try {
+        if (lock(fd, LOCK_EX | LOCK_NB) !== 0) return true;
+        lock(fd, LOCK_UN);
+        return false;
+    } finally {
+        closeSync(fd);
+    }
 }
 
 /** The heavy builds running outside every slot now, `waiter`'s own ancestors left out (src/fleet/outside-builds.ts). */

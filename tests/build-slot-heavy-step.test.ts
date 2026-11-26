@@ -6,6 +6,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import type { Resources } from "../src/fleet/resources.ts";
 import { holdSlot, runs, slotBox, start, toliArgs, until } from "./build-slot-fixture.ts";
 import { type Sandbox, TOLI_BIN, withProject } from "./helpers.ts";
 
@@ -153,6 +154,45 @@ describe("a check that takes its heavy-build slot at its first heavy step", () =
         expect(result.code).toBe(0);
         expect(waits(result.stderr)).toBe(1);
         expect(runs(log).find((run) => run.label === "p")).toMatchObject({ slot: "1", jobs: "3", args: "test" });
+    });
+
+    // T982: a push held its slot from its first heavy step through the hook's idle phases (waiting on a watchdog, `git
+    // push` talking to the remote) while builds queued behind it. Once its steps run nothing for the idle window it
+    // gives the slot back, and its next heavy step takes one again.
+    test("a push gives its slot back while its hook runs nothing, and its next heavy step takes one again", async () => {
+        const { box, dir, log, cheap } = heavyStepProject();
+        const go = join(box.root, ".go");
+        writeFileSync(
+            join(dir, ".git", "hooks", "pre-push"),
+            [
+                "#!/bin/sh",
+                `STUB_LABEL=p ${TOLI} build-slot -- cargo test`,
+                `echo idle >> ${cheap}`,
+                `until [ -e "${go}" ]; do sleep 0.3; done`,
+                `STUB_LABEL=q ${TOLI} build-slot -- cargo test`,
+                "",
+            ].join("\n"),
+            { mode: 0o755 },
+        );
+        const busy = (): number | undefined => {
+            const resources: Resources = JSON.parse(box.ok(["resources", "--json"]));
+            return resources.buildSlotsBusy;
+        };
+        // The fixture's empty process table: nothing in the hook's tree runs, so the idle window alone decides.
+        const push = box.toliAsync(["push", "app"], { env: { ...UNCAPPED, TOLI_SLOT_IDLE_MS: "1000" } });
+        try {
+            await until("the hook idle after its first heavy step", () => lines(cheap).includes("idle"));
+            expect(runs(log).map((run) => run.label)).toEqual(["p"]);
+            await until("the idle push's slot freed", () => busy() === 0);
+        } finally {
+            writeFileSync(go, "");
+        }
+        const result = await push;
+        expect(result.code).toBe(0);
+        expect(runs(log).map((run) => [run.label, run.slot])).toEqual([
+            ["p", "1"],
+            ["q", "1"],
+        ]);
     });
 
     // T2408: a push whose hook skips its gate on a sealed pass queued for a slot again after a 64-minute gate, only to

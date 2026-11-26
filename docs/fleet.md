@@ -422,8 +422,11 @@ Its gate runner and its `bin/toli push` then run the check without a slot, expor
 check that fails on one, or never reaches a heavy step, never queues. Its first heavy step asks the run for the slot;
 the run waits in line once (`toli: waiting for a heavy-build slot (N busy)`, then `toli: still waiting ...` every
 third of the gate's stall minutes, at most five, so the wait never reads as a stall; every five minutes for a push),
-pauses the stacks as any slot does and holds the slot until the check ends, so every later step runs in it without
-queueing again. Each heavy step runs at one slot's share: a `build-slot --` step in its own memory-capped scope; a
+pauses the stacks as any slot does and holds the slot, so every later step runs in it without queueing again, until
+the check ends or everything below the run has run nothing for the idle window (a hook waiting on a watchdog, `git
+push` talking to the remote): it then gives the slot back, and its next heavy step asks for one again (T982: a push
+held its slot through its hook's idle phases while builds queued behind it). Each heavy step runs at one slot's
+share: a `build-slot --` step in its own memory-capped scope; a
 cargo that bypasses the shim is recorded as held in the run's slot (`cargo-<pid>.held` naming the run, removed once
 that cargo exits, so no later process given its pid rides the slot), so the rustc wrapper compiles its crates through
 that slot's job pool, as for any cargo a holder holds a slot for. Every step, a test runner and its workers included,
@@ -518,7 +521,10 @@ runner then goes on outside any slot); the runner exports the slot as
 `TOLI_BUILD_SLOT`, so its workers and any cargo it starts run in it. Inside a slot already it goes straight on. The
 holder leaves the dev and live stacks running, since the tests may talk to them. Watch and UI modes never end, so
 they never take a slot: Vitest's `watch`, `dev`, `--watch`, `--ui` (and its default watch in an interactive non-CI
-shell without `run`), Jest's `--watch`/`--watchAll`. A Node script of its own that starts a runner through its API
+shell without `run`), Jest's `--watch`/`--watchAll`. Neither does a light run (T982: a one-file Vitest run sat at 0%
+CPU for hours behind two builds): a CLI run naming at most three test files (`*.test.*`, `*.spec.*`) and no other
+filter (a folder, a name pattern) runs those files at once beside the slots; a run of more files, a folder or the
+whole suite still takes a slot. A Node script of its own that starts a runner through its API
 (it loads `vitest/node`, `jest`, `jest-cli` or `@jest/core`) takes a slot the same way, as that API first resolves,
 through a synchronous module hook (`module.registerHooks`, Node 22.15+ and 23.5+; older Node only catches the CLIs).
 Its watch mode cannot be told apart that early, so such a script's slot is given back by the idle window instead.
@@ -536,8 +542,9 @@ in the build folder (`target/.rustc_info.json`), so a cargo with nothing left to
 runs its tests and doctests) would never call the wrapper at all; `CARGO_CACHE_RUSTC_INFO=0` turns the cache off, so
 the probe is every cargo's first act and the slot is taken before anything runs. Inside a slot (its holder among the
 cargo's ancestors, as above) it goes straight on. Otherwise, on the `rustc -vV` probe of a cargo running a heavy
-command, `bin/toli build-slot --cargo <pid>` starts a detached holder (`build-slot --hold <pid> --cwd <dir>`) that
-waits in line, takes a slot for that
+command, `bin/toli build-slot --cargo <pid>` takes the cargo's place in line and starts a detached holder (`build-slot
+--hold <pid> --cwd <dir> --place <n>`) that waits in line at that place, so a holder that starts late on a loaded
+machine never falls behind builds that asked after it (T982), takes a slot for that
 cargo and writes `state/build-slots/cargo-<pid>.held`; the call waits (printing the same waiting line) until it
 holds. Only the probe
 ever waits: cargo runs it before it takes its build folder's lock, and every later rustc call runs under that lock, so
@@ -611,8 +618,10 @@ starts every compilation its clients ask for, outside their process trees) is ma
 a daemon's rustc with no cargo above it belongs to the build whose process (the sccache client, the rustc wrapper)
 asks for the same compilation, the same crate name and cargo `-C metadata` hash. So a build in a slot compiling
 through sccache takes its one slot and never counts a second time as a build outside the slots (on a machine with two
-slots it used to fill both, T2244), and its slot never looks idle while the daemon compiles for it. A daemon's
-compilation no build in a slot asks for counts as a build outside the slots while it compiles. A live-stack
+slots it used to fill both, T2244), and its slot never looks idle while the daemon compiles for it. A daemon's rustc
+for a build outside the slots counts with that build, the one its client's outermost cargo runs, never as a second
+build (T982: a `cargo-llvm-cov` run outside the slots counted twice and held up the head of the line). A daemon's
+compilation no build asks for counts as a build outside the slots of its own while it compiles. A live-stack
 checkout's build, which skips the slots, counts as a build outside them while it compiles, so a build that wants a
 slot waits for it.
 

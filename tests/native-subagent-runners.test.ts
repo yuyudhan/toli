@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { ensureNodePreloadStub, nodePreloadOptions } from "../src/jawans/env.ts";
-import { holdSlot, runs, slotBox, start, until } from "./build-slot-fixture.ts";
+import { holdSlot, runs, type Started, slotBox, start, until } from "./build-slot-fixture.ts";
 import { tempDir } from "./helpers.ts";
 
 const NODE = Bun.which("node") ?? "node";
@@ -114,6 +114,44 @@ describe("a Node test runner takes a heavy-build slot through toli's Node preloa
             writeFileSync(`${log}.done-a`, "");
         }
         expect((await holder.done).code).toBe(0);
+    }, 60_000);
+
+    // T982: a one-file Vitest run sat at 0 CPU for hours behind two heavy builds, holding nothing but its place in line.
+    // A run naming a few test files is light: it runs at once; a run of more files, or of a whole folder, still waits.
+    test("a run naming a few test files runs at once while every slot is busy; a larger one waits", async () => {
+        const { box, log } = slotBox(1, 3);
+        const ran = join(box.root, ".runner-runs");
+        const env = { NODE_OPTIONS: nodePreloadOptions({}) };
+        const vitest = fakeRunner(box.root, "vitest/vitest.mjs", "vitest", ran);
+        const jest = fakeRunner(box.root, "jest/bin/jest.js", "jest", ran);
+        const holder = await holdSlot(box, log);
+        const waiters: Started[] = [];
+        try {
+            const one = start(box, [NODE, vitest, "run", "src/pages/app/admin-members.test.tsx"], env);
+            const two = start(box, [NODE, jest, "--ci", "src/a.test.ts", "src/b.spec.js"], env);
+            const [first, second] = await Promise.all([one.done, two.done]);
+            expect([first.code, second.code]).toEqual([0, 0]);
+            expect(first.stderr + second.stderr).not.toContain("waiting for a heavy-build slot");
+            expect(lines(ran).sort()).toEqual(["jest none", "vitest none"]);
+            const files = ["a", "b", "c", "d"].map((name) => `src/${name}.test.ts`);
+            for (const argv of [
+                ["run", ...files],
+                ["run", "src/pages"],
+            ]) {
+                const waiter = start(box, [NODE, vitest, ...argv], env);
+                waiters.push(waiter);
+                await until(`\`vitest ${argv.join(" ")}\` waiting`, () =>
+                    waiter.stderr.join("").includes("waiting for a heavy-build slot"),
+                );
+            }
+            writeFileSync(`${log}.done-a`, "");
+            const results = await Promise.all([holder.done, ...waiters.map((waiter) => waiter.done)]);
+            expect(results.map((result) => result.code)).toEqual([0, 0, 0]);
+            expect(lines(ran).slice(2)).toEqual(["vitest 1", "vitest 1"]);
+        } finally {
+            writeFileSync(`${log}.done-a`, "");
+            for (const waiter of waiters) waiter.proc.kill("SIGKILL");
+        }
     }, 60_000);
 });
 
