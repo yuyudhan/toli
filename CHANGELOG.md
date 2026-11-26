@@ -41,6 +41,10 @@ one. See docs/releasing.md.
 
 ### Fixed
 
+- A worker's job results and alerts reach a coordinator that is a paired peer over its HTTPS link, as `talk` does,
+  instead of sitting in the outbox while ssh to `coordinator.ssh` fails (a coordinator that takes no inbound ssh never
+  got them). Ssh stays the fallback `peer.sshFallback` allows; `outbox list`, the digest and the waiting alerts name
+  the coordinator, and `doctor`'s `outbox` line warns once an item for an HTTPS peer waits over an hour (T3233).
 - A Sardar's status chase or order sent with `talk` ("hub rail chase 08:15Z: ... status? ... Reply 1-3 lines.",
   "re-dispatch T957 or close it. Reply 1 line. Decided by hub Sardar.") is no longer held on the receiving machine as
   "<peer> asks for the user's word", landing in the user's Needs-you queue for the sender to answer. Every `talk` now

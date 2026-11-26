@@ -168,6 +168,11 @@ The outbox (`state/outbox/`) is the one queue for every transport. When this mac
    it over ssh as before;
 3. otherwise it waits: the minute tick retries, the peer's announce (below) sends it, or the peer pulls it.
 
+A worker's own results and alerts (job results, prune reports, idle alerts) go to its coordinator the same way: when
+the coordinator is a paired peer (`coordinator.ssh` names its fleet entry), they travel that peer's link, and ssh to
+`coordinator.ssh` is used only as step 2 allows. `bin/toli doctor`'s `outbox` line warns once an item for a peer
+reached over HTTPS has waited over an hour, naming the peer and `bin/toli peer flush <peer>`.
+
 A receipt `applied` or `duplicate` removes the item (a delegation's answer is then recorded here, as over ssh); a
 lost receipt only means the item is sent again, and the receiver answers `duplicate` with the receipt it kept, so
 each item is **applied exactly once**. `deferred` (a rate limit, or 200 unread messages from that peer) and `failed`
@@ -375,7 +380,8 @@ machine. When a machine's oldest item has waited 1 hour, 1 day and then each fur
 item here per machine and threshold, after that pass's own delivery and retries: an item still waiting then is one
 they could not deliver. `outbox cancel <id>|--to <m>` and `outbox expire --older <N>d` give up on items;
 they move to `state/outbox/cancelled/` (`outbox list --cancelled`) with an inbox note. Nothing expires by itself and
-nothing is dropped silently. `peer remove` cancels what waits for that peer the same way.
+nothing is dropped silently. `peer remove` cancels what waits for that peer the same way (a worker's own results for
+its coordinator stay queued for ssh).
 
 A send someone waits for (`talk`, `delegate`, `share`) is written to the queue first and tried for a few seconds: 5 s
 per HTTPS request (`peer flush --quick`), and over ssh 5 s to connect and 10 s in all. `delegate`'s verify-only check

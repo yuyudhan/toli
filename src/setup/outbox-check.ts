@@ -6,13 +6,15 @@ import { paths } from "../core/paths.ts";
 import { readJson } from "../core/util.ts";
 import { pullOnly } from "../jobs/outbox.ts";
 import type { Pullers, PullLast } from "../jobs/pull.ts";
-import { relayedPeer } from "../peer/transport.ts";
+import { httpPeer, relayedPeer } from "../peer/transport.ts";
 import type { Check } from "./doctor.ts";
 
 /** A message for a pulling machine older than this means its pulls stopped. */
 const PULL_OVERDUE_MINUTES = 10;
 /** Messages for a machine reached by ssh this old suggest it takes no inbound ssh and nobody marked it. */
 const SSH_PILEUP_MINUTES = 60;
+/** Messages for a paired peer reached over HTTPS this old mean its link is down or failing (T3233). */
+const HTTPS_STUCK_MINUTES = 60;
 const MARK_PULL_ONLY = "bin/toli init --name <machine> --role <role> ... --inbound off";
 
 function plural(count: number): string {
@@ -22,11 +24,12 @@ function plural(count: number): string {
 /**
  * Messages wait in `state/outbox/` while the machine they go to is unreachable; the minute tick retries them. A
  * worker's results go to its coordinator; delegations, delegated-task reports and `talk` messages go to the machine
- * they name. A backlog means they are not arriving (wrong ssh name, ssh key, host key, network, or a machine that takes
- * no inbound ssh and is not marked so). Messages for a machine that takes no inbound ssh are never sent: they wait
- * for its pull, so only a pull overdue is reported, naming a machine that has never pulled from here.
+ * they name. A paired peer gets them over HTTPS: they warn once the oldest waits HTTPS_STUCK_MINUTES. A backlog over
+ * ssh means they are not arriving (wrong ssh name, ssh key, host key, network, or a machine that takes no inbound ssh
+ * and is not marked so). Messages for a machine that takes no inbound ssh are never sent: they wait for its pull, so
+ * only a pull overdue is reported, naming a machine that has never pulled from here.
  */
-export function outboxCheck(coordinatorSsh: string | undefined): Check {
+export function outboxCheck(coordinator: { name?: string; ssh: string } | undefined): Check {
     const dir = paths.outboxDir();
     // Queued items, plus ones a tick has claimed for sending (`<id>.json.sending-<pid>`).
     const queued = existsSync(dir) ? readdirSync(dir).filter((file) => /\.json(\.sending-\d+)?$/.test(file)) : [];
@@ -38,21 +41,30 @@ export function outboxCheck(coordinatorSsh: string | undefined): Check {
     const pullFiles: string[] = [];
     const relayed = new Set<string>();
     const relayFiles: string[] = [];
+    const httpsPeers = new Set<string>();
+    const httpsFiles: string[] = [];
     for (const file of queued) {
         const to = readJson<{ to?: { name?: string; ssh?: string } } | null>(join(dir, file), null)?.to;
-        const relay = relayedPeer(to?.name);
+        const name = to === undefined ? coordinator?.name : to.name;
+        const peer = httpPeer(name);
+        if (peer !== undefined) {
+            httpsPeers.add(peer.name);
+            httpsFiles.push(file);
+            continue;
+        }
+        const relay = relayedPeer(name);
         if (relay !== undefined) {
             relayed.add(`${relay.name} via ${relay.via}`);
             relayFiles.push(file);
             continue;
         }
-        const ssh = to?.ssh ?? coordinatorSsh;
+        const ssh = to?.ssh ?? coordinator?.ssh;
         if (ssh === undefined) continue;
-        const puller = pullOnly({ ...(to?.name === undefined ? {} : { name: to.name }), ssh }, fleet);
+        const puller = pullOnly({ ...(name === undefined ? {} : { name }), ssh }, fleet);
         if (puller === null) {
             sshHosts.add(ssh);
-            const name = to?.name ?? fleet.machines.find((entry) => entry.ssh === ssh)?.name;
-            if (name !== undefined) sshNames.add(name);
+            const known = name ?? fleet.machines.find((entry) => entry.ssh === ssh)?.name;
+            if (known !== undefined) sshNames.add(known);
             sshFiles.push(file);
         } else {
             pullers.add(puller.name);
@@ -64,6 +76,32 @@ export function outboxCheck(coordinatorSsh: string | undefined): Check {
         const minutes = Math.max(0, Math.round((Date.now() - oldestMs) / 60_000));
         return { minutes, text: minutes < 120 ? `${minutes} min` : `${Math.round(minutes / 60)} h` };
     };
+    // Items for a paired peer go over its HTTPS link; one reached through a relay settles when its signed receipt
+    // comes back from there.
+    const peerNotes: string[] = [];
+    let peerLate = false;
+    if (httpsFiles.length > 0) {
+        const oldest = age(httpsFiles);
+        const late = oldest.minutes > HTTPS_STUCK_MINUTES;
+        const flush = httpsPeers.size === 1 ? [...httpsPeers].join("") : "--all";
+        const fix = late
+            ? `: not arriving; check \`bin/toli peer flush ${flush}\` here and that the peer is online (\`bin/toli peer status\`); the minute tick retries`
+            : "";
+        peerNotes.push(
+            `${plural(httpsFiles.length)} for ${[...httpsPeers].join(", ")} over HTTPS (oldest ${oldest.text})${fix}`,
+        );
+        peerLate = late;
+    }
+    if (relayFiles.length > 0) {
+        const oldest = age(relayFiles);
+        const late = oldest.minutes > PULL_OVERDUE_MINUTES;
+        const fix = late
+            ? ": the recipient pulls them at the relay every minute; check `bin/toli peer flush --all` here and `bin/toli peer pull` there"
+            : "";
+        peerNotes.push(`${plural(relayFiles.length)} for ${[...relayed].join(", ")} (oldest ${oldest.text})${fix}`);
+        peerLate ||= late;
+    }
+    const peerNote = peerNotes.length === 0 ? "" : `; ${peerNotes.join("; ")}`;
     if (sshFiles.length > 0) {
         const checks = [...sshHosts].map((host) => `\`ssh ${host} true\``).join(", ");
         const oldest = age(sshFiles);
@@ -74,38 +112,28 @@ export function outboxCheck(coordinatorSsh: string | undefined): Check {
         return {
             level: "warn",
             name: "outbox",
-            detail: `${sshFiles.length} result${sshFiles.length === 1 ? "" : "s"} waiting in state/outbox/ (oldest ${oldest.text}): check ${checks} works; the minute tick retries${unmarked}`,
+            detail: `${sshFiles.length} result${sshFiles.length === 1 ? "" : "s"} waiting in state/outbox/ (oldest ${oldest.text}): check ${checks} works; the minute tick retries${unmarked}${peerNote}`,
         };
     }
-    // Items for a peer reached through a relay settle when its signed receipt comes back from there.
-    const relayLine =
-        relayFiles.length === 0
-            ? null
-            : `${plural(relayFiles.length)} for ${[...relayed].join(", ")} (oldest ${age(relayFiles).text})`;
-    const relayLate = relayFiles.length > 0 && age(relayFiles).minutes > PULL_OVERDUE_MINUTES;
-    const relayFix = relayLate
-        ? ": the recipient pulls them at the relay every minute; check `bin/toli peer flush --all` here and `bin/toli peer pull` there"
-        : "";
     if (pullFiles.length === 0) {
-        if (relayLine !== null)
-            return { level: relayLate ? "warn" : "ok", name: "outbox", detail: `${relayLine}${relayFix}` };
+        if (peerNotes.length > 0)
+            return { level: peerLate ? "warn" : "ok", name: "outbox", detail: peerNotes.join("; ") };
         return {
             level: "ok",
             name: "outbox",
             detail:
-                coordinatorSsh === undefined
+                coordinator === undefined
                     ? "no messages waiting for other machines"
                     : "no results waiting for the coordinator",
         };
     }
-    const relayNote = relayLine === null ? "" : `; ${relayLine}${relayFix}`;
     const oldest = age(pullFiles);
     const names = [...pullers].join(", ");
     if (oldest.minutes <= PULL_OVERDUE_MINUTES)
         return {
-            level: relayLate ? "warn" : "ok",
+            level: peerLate ? "warn" : "ok",
             name: "outbox",
-            detail: `${plural(pullFiles.length)} waiting for ${names} to pull (it takes no inbound ssh; oldest ${oldest.text})${relayNote}`,
+            detail: `${plural(pullFiles.length)} waiting for ${names} to pull (it takes no inbound ssh; oldest ${oldest.text})${peerNote}`,
         };
     const asked = readJson<Pullers>(paths.pullers(), {});
     const never = [...pullers].filter((name) => asked[name] === undefined);
@@ -118,7 +146,7 @@ export function outboxCheck(coordinatorSsh: string | undefined): Check {
     return {
         level: "warn",
         name: "outbox",
-        detail: `${plural(pullFiles.length)} waiting for ${names} to pull (oldest ${oldest.text}): ${why}${relayNote}`,
+        detail: `${plural(pullFiles.length)} waiting for ${names} to pull (oldest ${oldest.text}): ${why}${peerNote}`,
     };
 }
 

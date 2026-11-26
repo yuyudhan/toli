@@ -9,6 +9,7 @@
 import { existsSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
+    coordinatorTarget,
     type Fleet,
     type FleetMachine,
     inboundOff,
@@ -147,7 +148,7 @@ export function itemTarget(
     item: OutboxItem | null,
     machine: Machine,
 ): { name?: string; ssh: string; root: string } | undefined {
-    return item?.to ?? (machine.role === "worker" ? machine.coordinator : undefined);
+    return item?.to ?? coordinatorTarget(machine);
 }
 
 /** `held`: items left queued without an ssh call, as their host failed earlier in the pass or is backed off. */
@@ -177,12 +178,16 @@ export function deliverOutbox(
     const result: DeliveryResult = { delivered: 0, pending: 0, awaitingPull: 0, held: 0, errors: [] };
     if (!existsSync(dir)) return result;
     const fleet = loadFleet();
+    const coordinator = coordinatorTarget(machine);
     const held = new Map<string, { items: number; why: string }>();
     // Paired peers first, over HTTPS (one subprocess for all of them); what it could not reach may go over ssh.
     const queuedNow = queuedItems();
     const unreachable = new Map<string, string>();
     if (
-        queuedNow.some(({ item }) => httpPeer(item.to?.name) !== undefined || relayedPeer(item.to?.name) !== undefined)
+        queuedNow.some(({ item }) => {
+            const name = (item.to ?? coordinator)?.name;
+            return httpPeer(name) !== undefined || relayedPeer(name) !== undefined;
+        })
     ) {
         for (const flush of flushSync(null)) {
             result.delivered += flush.sent;
@@ -192,7 +197,7 @@ export function deliverOutbox(
     }
     for (const { file, item: peek } of queuedItems()) {
         const queued = join(dir, file);
-        const target = itemTarget(peek, machine);
+        const target = peek.to ?? coordinator;
         if (target === undefined || (peek.kind === "delegation" && onDelivered === undefined)) continue;
         if (httpPeer(target.name) !== undefined) {
             const why = target.name === undefined ? undefined : unreachable.get(target.name);

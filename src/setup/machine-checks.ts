@@ -2,7 +2,7 @@
 // what it implies (outbox, pulls, cargo jobs), project clones, the fleet, the scheduler and the lead.
 import { existsSync, readFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
-import { inboundOff, loadFleet, loadMachine, type Machine } from "../core/config.ts";
+import { coordinatorTarget, inboundOff, loadFleet, loadMachine, type Machine } from "../core/config.ts";
 import { isGitRepo } from "../core/git.ts";
 import { paths } from "../core/paths.ts";
 import { fleetStatus } from "../fleet/fleet-probe.ts";
@@ -67,7 +67,7 @@ export function machineChecks(): Check[] {
         : "";
     const checks: Check[] = [
         { level: "ok", name: "machine", detail: `${machine.name} (${machine.role})${coordinator}` },
-        outboxCheck(machine.role === "worker" ? machine.coordinator?.ssh : undefined),
+        outboxCheck(coordinatorTarget(machine)),
     ];
     const pulling = pullCheck();
     if (pulling !== null) checks.push(pulling);

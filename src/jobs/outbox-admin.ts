@@ -5,9 +5,10 @@
 import { existsSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Args, parseMinutes } from "../core/args.ts";
-import { loadMachine } from "../core/config.ts";
+import { coordinatorTarget, hasMachine, loadMachine } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
 import { now, out, printJson, readJson, ToliError, waited, withLock, writeJsonAtomic } from "../core/util.ts";
+import { activePeer } from "../peer/store.ts";
 import { answerCancelled } from "../records/delegated-answer.ts";
 import { addInboxItem } from "../records/inbox.ts";
 import { stopUnrecordedReports } from "../records/report-refusal.ts";
@@ -20,9 +21,14 @@ const DAY_MS = 24 * HOUR_MS;
 /** An item given up, as kept in state/outbox/cancelled/. */
 export type Cancelled = OutboxItem & { cancelledAt: string; reason: string };
 
-/** The machine a queued item waits for: its target, or the coordinator for a worker's untargeted results. */
-export function waitingFor(item: OutboxItem): string {
-    return item.to?.name ?? "the coordinator";
+/** This worker's coordinator by fleet name (else "the coordinator"): where its untargeted results wait to go. */
+function coordinatorLabel(): string {
+    return (hasMachine() ? coordinatorTarget(loadMachine())?.name : undefined) ?? "the coordinator";
+}
+
+/** The machine a queued item waits for: its target, or (`coordinator`, coordinatorLabel) a worker's results. */
+export function waitingFor(item: OutboxItem, coordinator: string): string {
+    return item.to?.name ?? coordinator;
 }
 
 function ageOf(item: OutboxItem): number {
@@ -56,11 +62,12 @@ export function cancelItems(files: string[], reason: string): string[] {
             rmSync(claimed, { force: true });
         }
     });
+    const coordinator = coordinatorLabel();
     const alerts = moved.flatMap(({ id, item }) => {
         answerCancelled(id, item);
         const stopped = stopUnrecordedReports(item, reason);
         if (stopped === "repeat") return [];
-        const line = `- ${id}: ${item.kind ?? "inbox"} to ${waitingFor(item)}: ${item.title.slice(0, 120)}`;
+        const line = `- ${id}: ${item.kind ?? "inbox"} to ${waitingFor(item, coordinator)}: ${item.title.slice(0, 120)}`;
         return [stopped === null ? [line] : [line, `  ${stopped}`]];
     });
     const count = alerts.length;
@@ -77,16 +84,22 @@ export function cancelItems(files: string[], reason: string): string[] {
     return moved.map(({ id }) => id);
 }
 
-/** The queued items for `target` (a machine name). */
+/**
+ * The queued items for `target` (a machine name). A worker's untargeted results count while `target` is its
+ * coordinator and an active paired peer: they travel that peer's link (HTTPS, its relay, or its pull). A peer revoked
+ * or never paired leaves them out, so they go over ssh as before rather than being cancelled with its items.
+ */
 export function itemsFor(target: string): Queued[] {
-    return queuedItems().filter(({ item }) => item.to?.name === target);
+    const coordinator = activePeer(target) === undefined ? undefined : coordinatorLabel();
+    return queuedItems().filter(({ item }) => (item.to?.name ?? coordinator) === target);
 }
 
 /** One line per machine something waits for: `3 to deepak-mbp, oldest 2 d`. */
 export function waitingLines(): string[] {
     const byTarget = new Map<string, { count: number; oldest: number }>();
+    const coordinator = coordinatorLabel();
     for (const { item } of queuedItems()) {
-        const target = waitingFor(item);
+        const target = waitingFor(item, coordinator);
         const entry = byTarget.get(target) ?? { count: 0, oldest: 0 };
         entry.count += 1;
         entry.oldest = Math.max(entry.oldest, ageOf(item));
@@ -110,8 +123,9 @@ export function postWaitingAlerts(): string[] {
     return withLock(paths.lock("outbox-alerts"), () => {
         const fired = readJson<Record<string, number>>(paths.outboxAlerts(), {});
         const byTarget = new Map<string, Queued[]>();
+        const coordinator = coordinatorLabel();
         for (const queued of queuedItems()) {
-            const target = waitingFor(queued.item);
+            const target = waitingFor(queued.item, coordinator);
             byTarget.set(target, [...(byTarget.get(target) ?? []), queued]);
         }
         const posted: string[] = [];
@@ -144,6 +158,7 @@ function list(argv: string[]): void {
     const args = new Args(argv, { booleans: ["json", "cancelled"], values: ["to"] });
     args.maxPositional(0);
     const to = args.str("to");
+    const coordinator = coordinatorLabel();
     if (args.bool("cancelled")) {
         const dir = paths.outboxCancelledDir();
         const kept = existsSync(dir)
@@ -154,21 +169,23 @@ function list(argv: string[]): void {
                       id: file.replace(/\.json$/, ""),
                       ...readJson<Cancelled>(join(dir, file), {} as Cancelled),
                   }))
-                  .filter((entry) => to === undefined || entry.to?.name === to)
+                  .filter((entry) => to === undefined || waitingFor(entry, coordinator) === to)
             : [];
         if (args.bool("json")) printJson(kept.map(({ body: _body, ...entry }) => entry));
         else if (kept.length === 0) out("nothing cancelled");
-        else for (const entry of kept) out(`${entry.id}\t${waitingFor(entry)}\t${entry.cancelledAt}\t${entry.reason}`);
+        else
+            for (const entry of kept)
+                out(`${entry.id}\t${waitingFor(entry, coordinator)}\t${entry.cancelledAt}\t${entry.reason}`);
         return;
     }
     // What a live process is sending right now first (a dead one's claim is back in the queue), then the queue.
     const items = [
         ...sendingItems().map((entry) => ({ ...entry, state: "sending" as const })),
         ...queuedItems().map((entry) => ({ ...entry, state: "queued" as const })),
-    ].filter(({ item }) => to === undefined || item.to?.name === to);
+    ].filter(({ item }) => to === undefined || waitingFor(item, coordinator) === to);
     const rows = items.map((entry) => ({
         id: entry.file.replace(/\.json$/, ""),
-        to: waitingFor(entry.item),
+        to: waitingFor(entry.item, coordinator),
         kind: entry.item.kind ?? "inbox",
         title: entry.item.title,
         queuedAt: entry.item.queuedAt === undefined ? null : new Date(entry.item.queuedAt).toISOString(),
@@ -197,10 +214,13 @@ function cancel(argv: string[]): void {
     const to = args.str("to");
     if ((id === undefined) === (to === undefined))
         throw new ToliError("usage: toli outbox cancel <id> | --to <machine>");
+    const coordinator = coordinatorLabel();
     const files =
         id !== undefined
             ? [`${id.replace(/\.json$/, "")}.json`].filter((file) => existsSync(join(paths.outboxDir(), file)))
-            : itemsFor(to ?? "").map(({ file }) => file);
+            : queuedItems()
+                  .filter(({ item }) => waitingFor(item, coordinator) === to)
+                  .map(({ file }) => file);
     if (files.length === 0) throw new ToliError(id !== undefined ? `no queued item ${id}` : `nothing queued for ${to}`);
     const moved = cancelItems(files, `cancelled here${args.str("why") ? `: ${args.str("why")}` : ""}`);
     out(`cancelled ${moved.length} item${moved.length === 1 ? "" : "s"}: ${moved.join(", ")}`);

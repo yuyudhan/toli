@@ -272,6 +272,16 @@ export function coordinatorName(machine: Machine = loadMachine()): string | null
 }
 
 /**
+ * Where a worker's untargeted outbox items (job results, alerts) go: its coordinator `{ssh, root}`, with its fleet name
+ * when the list has it, so a coordinator that is a paired peer gets them over that link. Undefined on a coordinator.
+ */
+export function coordinatorTarget(machine: Machine): { name?: string; ssh: string; root: string } | undefined {
+    if (machine.role !== "worker" || machine.coordinator === undefined) return undefined;
+    const name = coordinatorName(machine);
+    return name === null ? machine.coordinator : { ...machine.coordinator, name };
+}
+
+/**
  * The coordinator an unattended worker (`attended: false`) sends every question to, by its fleet name; null when this
  * machine may have someone at it, has no config yet, or its coordinator is not in the fleet list.
  */
