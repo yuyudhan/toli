@@ -4,12 +4,12 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import guard, { bunSpawnsWithoutFlag } from "../scripts/guard/bun-env-file.ts";
+import guard, { bunSpawnsWithoutFlag, launcherWithoutFlag } from "../scripts/guard/bun-env-file.ts";
 import { collectScope } from "../scripts/guard-lib.ts";
 import { NO_ENV_FILE } from "../src/core/bun-argv.ts";
 import { captureLoginEnv } from "../src/core/login-env.ts";
 import { recipe, records, setup } from "./gate-fixture.ts";
-import { type Sandbox, tempDir, withCrontab, withSystemd } from "./helpers.ts";
+import { type Sandbox, TOLI_BIN, tempDir, withCrontab, withSystemd } from "./helpers.ts";
 import { brief, coordinator, type Run, waitFor } from "./jawan-fixture.ts";
 
 // Gates and jawans run real detached processes and are waited on.
@@ -121,6 +121,16 @@ describe("the bun-env-file guard", () => {
         ].join("\n");
         expect(bunSpawnsWithoutFlag("src/x.ts", text).map((violation) => violation.line)).toEqual([1, 2, 3]);
         expect(bunSpawnsWithoutFlag("src/core/bun-argv.ts", "return [process.execPath];")).toEqual([]);
+    });
+
+    test("the launcher line must exec bun with --no-env-file", () => {
+        const launcher = readFileSync(TOLI_BIN, "utf8");
+        expect(launcherWithoutFlag(launcher)).toEqual([]);
+        expect(launcherWithoutFlag(launcher.replace(' --no-env-file "$0"', ' "$0"'))).toEqual([
+            { path: "bin/toli", line: 2, message: 'the launcher line must run `exec "$b" --no-env-file "$0" "$@"`' },
+        ]);
+        const unflagged = guard.run([{ path: "bin/toli", text: launcher.replace(' --no-env-file "$0"', ' "$0"') }]);
+        expect(unflagged.map((violation) => violation.path)).toEqual(["bin/toli"]);
     });
 
     test("the tree passes it", () => {

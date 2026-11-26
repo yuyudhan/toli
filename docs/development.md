@@ -85,7 +85,9 @@ bin/toli commit app -m "Merge feature" --merge feature --resolved -- allow.txt  
    Bun otherwise loads the `.env` in its working directory, and everything it starts inherits it. The supervisor and
    the gate runner start in toli's root, so its `.env` (forge credentials) reached every jawan and gate recipe; toli
    reads the values it needs from that file itself (`src/forge/bitbucket.ts`). The `bun-env-file` guard refuses
-   `process.execPath` in `src/` outside that helper, and a scheduler `bunPath()` not passed to it.
+   `process.execPath` in `src/` outside that helper, a scheduler `bunPath()` not passed to it, and a `bin/toli`
+   launcher line that execs bun without the flag; `tests/bun-env-names.test.ts` runs the launcher, gate runner,
+   supervisor and login-shell capture under each `NODE_ENV` with every `.env*` name planted.
 5. `--merge <ref>` starts the private index from the clean merge of `<ref>` into the tip (`git merge-tree`, which
    touches no index or working tree), records `<ref>` as second parent, and runs every check
    above. It refuses a ref already merged, local changes or untracked files at paths the merge changes (other than

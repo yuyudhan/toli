@@ -104,6 +104,12 @@ one. See docs/releasing.md.
 
 ### Fixed
 
+- `bin/toli build-slot -- <command>` handing the command a project's `.env.development` (or `.env.local`,
+  `.env.<NODE_ENV>`) is fixed, and now held by tests and a guard (T204, T3424): the launcher and every Bun toli starts
+  already run with `--no-env-file`; new tests plant every name Bun auto-loads and run under each `NODE_ENV` through
+  the launcher, the gate runner, the supervisor and the login-shell capture, and the `bun-env-file` guard now also
+  fails when `bin/toli`'s launcher line drops the flag. A tick or lead service installed before the flag keeps loading
+  toli's own `.env` until `bin/toli schedule install` and `bin/toli lead install` rewrite it.
 - A commit hook (`bin/toli commit`'s pre-commit and commit-msg) or a `local/hooks/` script stopped at its time limit
   no longer leaves what it started running: only the hook itself was killed, so a `cargo test` under it kept its
   compilers (and the heavy-build slot its `bin/toli build-slot` held) busy, orphaned. The hook now runs in a process
