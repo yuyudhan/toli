@@ -87,20 +87,22 @@ export function parseCron(expr: string): Cron {
     };
 }
 
-/**
- * Whether `date` (local time, seconds ignored) matches. Standard cron day rule: when both
- * day-of-month and day-of-week are restricted, a day matching either one fires.
- */
-export function cronMatches(cron: Cron, date: Date): boolean {
-    if (!cron.minutes.has(date.getMinutes())) return false;
-    if (!cron.hours.has(date.getHours())) return false;
-    if (!cron.months.has(date.getMonth() + 1)) return false;
+/** The day rule alone (standard cron): when both day-of-month and day-of-week are restricted, either one matches. */
+function dayMatches(cron: Cron, date: Date): boolean {
     const domOk = cron.daysOfMonth.has(date.getDate());
     const dowOk = cron.daysOfWeek.has(date.getDay());
     if (cron.domStar && cron.dowStar) return true;
     if (cron.domStar) return dowOk;
     if (cron.dowStar) return domOk;
     return domOk || dowOk;
+}
+
+/** Whether `date` (local time, seconds ignored) matches. */
+export function cronMatches(cron: Cron, date: Date): boolean {
+    if (!cron.minutes.has(date.getMinutes())) return false;
+    if (!cron.hours.has(date.getHours())) return false;
+    if (!cron.months.has(date.getMonth() + 1)) return false;
+    return dayMatches(cron, date);
 }
 
 const MINUTE_MS = 60_000;
@@ -119,4 +121,32 @@ export function cronFiredBetween(cron: Cron, after: Date, until: Date): boolean 
         if (cronMatches(cron, new Date(cursor))) return true;
     }
     return false;
+}
+
+/**
+ * The first matching minute strictly after `after` (local time), or null when none falls within the look-back cap
+ * (a schedule such as Feb 31 that never matches). Skips whole days and hours that cannot match.
+ */
+export function nextCronFire(cron: Cron, after: Date): Date | null {
+    const limit = after.getTime() + MAX_LOOKBACK_MINUTES * MINUTE_MS;
+    const cursor = new Date(Math.floor(after.getTime() / MINUTE_MS) * MINUTE_MS + MINUTE_MS);
+    while (cursor.getTime() <= limit) {
+        if (!cron.months.has(cursor.getMonth() + 1) || !dayMatches(cron, cursor)) cursor.setHours(24, 0, 0, 0);
+        else if (!cron.hours.has(cursor.getHours())) cursor.setMinutes(60, 0, 0);
+        else if (cron.minutes.has(cursor.getMinutes())) return cursor;
+        else cursor.setTime(cursor.getTime() + MINUTE_MS);
+    }
+    return null;
+}
+
+/** This machine's time zone (IANA name), the zone cron schedules are read in. */
+export function localTimeZone(): string {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+/** `YYYY-MM-DD HH:MM <zone>` in this machine's local time: how job times are shown. */
+export function localTime(date: Date): string {
+    const pad = (value: number): string => String(value).padStart(2, "0");
+    const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+    return `${day} ${pad(date.getHours())}:${pad(date.getMinutes())} ${localTimeZone()}`;
 }

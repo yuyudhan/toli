@@ -16,6 +16,7 @@ import { memoryCheck } from "../records/memory.ts";
 import {
     fleetChecks,
     idleSessionCheck,
+    jobHealthChecks,
     leadCheck,
     machineChecks,
     projectChecks,
@@ -237,6 +238,7 @@ const MACHINE_SECTIONS: Section[] = [
     { name: "hooks", run: () => hooksDoctorChecks(loadProjects().map((project) => project.name)) },
     { name: "fleet", limitMs: FLEET_SECTION_MS, run: fleetChecks },
     { name: "scheduler", run: schedulerChecks },
+    { name: "jobs", run: jobHealthChecks },
     { name: "build-place", run: buildPlaceChecks },
     { name: "lead", run: () => [leadCheck(), idleSessionCheck()].filter((check) => check !== null) },
 ];

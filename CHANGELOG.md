@@ -23,6 +23,14 @@ one. See docs/releasing.md.
 - A project's dev-stack containers to pause or stop during heavy builds are set with
   `bin/toli project set <p> --pause-during-builds <names> --stop-during-builds <names>` (`none` clears) and shown by
   `project list`.
+- A job-health sweep in `bin/toli doctor` (its `jobs` section) and `bin/toli digest` (its `job health` block):
+  an active job whose next run passed more than 10 minutes ago with no run recorded is flagged overdue, naming the
+  missed window, its last run and what holds it; paused jobs are listed with when they were paused (`job pause` now
+  records it); and a job that will not run or went away is listed as missing with the reason (a cron that does not
+  parse, a machine that is nowhere, a project not registered here, or dropped from `config/jobs.json` without
+  `job remove`, which now keeps a removal record shown for a week). `bin/toli job list` shows each job's next run in
+  local time with its zone, marked `(overdue)` when late; `--json` adds `nextRun` and `timeZone` (docs/jobs.md
+  "Job health").
 
 - `task add --brief <file>|-`, `delegate --brief -` and `spawn --brief -`: a brief read from stdin (or a file), byte
   for byte and never through a shell, so a brief handed over with a quoted heredoc (`--brief - <<'EOF'`) keeps its

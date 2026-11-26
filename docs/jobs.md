@@ -25,9 +25,30 @@ becomes
   for no deadline; edit `config/jobs.json` to change it for an existing job).
 - Jobs live in `config/jobs.json` on each machine.
 
-    bin/toli job list [--json] # schedule, shape, project, machine, running, last result
+    bin/toli job list [--json] # schedule, next run, shape, project, machine, running, last result
     bin/toli job pause|resume|remove <name>
     bin/toli job run <name> # run once now, headless, regardless of the schedule
+
+`job list` shows each active job's next run in this machine's local time with its zone
+(`next=2026-03-04 11:00 Europe/Berlin`; cron schedules are read in local time), `(overdue)` once that window has
+passed by more than 10 minutes with no run, `next=on <machine>` for a job pinned to another machine, and a paused
+job as `paused since <time>`. `--json` adds `nextRun` (ISO, null when paused, elsewhere or never) and `timeZone`.
+
+## Job health
+
+`bin/toli doctor` (its `jobs` section) and `bin/toli digest` (its `job health` block) sweep the jobs here:
+
+- overdue: an active job for this machine whose next run passed more than 10 minutes ago with no run recorded
+  since its last one (or since it was added): the tick is not running, or something holds it. The line names the
+  missed window and the last run, and what holds new jobs when something does (a disk hold, a dispatch pause, its
+  model's limit). Doctor warns.
+- paused: every paused job with when `job pause` paused it (`an unknown time` for one paused before toli recorded
+  it, or set `enabled: false` by hand). Listed, not warned: pausing is a choice.
+- missing: a job that will not run, or went away, with the reason: its cron does not parse, it is pinned to a
+  machine that is not this one, in `config/fleet.json` or a paired peer, its project is not registered here, or it
+  is in `state/jobs.json` but no longer in `config/jobs.json` without a `job remove` (the file was edited or
+  replaced). Doctor warns. A job taken out with `job remove` is listed for a week as `removed <time>` (ok):
+  `job remove` keeps that record in `state/jobs.json`, and adding the name again clears it.
 
 ## When and where jobs run
 

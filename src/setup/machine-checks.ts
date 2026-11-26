@@ -13,6 +13,8 @@ import { interactiveLeadPid } from "../fleet/lead-state.ts";
 import { availabilityLine } from "../fleet/pick.ts";
 import { capacityFor } from "../fleet/resources.ts";
 import { cargoConfigPath } from "../jawans/env.ts";
+import { jobHealth, jobHealthItems } from "../jobs/health.ts";
+import { loadJobs } from "../jobs/jobs.ts";
 import { CRON_LEFTOVER_WARNING, missingBunWarning, scheduleStatus } from "../jobs/schedule.ts";
 import { loadProjects } from "../projects/projects.ts";
 import { describeRuntime, runtimeStatus } from "../release/runtime.ts";
@@ -143,6 +145,38 @@ export function schedulerChecks(): Check[] {
     const tick = tickAgeCheck(schedule, lastTickAt(), now(), tickStaleMinutes());
     if (tick !== null) checks.push(tick);
     return checks;
+}
+
+/**
+ * The job-health sweep (src/jobs/health.ts): a `jobs` summary, then one `job-overdue`, `job-paused` or `job-missing`
+ * check per finding. Overdue and missing jobs warn; paused jobs and jobs taken out with `job remove` are listed ok.
+ */
+export function jobHealthChecks(): Check[] {
+    const health = jobHealth();
+    const items = jobHealthItems(health);
+    const registered = loadJobs().length;
+    const counts = [
+        `${health.overdue.length} overdue`,
+        `${health.paused.length} paused`,
+        `${health.missing.length} missing`,
+    ].join(", ");
+    return [
+        {
+            level: items.some((item) => item.warn) ? "warn" : "ok",
+            name: "jobs",
+            detail:
+                items.length === 0
+                    ? `${registered} registered, all on schedule`
+                    : `${registered} registered: ${counts}`,
+        },
+        ...items.map(
+            (item): Check => ({
+                level: item.warn ? "warn" : "ok",
+                name: `job-${item.kind}`,
+                detail: `${item.name}: ${item.text}`,
+            }),
+        ),
+    ];
 }
 
 /**

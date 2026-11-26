@@ -158,7 +158,7 @@ Everything "set up toli" does can be done directly. Requirements: [Bun](https://
 
     bin/toli harness sync        # link skills and commands into each harness (docs/harnesses.md)
     bin/toli schedule install    # run bin/toli job tick every minute (docs/jobs.md)
-    bin/toli doctor              # bun, omp, git, forge auth, no-mistakes, config, clones, fleet, scheduler
+    bin/toli doctor              # bun, omp, git, forge auth, no-mistakes, config, clones, fleet, scheduler, jobs
     bin/toli setup status        # what is still missing
 
 Other machines go in `config/fleet.json` ([fleet.md](fleet.md)); projects are added with `/add-project` or

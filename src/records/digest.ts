@@ -23,6 +23,7 @@ import {
     RUNNING,
     runLines,
 } from "../jawans/runs.ts";
+import { type JobHealth, jobHealth, jobHealthItems } from "../jobs/health.ts";
 import { loadJobState } from "../jobs/jobs.ts";
 import { waitingLines } from "../jobs/outbox-admin.ts";
 import { type JobResult, listResults } from "../jobs/results.ts";
@@ -68,6 +69,8 @@ export type Digest = {
     /** The Needs-you queue: every held task, grouped by project, most urgent first (src/records/needs.ts). */
     needs?: Needs;
     runningJobs: { name: string; runId: string; via: string; startedAt: string }[];
+    /** The job-health sweep (src/jobs/health.ts); absent before the machine is set up, and from an older toli. */
+    jobHealth?: JobHealth;
     jobResults: JobResult[];
     inbox: InboxItem[];
     /** This machine's pushes of the last week, newest first, including those run here for another machine. */
@@ -173,6 +176,7 @@ export function buildDigest(setupItems: SetupItem[] = setupChecklist()): Digest 
         backlog,
         needs,
         runningJobs,
+        ...(configured === null ? {} : { jobHealth: jobHealth() }),
         jobResults,
         inbox,
         reports: recentReports(),
@@ -262,6 +266,16 @@ function render(digest: Digest, notices: readonly string[] = [], resurface: Read
             ? ["  none"]
             : digest.runningJobs.map((job) => `  ${job.name} ${job.runId} via ${job.via} since ${job.startedAt}`)),
     );
+    if (digest.jobHealth !== undefined) {
+        const items = jobHealthItems(digest.jobHealth);
+        lines.push(
+            "",
+            `job health (${items.length}):`,
+            ...(items.length === 0
+                ? ["  all jobs on schedule"]
+                : items.map((item) => `  ${item.kind} ${item.name}: ${item.text}`)),
+        );
+    }
     lines.push("", `unseen job results (${digest.jobResults.length}):`);
     lines.push(
         ...(digest.jobResults.length === 0

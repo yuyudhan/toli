@@ -48,8 +48,8 @@ the reason on stderr, 2 an unknown command or, for `pick`, no machine reachable 
 - `setup`: the first-run checklist, the told-once notice, snoozing it, and seeding `local/` ([setup.md](setup.md)).
 - `doctor`: check tools, harnesses, forge auth, config, clones (and the git hooks each declares but has not
   installed), fleet, scheduler, the tick's age and the lead service's exit status ([jobs.md](jobs.md),
-  [sardars.md](sardars.md)), and memory budget.
-- `digest`: the session-start summary; `--fleet` adds every machine.
+  [sardars.md](sardars.md)), scheduled jobs' health ([jobs.md](jobs.md#job-health)), and memory budget.
+- `digest`: the session-start summary, its `job health` block included; `--fleet` adds every machine.
 - `version`, `upgrade`: the installed release and moving to another one ([install.md](install.md)).
 - `update`: the daily check for a new release, snoozing a version, switching the check off
   ([install.md](install.md#update-check)).

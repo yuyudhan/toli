@@ -1,8 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Args } from "../core/args.ts";
-import { loadMachine, type Machine } from "../core/config.ts";
-import { cronFiredBetween, parseCron } from "../core/cron.ts";
+import { hasMachine, loadMachine, type Machine } from "../core/config.ts";
+import { cronFiredBetween, localTime, localTimeZone, nextCronFire, parseCron } from "../core/cron.ts";
 import { paths } from "../core/paths.ts";
 import {
     now,
@@ -38,6 +38,8 @@ export type JobConfig = {
     /** Deadline of a headless run, in minutes: unset is DEFAULT_JOB_MAX_MINUTES, null is none. */
     maxMinutes?: number | null;
     enabled: boolean;
+    /** When `job pause` paused it; unset while it runs, and on a job paused before toli recorded this. */
+    pausedAt?: string;
     createdAt: string;
 };
 
@@ -49,6 +51,8 @@ export type JobState = {
     lastStatus?: RunStatus;
     lastFinished?: string;
     lastResult?: string;
+    /** When `job remove` removed the job: its state is kept as this record, so the health sweep can say why it went. */
+    removedAt?: string;
 };
 
 type JobsFile = { jobs: JobConfig[] };
@@ -244,16 +248,62 @@ function add(argv: string[]): void {
             createdAt: now().toISOString(),
         });
     });
+    // A job added again under a removed one's name starts afresh: its removal record goes.
+    updateJobState((state) => {
+        delete state[name];
+    });
     out(`added job ${name} (${cron})`);
+}
+
+/** How long past its window a job may still wait for the tick before the health sweep calls it overdue. */
+export const OVERDUE_GRACE_MS = 10 * 60 * 1000;
+
+/**
+ * When an active job next runs: its schedule's first window after its last run (or its creation), in local time.
+ * Null for a paused job and for a schedule with no window within a year; a cron that does not parse throws.
+ */
+export function nextRunAt(job: JobConfig, jobState: JobState | undefined): Date | null {
+    if (!job.enabled) return null;
+    return nextCronFire(parseCron(job.cron), new Date(jobState?.lastRun ?? job.createdAt));
+}
+
+/** A job's next run as `job list` shows it: local time and zone, `(overdue)` once past the grace, or why none. */
+function nextRunText(job: JobConfig, jobState: JobState | undefined, here: string | null, at: Date): string {
+    if (job.machine && here !== null && job.machine !== here) return `next=on ${job.machine}`;
+    let next: Date | null;
+    try {
+        next = nextRunAt(job, jobState);
+    } catch (error) {
+        return `next=none (${error instanceof Error ? error.message : String(error)})`;
+    }
+    if (next === null) return "next=none within a year";
+    const overdue = !jobState?.running && next.getTime() + OVERDUE_GRACE_MS <= at.getTime();
+    return `next=${localTime(next)}${overdue ? " (overdue)" : ""}`;
 }
 
 function list(argv: string[]): void {
     const args = new Args(argv, { booleans: ["json"] });
     args.maxPositional(0);
     const state = loadJobState();
-    const jobs = loadJobs().map((job) => ({ ...job, state: state[job.name] ?? {} }));
+    const here = hasMachine() ? loadMachine().name : null;
+    const at = now();
+    const jobs = loadJobs();
     if (args.bool("json")) {
-        printJson(jobs);
+        const timeZone = localTimeZone();
+        printJson(
+            jobs.map((job) => {
+                const jobState = state[job.name];
+                const elsewhere = job.machine !== undefined && here !== null && job.machine !== here;
+                let next: Date | null = null;
+                if (!elsewhere)
+                    try {
+                        next = nextRunAt(job, jobState);
+                    } catch {
+                        // A cron that does not parse has no next run; the text listing and the sweep say why.
+                    }
+                return { ...job, state: jobState ?? {}, nextRun: next?.toISOString() ?? null, timeZone };
+            }),
+        );
         return;
     }
     if (jobs.length === 0) {
@@ -261,16 +311,19 @@ function list(argv: string[]): void {
         return;
     }
     for (const job of jobs) {
+        const jobState = state[job.name] ?? {};
+        const paused = job.pausedAt === undefined ? "paused" : `paused since ${localTime(new Date(job.pausedAt))}`;
         const parts = [
             job.name,
-            job.enabled ? "active" : "paused",
+            job.enabled ? "active" : paused,
             job.cron,
+            job.enabled ? nextRunText(job, jobState, here, at) : "",
             job.tier ? `${job.shape} tier=${job.tier}` : job.shape,
             job.project ? `project=${job.project}` : "",
             job.machine ? `machine=${job.machine}` : "",
             job.maxMinutes === undefined ? "" : `deadline=${job.maxMinutes === null ? "none" : `${job.maxMinutes}m`}`,
-            job.state.running ? `running since ${job.state.running.startedAt}` : "",
-            job.state.lastStatus ? `last=${job.state.lastStatus} ${job.state.lastFinished ?? ""}` : "",
+            jobState.running ? `running since ${jobState.running.startedAt}` : "",
+            jobState.lastStatus ? `last=${jobState.lastStatus} ${jobState.lastFinished ?? ""}` : "",
         ];
         out(parts.filter((part) => part !== "").join("\t"));
     }
@@ -284,6 +337,8 @@ function setEnabled(argv: string[], enabled: boolean): void {
         const job = jobs.find((entry) => entry.name === name);
         if (!job) throw new ToliError(`unknown job "${name}"`);
         job.enabled = enabled;
+        if (enabled) delete job.pausedAt;
+        else job.pausedAt ??= now().toISOString();
     });
     out(`${enabled ? "resumed" : "paused"} job ${name}`);
 }
@@ -297,8 +352,9 @@ function remove(argv: string[]): void {
         if (index === -1) throw new ToliError(`unknown job "${name}"`);
         jobs.splice(index, 1);
     });
+    // Kept as a removal record, so the health sweep can say why the job went.
     updateJobState((state) => {
-        delete state[name];
+        state[name] = { removedAt: now().toISOString() };
     });
     out(`removed job ${name} (past results kept in data/jobs/${name}/)`);
 }
