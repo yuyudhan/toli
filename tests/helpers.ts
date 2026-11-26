@@ -108,6 +108,12 @@ export function sandbox(): Sandbox {
     stub("netbird", 'echo "netbird stub: no daemon" >&2; exit 1');
     // Never the host's Docker: the disk keeper removes unused build-cache volumes; a test stubs its own.
     stub("docker", 'echo "docker stub: no daemon" >&2; exit 1');
+    // Never the host's free disk: a gate under the floor runs the disk keeper first and refuses (T3133), so a host short
+    // of space would fail every gate test; 1 TB free of 2 TB here, and a test about low disk stubs its own df.
+    stub(
+        "df",
+        "printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\n/dev/x 2147483648 1 1073741824 50%% /\\n'",
+    );
     // Never the host's battery: a coordinator's tick on a laptop running the tests would post a low-battery alert.
     stub("pmset", "echo \"Now drawing from 'AC Power'\"");
     stub(

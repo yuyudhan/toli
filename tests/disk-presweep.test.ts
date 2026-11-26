@@ -87,7 +87,9 @@ describe("stale artifacts before a whole target", () => {
         expect(existsSync(target)).toBe(false);
     });
 
-    keeperTest("a release train's clone is neither swept nor deleted over the emergency level", () => {
+    // T3133 changed this: over the emergency level a release train's target is no longer left untouched, but between
+    // its builds it only loses stale and incremental output, never goes whole, and keeps its fresh artifacts.
+    keeperTest("a release train's clone is only trimmed, never deleted, over the emergency level", () => {
         const box = keeperBox();
         const { clone, target, stale, fresh } = staleTree(box);
         releaseTrain(box, clone);
@@ -96,21 +98,27 @@ describe("stale artifacts before a whole target", () => {
         expect(lines).toContain(
             `skipped ${target}: T1's jawan AlphaTrain works in it; kept until free disk is under the emergency level`,
         );
-        expect(lines).not.toContain("stale artifacts");
-        for (const path of [...stale, ...fresh]) expect(existsSync(path)).toBe(true);
-    });
-
-    keeperTest("under the emergency level a release train's target is swept first and kept when that is enough", () => {
-        const box = keeperBox();
-        const { clone, target, stale, fresh } = staleTree(box);
-        releaseTrain(box, clone);
-        // 1 GB free: under the emergency level (6 GB) while the stale rlib is there.
-        freeWhileThere(box, stale[0] ?? "", 1);
-        const lines = keep(box).lines.join("\n");
-        expect(lines).toContain(`swept 4 stale artifacts from ${target} (unused for 60 min, `);
-        expect(lines).toContain("(step 1: stale artifacts of a held clone's target, under the emergency level)");
+        expect(lines).toContain(`swept 4 stale or incremental artifacts from ${target} (unused for 60 min, `);
+        expect(lines).toContain("(step 1: trim of a held checkout's target between its builds)");
         expect(lines).not.toContain(`deleted ${target}`);
         for (const path of stale) expect(existsSync(path)).toBe(false);
         for (const path of fresh) expect(existsSync(path)).toBe(true);
     });
+
+    keeperTest(
+        "under the emergency level a release train's target is trimmed first and kept when that is enough",
+        () => {
+            const box = keeperBox();
+            const { clone, target, stale, fresh } = staleTree(box);
+            releaseTrain(box, clone);
+            // 1 GB free: under the emergency level (6 GB) while the stale rlib is there.
+            freeWhileThere(box, stale[0] ?? "", 1);
+            const lines = keep(box).lines.join("\n");
+            expect(lines).toContain(`swept 4 stale or incremental artifacts from ${target} (unused for 60 min, `);
+            expect(lines).toContain("(step 1: trim of a held checkout's target between its builds)");
+            expect(lines).not.toContain(`deleted ${target}`);
+            for (const path of stale) expect(existsSync(path)).toBe(false);
+            for (const path of fresh) expect(existsSync(path)).toBe(true);
+        },
+    );
 });

@@ -9,9 +9,8 @@
 //      capacity.diskSweepStaleMinutes), re-measuring after each, then whole `target/` folders of those checkouts only
 //      if free disk is still under the floor (no running jawan or live subagent in it, no process working there, no
 //      live build compiling into it: a cargo or rustc, a held heavy-build slot or a running gate, live-builds.ts); a
-//      held clone's target (disk-scan.ts softHold: a release train's clone, a held slot's) is neither swept nor
-//      deleted over the emergency level; under it, after step 5, it is swept first and goes whole only if that is
-//      not enough;
+//      held clone's target (disk-scan.ts softHold) is not deleted over the emergency level, but under it after step 5;
+//      still under the floor after 2, each held checkout's target is trimmed (stale-sweep.ts `trim`, T3133);
 //   2. `node_modules/` and `dist/` of those idle checkouts, except a project main clone's `node_modules/` (builds run
 //      there between jobs and cannot reinstall dependencies themselves; cargo rebuilds a wiped `target/` on its own).
 //      One deleted within 6 h that grew back stays over the emergency level: it frees nothing (T2122, disk-state.ts);
@@ -19,13 +18,11 @@
 //   4. sccache's local cache entries past its own cap;
 // Under the emergency level (max(5 GB, 3% of the disk), at most the floor) it goes on, re-checking free disk after
 // each item and stopping once it is over that level:
-//   5. Docker volumes of idle build output that no running container uses, never one that may hold data
-//      (docker-volumes.ts);
+//   5. Docker volumes of idle build output that no running container uses, never one that may hold data;
 //   6. last resort: Playwright's browser cache, unless a process holds a file in it open.
-// A build folder in use is never deleted at any step: one in a checkout a running jawan, live subagent, running gate
-// or process works in, one under cargo's locks or a live build (live-builds.ts), one holding open files. A run that
-// ends under the emergency level with only such folders left pauses new jobs instead and alerts the inbox
-// (disk-hold.ts); a run still under the floor names each folder it left.
+// A build folder in use never goes whole (a held checkout's target is only trimmed); nothing goes of one under cargo's
+// locks or a live build (live-builds.ts), or holding open files. A run ending under the emergency level with only such
+// folders left pauses new jobs and alerts the inbox (disk-hold.ts); one under the floor names each folder it left.
 // Only git-ignored, wholly untracked folders are candidates, so sources, git data and uncommitted work are never
 // touched. A folder a live Docker container mounts (a bind, a volume's mountpoint, a mount hung on it inside a bind)
 // is never deleted at any step, the last resort included (container-mounts.ts). Every action goes to logs/disk.log.
@@ -331,6 +328,9 @@ export function keepDisk(options: KeepOptions = {}): KeepReport {
             if (open.length > 0) return `open files, e.g. ${open.join(", ")}`;
             return dry ? null : removeTree(dir.path);
         });
+        // 1, still under the floor: held checkouts' targets lose stale and incremental output between builds (T3133).
+        for (const dir of dirs.filter((held) => held.kind === "target" && holdOf(held, sweepHolders, false) !== null))
+            if (!enough()) sweep(dir.path, "step 1: trim of a held checkout's target between its builds", "trim");
         // 3 and 4: machine-wide caches.
         if (!enough()) {
             const freeNow = free();

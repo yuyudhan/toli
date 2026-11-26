@@ -53,6 +53,39 @@ export function buildOutput(box: Sandbox, clone: string): void {
     writeFileSync(join(clone, "web", "dist", "app.js"), "1\n");
 }
 
+/** A running jawan run of `project` working in `cwd`, its supervisor this (live) test process. */
+export function runningJawan(box: Sandbox, project: string, cwd: string): void {
+    const dir = join(box.root, "state", "jawans");
+    mkdirSync(dir, { recursive: true });
+    const id = "j-20261105-000000-test";
+    writeFileSync(
+        join(dir, `${id}.json`),
+        JSON.stringify({
+            id,
+            harness: "omp",
+            task: "T1",
+            project,
+            work: "ship",
+            model: null,
+            cwd,
+            runDir: dir,
+            briefPath: join(dir, "brief.md"),
+            logPath: join(dir, "log"),
+            command: "omp",
+            maxMinutes: 60,
+            status: "running",
+            supervisorPid: process.pid,
+            pid: process.pid,
+            exitCode: null,
+            signal: null,
+            startedAt: "2026-11-05T00:00:00.000Z",
+            endedAt: null,
+            inbox: null,
+            error: null,
+        }),
+    );
+}
+
 export const libc = dlopen(process.platform === "darwin" ? "libc.dylib" : "libc.so.6", {
     flock: { args: [FFIType.i32, FFIType.i32], returns: FFIType.i32 },
 });

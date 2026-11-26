@@ -3,41 +3,8 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { join } from "node:path";
 import type { KeepReport } from "../src/fleet/disk.ts";
 import { parseSccacheStats } from "../src/fleet/disk-caches.ts";
-import { buildOutput, dfLine, holdLock, keeperBox, keeperTest } from "./disk-fixture.ts";
+import { buildOutput, dfLine, holdLock, keeperBox, keeperTest, runningJawan } from "./disk-fixture.ts";
 import { type Sandbox, withProject } from "./helpers.ts";
-
-/** A running jawan run of `project` working in `cwd`, its supervisor this (live) test process. */
-function runningJawan(box: Sandbox, project: string, cwd: string): void {
-    const dir = join(box.root, "state", "jawans");
-    mkdirSync(dir, { recursive: true });
-    const id = "j-20261105-000000-test";
-    writeFileSync(
-        join(dir, `${id}.json`),
-        JSON.stringify({
-            id,
-            harness: "omp",
-            task: "T1",
-            project,
-            work: "ship",
-            model: null,
-            cwd,
-            runDir: dir,
-            briefPath: join(dir, "brief.md"),
-            logPath: join(dir, "log"),
-            command: "omp",
-            maxMinutes: 60,
-            status: "running",
-            supervisorPid: process.pid,
-            pid: process.pid,
-            exitCode: null,
-            signal: null,
-            startedAt: "2026-11-05T00:00:00.000Z",
-            endedAt: null,
-            inbox: null,
-            error: null,
-        }),
-    );
-}
 
 describe("disk keeper", () => {
     keeperTest("above the floor it does nothing", () => {

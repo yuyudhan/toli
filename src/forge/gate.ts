@@ -18,6 +18,7 @@ import { type Machine, machineSettings } from "../core/config.ts";
 import { checkoutDirty, git, headSha, treeSha } from "../core/git.ts";
 import { paths } from "../core/paths.ts";
 import { now, out, pidAlive, ToliError, warn, withLock, writeJsonAtomic } from "../core/util.ts";
+import { diskBeforeGate } from "../fleet/disk-before-work.ts";
 import { runMinuteMs } from "../jawans/runs.ts";
 import { addCaller, thisCaller } from "./gate-caller.ts";
 import { currentRun, joinGate } from "./gate-owner.ts";
@@ -211,6 +212,18 @@ export async function runGate(input: GateRun): Promise<GateRecord> {
     const tree = treeSha(input.dir);
     const file = recordFile(input.project, tree, input.recipe);
     const run = currentRun();
+    // A gate this run would start, not one that passed or runs already, needs free disk first (T3133): its build
+    // fills a target the keeper must leave whole while it runs. Checked outside the record lock: the keeper can take
+    // minutes, and a gate another caller starts meanwhile is joined below like any other.
+    const existing = readRecord(file);
+    const joinable =
+        provenPass(existing, input.project, tree, input.recipe) ||
+        (existing !== null && existing.pid !== null && inProgress(existing.status) && pidAlive(existing.pid));
+    if (!joinable) {
+        const refusal = diskBeforeGate(say);
+        if (refusal !== null)
+            throw new ToliError(`refusing to run the gate ${input.recipe} in ${input.dir}: ${refusal}`);
+    }
     type Decision = { record: GateRecord; action: "skip" | "attach" | "start" | "wait" };
     const decide = (): Decision =>
         withLock(`${file}.lock`, (): Decision => {

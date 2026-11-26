@@ -2,7 +2,7 @@
 
 Low free disk never stops work on a toli machine. No floor refuses a spawn, a pick, or a build; only a disk under the
 emergency level with nothing left to free but build folders in use pauses new jobs ("When only folders in use are
-left"). When free space on
+left"), and a gate does not start under the floor (see "Before a gate" below). When free space on
 the volume holding toli is under the floor, toli deletes rebuildable output until free space is back at the floor.
 Nobody has to decide anything and nobody is asked. The floor is `capacity.diskKeepGB` in `config/machine.json`
 (default 60), but never more than 15% of the volume's size: a setting too high for a small disk would otherwise keep
@@ -16,9 +16,10 @@ live build uses can go when the disk is nearly full: it rebuilds itself. If free
 level after the idle steps (max(5 GB, 3% of the disk), never above the floor; `--json`: `emergencyGB`), the keeper
 removes Docker volumes of idle build output (step 5), then Playwright's browser cache (step 6, the last resort),
 re-checking free space after each item and stopping once it is over the emergency level. **A build folder in use is
-never deleted, at any step:** one in a checkout a running jawan, a live native subagent, a running gate or any process
-works in, one cargo's locks hold, one a live build compiles into (a cargo or rustc working there or naming it, a held
-heavy-build slot, a running gate; see "Live builds" below), one holding open files. The keeper says which it kept
+never deleted whole, at any step:** one in a checkout a running jawan, a live native subagent, a running gate or any
+process works in; nothing at all goes of one cargo's locks hold, one a live build compiles into (a cargo or rustc
+working there or naming it, a held heavy-build slot, a running gate; see "Live builds" below), one holding open
+files. Between its builds a held checkout's `target/` is only trimmed (step 1). The keeper says which it kept
 (`skipped <path>: <why>`, `kept <path>: <why>`), and a run that ends still under the floor names each one it left
 (`done, still under the floor: ...; left in use: <path> (<why>), ...`; `--json`: `inUseLeft`). A run that ends under
 the emergency level with such folders left pauses new jobs instead (see "When only folders in use are left"): until
@@ -36,6 +37,7 @@ nothing and says who freed it:
 
 - Before every jawan starts (`bin/toli spawn`, queued runs a finishing run starts, automatic continuations) and
   before every `bin/toli exec`. It runs inline, and the run starts anyway.
+- Before a gate starts (see "Before a gate").
 - Every minute from the tick (`bin/toli schedule install`), detached: the tick only reads free disk and, under the
   floor, starts a background `bin/toli disk keep --background` to do all of it (every step below, the last resort
   included), then goes on. `--background` skips the scan for builds outside the clones (below).
@@ -162,11 +164,22 @@ it`; a done or dropped task's old jawan tag holds nothing, since that subagent l
     A `target/` in a main clone a live native jawan's open task records as its workspace (a task pinned to the clone,
     such as a release train, between two commands), or in a checkout where a held heavy-build slot's holder works
     (whatever target that build compiles into), stays while free space is over the emergency level
-    (`skipped <target>: <why>; kept until free disk is under the emergency level`), neither swept nor deleted. Under
+    (`skipped <target>: <why>; kept until free disk is under the emergency level`), never deleted whole. Under
     it, after step 5, its stale artifacts are swept first
     (`step 1: stale artifacts of a held clone's target, under the emergency level`), and it goes whole like any target
     nothing uses now (`step 1: idle target, under the emergency level`) only while free space is still under the
     emergency level: a full disk still deletes `target/` folders.
+
+    Still under the floor after step 2, the `target/` of every checkout something holds (the one above, and one a
+    running jawan, a live subagent, a running gate or a process works in) is trimmed between its builds: its stale
+    artifacts (as in the sweep above) and every entry of each profile's `incremental` folder, whatever its age, go;
+    never the whole target (`swept N stale or incremental artifacts from <target> (unused for 180 min, or incremental,
+...), freed X GB (B bytes) (step 1: trim of a held checkout's target between its builds)`). T3133: a release rail's
+    jawan held its checkout for hours while its target grew past 200 GB, and the keeper, skipping it, freed nothing as
+    free disk ran to 0. The trim takes cargo's locks first and goes only when no live build (see "Live builds"),
+    process or open file uses the target; otherwise the target stays whole and the keeper says why (`kept <target>: in
+use (a build holds <lock>) (step 1: trim of ...)`). Cargo recompiles what it finds missing; rustc's incremental
+    caches only speed up the next build of the checkout's own crates.
 
     The wipe takes cargo's own file locks (`.cargo-lock`, `.cargo-build-lock`, `.cargo-artifact-lock`; cargo holds
     them while it compiles) and then checks that no process and no live build (see "Live builds") uses the target.
@@ -459,3 +472,18 @@ in `logs/disk.log` and posts one inbox item until it is fixed.
 
 Each machine reads its own `config/machine.json`. Machine-private cleanup scripts ([helpers.md](helpers.md)) can
 still run on top of the keeper, but none of them may refuse work on low disk.
+
+## Before a gate
+
+A gate (`bin/toli gate run`, `push --gate`, the pre-push hook) builds for many minutes into a target the keeper must
+leave whole while it runs, so one started a few GB over empty can fill the disk to 0 (T3133: a release gate did, and
+the release tag came 43 minutes late). Before it starts a gate, not when that gate already passed on the tree or runs
+already (those are skipped or joined as before), toli reads free disk. Under the floor it runs the keeper inline
+(`disk: free X GB is under the floor Y GB: running the disk keeper before the gate`) and starts the gate once free
+disk is back at the floor (`disk: free X GB -> Z GB, back at the floor; starting the gate`). Still under it, the gate
+does not start and the command fails, naming the free disk, the floor, what the keeper did and the build folders it
+left in use (`refusing to run the gate <recipe> in <dir>: free disk X GB is under the floor Y GB
+(capacity.diskKeepGB), and a gate's build could fill it; the disk keeper freed ...; build folders in use left: ...`).
+With `capacity.diskKeep` false the keeper does not run and a gate under the floor is refused the same way. Free disk
+it cannot read starts the gate. A dry run (`TOLI_DRY_RUN=1`) runs no keeper and refuses nothing: it says what a real
+run would do (`disk: dry run, starting the gate anyway: free X GB is under the floor Y GB, so a real run would ...`).

@@ -43,6 +43,12 @@ one. See docs/releasing.md.
   marks `[needs you]`. A message from a toli before kinds is still read by its words, where an order "Decided by
   <machine> Sardar" and `Reply 1-3 lines` no longer ask either. The headless lead's rules and AGENTS.md say the same
   (docs/sardars.md "Questions for the user", T3171).
+- A gate no longer runs the disk to 0. `gate run`, `push --gate` and the pre-push hook, before starting a gate (not
+  one that passed or runs already), run the disk keeper when free disk is under the floor, and refuse while it is
+  still under, naming the free disk, the floor, what the keeper freed and the build folders it left in use. Between
+  builds the keeper now trims the `target/` of a checkout a jawan, subagent, gate or process holds: its stale
+  artifacts and its incremental output go once cargo's locks show no live build in it, never the whole target
+  (docs/disk.md "Before a gate" and step 1, T3133).
 - A file written into `data/inbox/` by hand under a name without a stamp (not `<stamp>-<from>.md`, as `inbox add`
   names it) no longer stays unread and re-wakes forever: it is listed from `unknown` with its modification time as its
   stamp, wakes once and is covered by `inbox ack`. A watermark in state/acks.json that is not a stamp (left by such a
