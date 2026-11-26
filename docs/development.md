@@ -107,8 +107,15 @@ bin/toli commit app -m "Merge feature" --merge feature --resolved -- allow.txt  
    naming a file an earlier merge moved, which the pre-commit hook refuses): `--resolved -- <paths you fix>` and/or
    `--resolved --patch <file>`; `--resolved` on a clean merge that names no fix is refused. Every check
    above still runs. Such paths are listed in the commit's `Merge-amended: <path>` trailers and printed after the
-   sha; review them with `git show --remerge-diff <sha> -- <path>`. After the branch moves it checks the merged
-   files out into the shared index and working tree (`git restore --source=<commit> --staged --worktree`).
+   sha; review them with `git show --remerge-diff <sha> -- <path>`. A named path the merge changes cleanly whose
+   working-tree file is still the branch tip's copy (the checkout has not seen the merge yet, so naming a folder or
+   every path `git diff --name-only <ref>` lists picks those up) is no fix: the merge result is kept for it, and
+   the commit prints it. Before the commit is written, `git merge-tree` runs again: the commit is refused, naming the
+   paths, when its result differs, when the tree differs from it at a path that was not conflicted, named or patched,
+   or when a path the merge changed cleanly ends at the branch tip's copy (a `--patch` putting it back, say; undo a
+   merged change in a commit of its own). The secrets scan therefore reads the merged `.gitleaksignore`. After the
+   branch moves it checks the merged files out into the shared index and working tree
+   (`git restore --source=<commit> --staged --worktree`).
    A `git merge` already in progress in the checkout (MERGE_HEAD) lands the same way, with `--merge <its sha>` (or
    `--merge MERGE_HEAD`), plus `--resolved -- <conflicted paths>` when it had conflicts: the merge-tree result is the
    start, merged files not named must match it in the working tree (name a file to commit your edit of it, listed in

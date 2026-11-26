@@ -41,6 +41,14 @@ one. See docs/releasing.md.
 
 ### Fixed
 
+- `bin/toli commit --merge` no longer commits the branch tip's old copy of files only the merged ref changed. With no
+  `git merge` in progress the checkout still holds the tip's copies, so naming such a file (one by one, or a folder
+  holding it, with `--resolved`) staged that copy over the merge result with no conflict reported, and the secrets
+  scan read the branch's `.gitleaksignore` instead of the merged one. Such a path now keeps the merge result, is
+  checked out after the commit and is printed after the sha; before writing a merge commit, toli runs `git merge-tree`
+  again and refuses, naming the paths, when the tree differs from it anywhere not conflicted, named or patched, or
+  keeps the tip's copy of a path the merge changed cleanly (docs/development.md, T309).
+
 - `bin/toli doctor` no longer says OK while the lead service or the tick is down: it fails when the lead service is
   installed but not running (`launchctl print` state and last exit code; `systemctl --user show` ActiveState,
   SubState, Result, ExecMainStatus), and when the last tick started more than `tick.staleMinutes` ago (new

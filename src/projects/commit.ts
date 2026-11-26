@@ -80,7 +80,9 @@ export type CommitPatch = { name: string; diff: string };
 /**
  * `files`: every path changed against the first parent; `merged`: those the merge brought in (not named); `amended`:
  * the merge-changed paths the commit changes again on top of the merge result (its `Merge-amended:` trailers);
- * `patched`: the paths the `--patch` diffs change; `start`: the tree they went on (the merge result, else `parent`).
+ * `kept`: the named merge-changed paths whose working-tree file was still the branch tip's copy, committed as the
+ * merge result instead; `patched`: the paths the `--patch` diffs change; `start`: the tree they went on (the merge
+ * result, else `parent`).
  */
 export type Committed = {
     sha: string;
@@ -90,6 +92,7 @@ export type Committed = {
     files: string[];
     merged: string[];
     amended: string[];
+    kept: string[];
     patched: string[];
     attempts: number;
 };
@@ -108,14 +111,14 @@ function attemptCommit(
     if (branch === null) throw new ToliError(`refusing: ${dir} is on a detached HEAD; commit on a branch`);
     const ref = `refs/heads/${branch}`;
     const parent = headSha(dir, ref);
-    const { sha, subject, files, merge, amended, patched } = buildCommit(request, parent, branch, adopted);
+    const { sha, subject, files, merge, amended, kept, patched } = buildCommit(request, parent, branch, adopted);
     hooks.beforeUpdateRef?.(attemptNo);
     const moved = git(dir, ["update-ref", "-m", `toli commit: ${subject}`, ref, sha, parent]);
     if (moved.code !== 0) return null;
     // A path the merge touches that ends as in `parent` (a conflict resolved by deleting it) has nothing to check out.
     const merged = merge?.files.filter((file) => files.includes(file)) ?? [];
     const start = merge?.tree ?? parent;
-    return { sha, branch, parent, start, files, merged, amended, patched, attempts: attemptNo };
+    return { sha, branch, parent, start, files, merged, amended, kept, patched, attempts: attemptNo };
 }
 
 /** A commit built for export: `patch` is its `git format-patch` text; no ref, index or working tree moved. */
@@ -349,6 +352,10 @@ export function commitCommand(argv: string[]): void {
     if (committed.amended.length > 0)
         warn(
             `toli: the merge commit also amends ${committed.amended.length} path(s) the merge itself changed, recorded as Merge-amended: trailers (review: git show --remerge-diff ${committed.sha.slice(0, 12)} -- <path>): ${committed.amended.join(", ")}`,
+        );
+    if (committed.kept.length > 0)
+        warn(
+            `toli: ${committed.kept.length} named path(s) still held the branch tip's copy of a file the merge changes; the merge result was committed and checked out instead: ${committed.kept.join(", ")}`,
         );
     // toli's own checkout: the live session runs the installed runtime, so move it to the new commit. Not after a
     // merge: the merged code has not passed `just check` here yet, so the runtime waits for `bin/toli self sync`.

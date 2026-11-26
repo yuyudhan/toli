@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { checkoutDirty, git, gitOk, gitPaths, nulPaths, resolveSha } from "../core/git.ts";
 import { ToliError } from "../core/util.ts";
-import { isLockFile } from "./commit-checks.ts";
+import { type Attempt, isLockFile } from "./commit-checks.ts";
 
 /**
  * `conflicts`: the paths `git merge-tree` could not merge; `tree` holds them with conflict markers. `adopted`: the
@@ -105,6 +105,81 @@ export function cleanMerge(
         );
     }
     return { ref, commit, tree, files, conflicts, adopted };
+}
+
+/**
+ * The paths the merge changes cleanly that the staged set holds exactly as in `parent`, the branch tip: the named
+ * working-tree files a checkout with no `git merge` in progress still has at the tip's copy (T309: naming them, one
+ * by one or by folder, staged that old copy over the merge result). Their merge result is put back in the attempt's
+ * index; returns them. Run after staging the named paths and before any `--patch`, whose diffs checkMergeResult checks.
+ */
+export function keepMerged(attempt: Attempt, parent: string, merge: Merge): string[] {
+    const candidates = merge.files.filter((file) => !merge.conflicts.includes(file));
+    if (candidates.length === 0) return [];
+    const staged = attempt.gitOk(["write-tree"]);
+    const differ = new Set(
+        gitPaths(attempt.dir, [
+            "--literal-pathspecs",
+            "diff",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            parent,
+            staged,
+            "--",
+            ...candidates,
+        ]),
+    );
+    const stale = candidates.filter((file) => !differ.has(file));
+    if (stale.length > 0) attempt.gitOk(["--literal-pathspecs", "reset", "--quiet", merge.tree, "--", ...stale]);
+    return stale;
+}
+
+/**
+ * The last check of a merge commit's `tree` before it is written: `git merge-tree` run again must give the result
+ * the build started from, every path where `tree` differs from it must be the committer's own (`owned`: conflicted,
+ * named or patched), and no path the merge changes cleanly may end at the branch tip's copy (`parent`'s), which
+ * would drop the merged side of it without any conflict. Refuses, naming the paths, when any of that fails.
+ */
+export function checkMergeResult(
+    dir: string,
+    parent: string,
+    merge: Merge,
+    tree: string,
+    owned: (file: string) => boolean,
+): void {
+    const again = git(dir, ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", parent, merge.commit]);
+    const [fresh = ""] = nulPaths(again.stdout);
+    if ((again.code !== 0 && again.code !== 1) || fresh !== merge.tree)
+        throw new ToliError(
+            `refusing: git merge-tree gave ${fresh.slice(0, 12) || "no tree"} for merging ${merge.ref}, not the ${merge.tree.slice(0, 12)} this commit was built on; nothing was committed. Run the same commit again`,
+        );
+    const differ = gitPaths(dir, ["diff", "--name-only", "-z", "--no-renames", merge.tree, tree]);
+    const unowned = differ.filter((file) => !owned(file));
+    if (unowned.length > 0)
+        throw new ToliError(
+            `refusing: the commit differs from the result of merging ${merge.ref} (git merge-tree ${merge.tree.slice(0, 12)}) in paths that were neither conflicted, named nor patched: ${unowned.join(", ")}; nothing was committed`,
+        );
+    const clean = differ.filter((file) => merge.files.includes(file) && !merge.conflicts.includes(file));
+    if (clean.length === 0) return;
+    const moved = new Set(
+        gitPaths(dir, [
+            "--literal-pathspecs",
+            "diff",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            parent,
+            tree,
+            "--",
+            ...clean,
+        ]),
+    );
+    const stale = clean.filter((file) => !moved.has(file));
+    if (stale.length > 0)
+        throw new ToliError(
+            `refusing: the commit keeps the branch tip's copy of ${stale.join(", ")}, dropping what merging ${merge.ref} changes there without a conflict (git merge-tree ${merge.tree.slice(0, 12)}); nothing was committed. Leave them out so the merge result lands, or undo the merged change in a commit of its own`,
+        );
 }
 
 /** The commits a `git merge` in progress in `dir` is merging (MERGE_HEAD); empty when none is. */

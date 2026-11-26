@@ -14,13 +14,15 @@ import {
 } from "./commit-checks.ts";
 import { commitMsgHook, DEFAULT_HOOK_LIMIT, preCommitHook } from "./commit-hooks.ts";
 import { scanLeaks } from "./commit-leaks.ts";
-import { cleanMerge, type Merge } from "./commit-merge.ts";
+import { checkMergeResult, cleanMerge, keepMerged, type Merge } from "./commit-merge.ts";
 import { parseHunks } from "./diff-hunks.ts";
 
 /**
  * The commit built on `parent` before any ref moves; `merge` is the clean merge it starts from, if any, `amended`
  * the paths that merge changes which the commit changes again on top of its result (recorded as `Merge-amended:`),
- * and `patched` the paths the `--patch` diffs change on top of that start (their working-tree files were not read).
+ * `kept` the named paths that merge changes whose staged copy was the branch tip's, so the merge result was kept
+ * (keepMerged), and `patched` the paths the `--patch` diffs change on top of that start (their working-tree files
+ * were not read).
  */
 export type Built = {
     sha: string;
@@ -28,6 +30,7 @@ export type Built = {
     files: string[];
     merge: Merge | null;
     amended: string[];
+    kept: string[];
     patched: string[];
 };
 
@@ -63,6 +66,9 @@ export function buildCommit(request: CommitRequest, parent: string, label: strin
         const deleted = absentPaths(attempt, request.paths, merge);
         const added = request.paths.filter((file) => !deleted.includes(file));
         if (added.length > 0) attempt.gitOk(["add", "--all", "--", ...added]);
+        // A named file only the merge changed is still the branch tip's copy in a checkout without a `git merge`:
+        // keep the merge result for it (and for every such file a named folder holds) instead of that old copy.
+        const kept = merge === null ? [] : keepMerged(attempt, parent, merge);
         const fromPatch = applyPatches(attempt, request.patches ?? []);
         const tree = attempt.gitOk(["write-tree"]);
         // Path listings use -z throughout: git C-quotes non-ASCII names otherwise, and those match no real path.
@@ -110,6 +116,7 @@ export function buildCommit(request: CommitRequest, parent: string, label: strin
             );
             checkResolved(attempt, conflicts, (file) => named.has(file) || listed.has(file) || deleted.includes(file));
         }
+        if (merge !== null) checkMergeResult(dir, parent, merge, tree, (file) => named.has(file));
         scanLeaks(attempt, merge === null ? [parent] : [parent, merge.commit]);
         checkLockFiles(
             attempt,
@@ -158,7 +165,7 @@ export function buildCommit(request: CommitRequest, parent: string, label: strin
             throw new ToliError(`git commit-tree failed: ${(created.stderr || created.stdout).trim()}`);
         const sha = created.stdout.trim();
         const patched = own.filter((file) => fromPatch.includes(file));
-        return { sha, subject: message.split("\n")[0] ?? "", files, merge, amended, patched };
+        return { sha, subject: message.split("\n")[0] ?? "", files, merge, amended, kept, patched };
     } finally {
         attempt.dispose();
     }
