@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { holdSlot, type Run, runs, type Started, slotBox, start, toliArgs, until } from "./build-slot-fixture.ts";
 import type { Sandbox } from "./helpers.ts";
@@ -56,14 +56,20 @@ describe("build slot waiters, first come first served", () => {
         expect(runs(log).map((run) => run.label)).toEqual(["a", "w1", "w2"]);
     }, 60_000);
 
-    // T982: a test runner's (or bypassing cargo's) detached holder took its ticket only once it had started, so a runner
-    // that arrived later but whose holder started sooner went first. The place is taken as the runner asks.
-    test("a holder that starts late keeps its runner's place in line", async () => {
+    // T982: a bypassing cargo's (then also a test runner's) detached holder took its ticket only once it had started,
+    // so a cargo that arrived later but whose holder started sooner went first. The place is taken as the cargo asks.
+    test("a holder that starts late keeps its cargo's place in line", async () => {
         const { box, log } = slotBox(1, 3);
         const queue = join(box.root, "state", "build-slots", "queue");
         const started: Started[] = [];
+        // A cargo that bypassed the shim running `cargo build` while this test lives.
+        const bin = join(box.root, ".cargo", "bin");
+        mkdirSync(bin, { recursive: true });
+        const cargo = join(bin, "cargo");
+        writeFileSync(cargo, `#!/bin/sh\nwhile kill -0 ${process.pid} 2>/dev/null; do sleep 0.3; done\n`);
+        chmodSync(cargo, 0o755);
         const live = (): Started => {
-            const proc = start(box, ["sh", "-c", `while kill -0 ${process.pid} 2>/dev/null; do sleep 0.3; done`]);
+            const proc = start(box, ["/bin/sh", cargo, "build"]);
             started.push(proc);
             return proc;
         };
@@ -74,12 +80,12 @@ describe("build slot waiters, first come first served", () => {
                 BUN_OPTIONS: `--preload ${join(import.meta.dir, "slow-holder-preload.ts")}`,
                 SLOW_HOLDER_MS: "4000",
             };
-            const first = start(box, toliArgs("build-slot", "--runner", String(early.proc.pid)), slow);
+            const first = start(box, toliArgs("build-slot", "--cargo", String(early.proc.pid)), slow);
             started.push(first);
-            await until("the first runner waiting", () =>
+            await until("the first cargo waiting", () =>
                 first.stderr.join("").includes("waiting for a heavy-build slot"),
             );
-            const second = start(box, toliArgs("build-slot", "--runner", String(late.proc.pid)));
+            const second = start(box, toliArgs("build-slot", "--cargo", String(late.proc.pid)));
             started.push(second);
             await until(
                 "both holders in line",

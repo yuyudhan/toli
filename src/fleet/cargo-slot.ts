@@ -14,7 +14,7 @@ import { closeSync, mkdirSync, openSync, readdirSync, rmSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { ancestry } from "../core/ancestry.ts";
 import { paths } from "../core/paths.ts";
-import { out, pidAlive, run, warn, writeTextAtomic } from "../core/util.ts";
+import { pidAlive, run, warn, writeTextAtomic } from "../core/util.ts";
 import { placeInLine } from "./build-line.ts";
 import { buildsOutsideSlots, busyBuildSlots, heldByText, POLL_MS, slotHolder, takeInTurn } from "./build-queue.ts";
 import { FORWARDED_SIGNALS, liveStackProjectAt, resumeDevStacksWhenIdle } from "./build-slots.ts";
@@ -213,20 +213,7 @@ export async function holdForCargo(
  */
 export async function slotForCargo(probingCargo: number): Promise<number> {
     const cargoPid = heavyCargoRun(probingCargo);
-    if (cargoPid !== null) await slotForProcess(cargoPid, false);
-    return 0;
-}
-
-/**
- * `bin/toli build-slot --runner <pid>` (bin/shims/toli-node-preload.cjs, as a Node test runner such as Vitest starts):
- * hold a heavy-build slot for process `pid` until it exits, as for a cargo that bypassed the shim, its dev and live
- * stacks left running (`holdForCargo` `keepStacks`), and print the slot's number, which the runner exports as
- * `TOLI_BUILD_SLOT` so its workers and any build it starts run in that slot. Prints nothing (runs without a slot) in a
- * live-stack project's checkout or when toli cannot take one.
- */
-export async function slotForRunner(pid: number): Promise<number> {
-    const slot = await slotForProcess(pid, true);
-    if (slot !== null) out(String(slot));
+    if (cargoPid !== null) await slotForProcess(cargoPid);
     return 0;
 }
 
@@ -239,7 +226,7 @@ export async function slotForRunner(pid: number): Promise<number> {
  * waits in line rides that holder's slot instead of queueing a second time for its tree (T2668). Its slot's number,
  * or null when it runs without one: in a live-stack project's checkout, without flock(2), or once `pid` is gone.
  */
-async function slotForProcess(pid: number, keepStacks: boolean): Promise<number | null> {
+async function slotForProcess(pid: number): Promise<number | null> {
     if (liveStackProjectAt(process.cwd()) !== null) return null;
     const run = deferredSlotRun();
     const runSlot = run === null ? null : await slotFromRun(run);
@@ -254,7 +241,6 @@ async function slotForProcess(pid: number, keepStacks: boolean): Promise<number 
     mkdirSync(paths.buildSlotsDir(), { recursive: true });
     const slots = machineCapacity().buildSlots;
     const holderArgs = ["build-slot", "--hold", String(pid), "--cwd", process.cwd()];
-    if (keepStacks) holderArgs.push("--keep-stacks");
     // An ancestor whose holder waits in line: its slot is this process's too.
     let owner = ancestry().find((anc) => anc !== process.pid && anc !== pid && claimed(anc, lock)) ?? pid;
     let told = false;

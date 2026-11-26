@@ -364,10 +364,13 @@ below) is that process or one of its ancestors (so a layer that dropped the vari
 that rebuilds its environment, changes nothing). The cargo shim and the rustc wrapper ask the same question through
 `build-slot`, and so does a detached holder (`build-slot --hold <pid>`, below) about the process it would hold a slot
 for: one already inside a slot holds nothing and returns at once instead of queueing behind its own ancestor's slot.
-`--hold`, `--cargo` and `--runner` hold a slot for a process already running and take no command; one given after
-`--` is refused with a usage error, never silently dropped. A slot is busy only while its holder holds its lock, so a
-`TOLI_BUILD_SLOT` left by a holder that died never skips the line, whether it names a slot nobody holds now or one
-another build has taken since (T2276).
+`--hold`, `--cargo` and `--runner` name a process already running and take no command (`--runner` holds nothing,
+below); one given after `--` is refused with a usage error, never silently dropped. A slot is busy only while its
+holder holds its lock, so a `TOLI_BUILD_SLOT` left by a holder that died never skips the line, whether it names a slot
+nobody holds now or one another build has taken since (T2276). A held slot whose lock file has no holder record (a
+full disk kept the holder from writing it) still counts for a process whose variables name it and whose ancestors
+include the holder `TOLI_BUILD_SLOT_HOLDER` names (T3257: on a one-slot worker with a full disk, a `cargo test`
+through the shim held the slot and its rustc wrapper's `build-slot --cargo` queued behind it forever).
 
 A gate's runner is detached from the `gate run` that starts it, and a `gate run` (or `push --gate`) on a tree whose
 gate already runs attaches to that runner instead of starting one. Each caller records the slot it runs in, if any
@@ -510,35 +513,18 @@ their one-letter aliases) through `bin/toli build-slot`, inside a slot too, and 
 first refuses a build outside the clones, toli's task worktrees and toli's checkout
 ([disk.md](disk.md#builds-outside-the-clones)); inside a slot it then runs the command at once.
 
-Node test suites take a slot the same way (T2259: native subagents ran 13 vitest processes on one 12-core builder
-beside one build slot that only cargo went through). Bun never does: `bun test`, `bun run` and every other bun
-command run straight away beside the slots, as only cargo/Rust builds queue for one (T3216). Node test runners are
-reached through `NODE_OPTIONS`, since a package script puts `node_modules/.bin` ahead of any shim: the same environment
-`--require`s a stable stub, `~/.toli/preload/node-<hash>.cjs` (one per checkout; Bun ignores it), which loads toli's
-Node preload (`bin/shims/toli-node-preload.cjs`) while that file exists and does nothing otherwise, so a session
-still carrying the setting after the checkout moved to an older commit never fails to start Node. Every hand-out of
-the variables writes it first (`bin/toli hook lead-build-env`, a jawan's supervisor), as do `bin/toli self sync`,
-`bin/toli upgrade` and `bin/toli commit`; where it cannot be written the setting is left out. When Node starts Vitest's CLI
-(`node_modules/vitest/vitest.mjs` or `.bin/vitest`) or Jest's (`jest/bin/jest.js`, `jest-cli/bin/jest.js`), the
-preload runs `bin/toli build-slot --runner <its pid>`, which waits in line (printing the same waiting line)
-until a detached holder (`build-slot --hold <pid> --keep-stacks`, as for a cargo that bypassed the shim, below) holds
-a slot for that process and frees it once the process exits, however it exits, or once the runner and everything
-below it have run nothing for the idle window (T2668: a Vitest run sat on its slot 13 minutes running nothing; the
-runner then goes on outside any slot); the runner exports the slot as
-`TOLI_BUILD_SLOT`, so its workers and any cargo it starts run in it. Inside a slot already it goes straight on. The
-holder leaves the dev and live stacks running, since the tests may talk to them. Watch and UI modes never end, so
-they never take a slot: Vitest's `watch`, `dev`, `--watch`, `--ui` (and its default watch in an interactive non-CI
-shell without `run`), Jest's `--watch`/`--watchAll`. Neither does a light run (T982: a one-file Vitest run sat at 0%
-CPU for hours behind two builds): a CLI run naming at most three test files (`*.test.*`, `*.spec.*`) and no other
-filter (a folder, a name pattern) runs those files at once beside the slots; a run of more files, a folder or the
-whole suite still takes a slot. A Node script of its own that starts a runner through its API
-(it loads `vitest/node`, `jest`, `jest-cli` or `@jest/core`) takes a slot the same way, as that API first resolves,
-through a synchronous module hook (`module.registerHooks`, Node 22.15+ and 23.5+; older Node only catches the CLIs).
-Its watch mode cannot be told apart that early, so such a script's slot is given back by the idle window instead.
-`playwright test` never takes one (T2635: an e2e run against a stack already up sat over two hours waiting for a slot
-behind other projects' cargo builds, then gave up): it drives browsers at a running stack and compiles nothing, and a
-stack build its config starts (a cargo through the shim or the rustc wrapper) takes a slot of its own. Every other
-Node process returns at once.
+Only cargo/Rust builds take a slot (T3257, the user's rule of 2026-11-26): Go, TypeScript, Vitest, Jest, tsc, QA and
+verify work never wait on one. Bun never does: `bun test`, `bun run` and every other bun command run straight away
+beside the slots (T3216). Nor does a Node test runner. The environment still `--require`s a stable stub,
+`~/.toli/preload/node-<hash>.cjs` (one per checkout; Bun ignores it), which loads toli's Node preload
+(`bin/shims/toli-node-preload.cjs`) while that file exists and does nothing otherwise, so a session still carrying the
+setting after the checkout moved to an older commit never fails to start Node; every hand-out of the variables
+writes it first (`bin/toli hook lead-build-env`, a jawan's supervisor), as do `bin/toli self sync`, `bin/toli upgrade`
+and `bin/toli commit`. When Node starts Vitest's or Jest's CLI, or a script loads their API, the preload still runs
+`bin/toli build-slot --runner <its pid>`, which now returns at once without a slot (it waited in line before, T2259;
+a verifier on a Linux worker had to clear `NODE_OPTIONS` to get past it), so every run, a one-file one, a folder or the
+whole suite, runs at once beside the slots. A cargo such a run starts takes a slot of its own through the shim or the
+rustc wrapper. The preload and its stub are due to go once T982's preload changes have settled.
 A live-stack project's jawans run without the shim and the preload. The lead's native subagents inherit both with
 the rest of the build variables (above).
 

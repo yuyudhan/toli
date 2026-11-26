@@ -34,7 +34,7 @@ import { slotWaiters } from "./build-line.ts";
 import { checkBuildPlace } from "./build-place.ts";
 import { busyBuildSlots, slotHolder, takeInTurn } from "./build-queue.ts";
 import { flock, LOCK_UN } from "./cargo-lock.ts";
-import { holdForCargo, slotForCargo, slotForRunner } from "./cargo-slot.ts";
+import { holdForCargo, slotForCargo } from "./cargo-slot.ts";
 import { enclosingSlot, slotMarker } from "./enclosing-slot.ts";
 import { DEFERRED_SLOT_ENV, deferredSlotRun, slotFromRun } from "./heavy-step-slot.ts";
 import { waitForLentBuilds } from "./lent-slots.ts";
@@ -353,8 +353,9 @@ function pidFlag(value: string, flag: string): number {
  * run the command in a heavy-build slot (`withBuildSlot`), in its own memory-capped systemd scope where
  * the host has one; a nested one stays in its parent's scope. `--cargo <pid>` and `--hold <pid> [--keep-stacks]
  * [--place <n>]` are toli's rustc wrapper's (`slotForCargo`, `holdForCargo`); `--runner <pid>` is toli's Node
- * preload's, for a test runner (`slotForRunner`). Those three hold a slot for a process already running and take no
- * command: one given after `--` is refused, never silently dropped.
+ * preload's, as a Node test runner starts, and returns at once without a slot: only cargo/Rust builds take one
+ * (T3257). Those three name a process already running and take no command: one given after `--` is refused, never
+ * silently dropped.
  */
 export async function buildSlotCommand(argv: string[]): Promise<number> {
     const args = new Args(argv, { values: ["cargo", "hold", "cwd", "runner", "place"], booleans: ["keep-stacks"] });
@@ -368,7 +369,10 @@ export async function buildSlotCommand(argv: string[]): Promise<number> {
     const cargo = args.str("cargo");
     if (cargo !== undefined) return await slotForCargo(pidFlag(cargo, "--cargo"));
     const runner = args.str("runner");
-    if (runner !== undefined) return await slotForRunner(pidFlag(runner, "--runner"));
+    if (runner !== undefined) {
+        pidFlag(runner, "--runner");
+        return 0;
+    }
     const hold = args.str("hold");
     if (hold !== undefined) {
         const place = args.str("place");

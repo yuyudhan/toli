@@ -98,7 +98,7 @@ export function slotShareEnv(base: Record<string, string | undefined>, cargoJobs
     return share;
 }
 
-/** toli's Node preload in the shim folder (bin/shims/toli-node-preload.cjs): Node test runners take a slot. */
+/** toli's Node preload in the shim folder (bin/shims/toli-node-preload.cjs); it takes no slot since T3257. */
 export const NODE_PRELOAD_NAME = "toli-node-preload.cjs";
 
 /**

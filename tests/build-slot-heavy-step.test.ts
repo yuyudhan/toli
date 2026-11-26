@@ -113,23 +113,24 @@ describe("a check that takes its heavy-build slot at its first heavy step", () =
         expect(runs(log).find((run) => run.label === "h1")).toMatchObject({ slot: "1", args: "test" });
     });
 
-    test("a test runner's slot request in such a gate takes the gate's slot instead of a holder of its own", async () => {
+    // T3257: only cargo/Rust builds take a heavy-build slot, so a test runner's request in a gate's cheap phase returns
+    // at once without asking the gate for its slot, and the gate finishes beside the busy slot.
+    test("a test runner's slot request in such a gate takes no slot and never makes the gate wait", async () => {
         const { box, log, cheap } = heavyStepProject();
-        // `build-slot --runner` is what toli's Node preload runs as a test runner starts (src/fleet/cargo-slot.ts).
+        // `build-slot --runner` is what toli's Node preload runs as a test runner starts (src/fleet/build-slots.ts).
         const recipe = `echo guard >> ${cheap} && echo "runner-slot=$(${TOLI} build-slot --runner $$)" >> ${cheap}`;
         const holder = await holdSlot(box, log);
-        const gate = box.toliAsync(["gate", "run", "app", "--recipe", recipe, "--stall", "1"], {
-            env: { ...UNCAPPED, TOLI_RUN_MINUTE_MS: "600" },
-        });
-        await until("the cheap step running beside the busy slot", () => lines(cheap).includes("guard"));
-        // Only the gate's runner says it still waits: the runner step asked the gate, not a holder of its own.
-        await until("the gate's runner waiting for the runner step", () =>
-            gateLogs(box).includes("toli: still waiting for a heavy-build slot"),
-        );
-        writeFileSync(`${log}.done-a`, "");
+        try {
+            const gate = await box.toliAsync(["gate", "run", "app", "--recipe", recipe, "--stall", "1"], {
+                env: { ...UNCAPPED, TOLI_RUN_MINUTE_MS: "600" },
+            });
+            expect(gate.code).toBe(0);
+            expect(lines(cheap)).toEqual(["guard", "runner-slot="]);
+            expect(gateLogs(box)).not.toContain("waiting for a heavy-build slot");
+        } finally {
+            writeFileSync(`${log}.done-a`, "");
+        }
         expect((await holder.done).code).toBe(0);
-        expect((await gate).code).toBe(0);
-        expect(lines(cheap)).toEqual(["guard", "runner-slot=1"]);
     });
 
     test("a push runs its hook's cheap steps beside a busy slot and takes one at its first heavy step", async () => {

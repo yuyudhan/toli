@@ -48,6 +48,13 @@ one. See docs/releasing.md.
   instead of sitting in the outbox while ssh to `coordinator.ssh` fails (a coordinator that takes no inbound ssh never
   got them). Ssh stays the fallback `peer.sshFallback` allows; `outbox list`, the digest and the waiting alerts name
   the coordinator, and `doctor`'s `outbox` line warns once an item for an HTTPS peer waits over an hour (T3233).
+- Vitest and Jest runs (and the tsc beside them) no longer queue for a heavy-build slot: toli's Node preload's
+  `build-slot --runner` now returns at once without a slot, as only cargo/Rust builds take one. A verifier had to clear
+  `NODE_OPTIONS` to get past it (docs/fleet.md "Heavy-build slots", T3257).
+- A cargo in a heavy-build slot whose lock file lost its holder record (a full disk) no longer deadlocks: its rustc
+  wrapper's `build-slot --cargo`, and a nested `build-slot --`, saw no busy slot naming its marker or an ancestor and
+  queued behind the slot its own parent held, forever on a one-slot worker. A held slot without a record now encloses
+  a process whose `TOLI_BUILD_SLOT` names it and whose ancestors include the holder its marker names (T3257).
 - A Sardar's status chase or order sent with `talk` ("hub rail chase 08:15Z: ... status? ... Reply 1-3 lines.",
   "re-dispatch T957 or close it. Reply 1 line. Decided by hub Sardar.") is no longer held on the receiving machine as
   "<peer> asks for the user's word", landing in the user's Needs-you queue for the sender to answer. Every `talk` now

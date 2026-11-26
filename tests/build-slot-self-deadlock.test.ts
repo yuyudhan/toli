@@ -179,27 +179,31 @@ describe("a tree waits in line for one slot only (T2668)", () => {
     }, 60_000);
 });
 
-describe("a test runner's slot is freed once the runner runs nothing (T2668)", () => {
-    test("an idle runner gives its slot back while it lives on; a working one keeps it", async () => {
+describe("a keep-stacks holder's slot is freed once its process runs nothing (T2668)", () => {
+    // A test runner's holder then (`build-slot --runner`, which takes no slot since T3257); `--hold --keep-stacks`
+    // still holds this way.
+    test("an idle process gives its slot back while it lives on; a working one keeps it", async () => {
         const { box } = slotBox(1, 3);
         const real = { TOLI_PROCESS_TABLE: "", TOLI_SLOT_IDLE_MS: "1000" };
         const busy = (): number | undefined =>
             (JSON.parse(box.ok(["resources", "--json"])) as Resources).buildSlotsBusy;
         const stop = join(box.root, ".stop");
+        const hold = (pid: number): Started =>
+            start(box, toliArgs("build-slot", "--hold", String(pid), "--cwd", box.root, "--keep-stacks"), real);
         const started: Started[] = [];
         try {
             const working = start(box, ["sh", "-c", spinUntil(stop)]);
             started.push(working);
-            expect(
-                (await start(box, toliArgs("build-slot", "--runner", String(working.proc.pid)), real).done).code,
-            ).toBe(0);
-            expect(busy()).toBe(1);
-            // Real processes: only wall time shows a working runner keeping its slot past several idle windows.
+            const workingHolder = hold(working.proc.pid);
+            started.push(workingHolder);
+            await until("the working process's slot held", () => busy() === 1);
+            // Real processes: only wall time shows a working process keeping its slot past several idle windows.
             await Bun.sleep(3500);
             expect(busy()).toBe(1);
             mkdirSync(stop);
             expect((await working.done).code).toBe(0);
-            await until("the working runner's slot freed", () => busy() === 0);
+            expect((await workingHolder.done).code).toBe(0);
+            expect(busy()).toBe(0);
 
             const idle = start(box, [
                 "sh",
@@ -207,10 +211,10 @@ describe("a test runner's slot is freed once the runner runs nothing (T2668)", (
                 `until [ -e "${stop}.idle" ]; do kill -0 ${process.pid} 2>/dev/null || exit 1; sleep 0.3; done`,
             ]);
             started.push(idle);
-            expect((await start(box, toliArgs("build-slot", "--runner", String(idle.proc.pid)), real).done).code).toBe(
-                0,
-            );
-            await until("the idle runner's slot freed", () => busy() === 0);
+            const idleHolder = hold(idle.proc.pid);
+            started.push(idleHolder);
+            expect((await idleHolder.done).code).toBe(0);
+            expect(busy()).toBe(0);
             expect(idle.proc.exitCode).toBeNull();
             mkdirSync(`${stop}.idle`);
             expect((await idle.done).code).toBe(0);
