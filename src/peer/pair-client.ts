@@ -6,6 +6,7 @@ import { connect } from "node:tls";
 import { loadMachine } from "../core/config.ts";
 import { codeRoot, paths } from "../core/paths.ts";
 import { isJsonObject, now, readJson, ToliError, withLock, writeJsonAtomic } from "../core/util.ts";
+import { compareVersions, parseVersion } from "../release/release.ts";
 import { hostPort, splitHostPort } from "./bind.ts";
 import { confirmTag, cpaceFinish, cpaceShare, type PairInputs, tagsEqual } from "./cpace.ts";
 import { raiseKeyMismatch } from "./first-contact.ts";
@@ -107,9 +108,37 @@ export async function postJson(
 
 /**
  * What a request did: on an open network the host paired on first contact (`paired`, pinned here too, or already
- * paired); anywhere else it waits for a code, for the request id to give the host's owner.
+ * paired); anywhere else it waits for a code, for the request id to give the host's owner, and `why` says why the
+ * host asked for one (whyCodeNeeded).
  */
-export type Requested = { hello: Hello; reqId: string; paired: Peer | null; already: boolean };
+export type Requested = { hello: Hello; reqId: string; already: boolean } & (
+    | { paired: Peer; why: null }
+    | { paired: null; why: string }
+);
+
+/** The first release whose listener pairs on first contact (docs/peers.md "Talking on the office network"). */
+const FIRST_CONTACT_VERSION = "0.7.4";
+
+/**
+ * Why the host asked for a code, naming the host as the side that decided: only its own open-network check on the
+ * address it saw the request come from counts, never this machine's. A host that reports that address and its
+ * networks is quoted; an older one is judged by the version its listener runs.
+ */
+export function whyCodeNeeded(
+    hello: Pick<Hello, "name" | "version">,
+    reply: { source?: unknown; openNetworks?: unknown },
+): string {
+    const { source, openNetworks } = reply;
+    if (typeof source === "string" && Array.isArray(openNetworks)) {
+        const networks = openNetworks.filter((entry) => typeof entry === "string").join(", ") || "none";
+        return `${hello.name} asks for a code: its open networks (${networks}) do not cover ${source}, the address it saw this request come from (its owner widens them with bin/toli peer set --open-networks there).`;
+    }
+    const version = parseVersion(hello.version);
+    const floor = parseVersion(FIRST_CONTACT_VERSION);
+    if (version !== null && floor !== null && compareVersions(version, floor) < 0)
+        return `${hello.name} asks for a code: its listener runs toli ${hello.version}, older than ${FIRST_CONTACT_VERSION}, which first paired on first contact, so it asks every machine for one (its owner upgrades toli there, or restarts a listener left on old code: bin/toli doctor there names it).`;
+    return `${hello.name} asks for a code: its open networks (peer.openNetworks there) do not cover the address it saw this request come from; toli ${hello.version} there does not say which.`;
+}
 
 /**
  * Step 1 on A: ask `target` to pair. A host whose name is pinned here with another key is refused before anything is
@@ -154,7 +183,7 @@ export async function requestPairing(target: string): Promise<Requested> {
     if (sent.value.status === "paired") {
         // The host pinned this machine on first contact; pin it here the same way, unless it already is.
         if (named?.status === "active") {
-            if (named.introducedBy === undefined) return { hello, reqId, paired: named, already: true };
+            if (named.introducedBy === undefined) return { hello, reqId, paired: named, already: true, why: null };
             // Pinned through an introducer until now: paired directly, it is this machine's own pin, with no expiry
             // and nothing the introducer can revoke (docs/peers.md "Talking on the office network").
             const own = updatePeers((peers) => {
@@ -172,7 +201,7 @@ export async function requestPairing(target: string): Promise<Requested> {
                 return peer;
             });
             peerLog(`paired with ${named.name} directly on first contact: its pin is now this machine's own`);
-            return { hello, reqId, paired: own, already: false };
+            return { hello, reqId, paired: own, already: false, why: null };
         }
         const peer = newPeer(
             {
@@ -189,7 +218,7 @@ export async function requestPairing(target: string): Promise<Requested> {
         peerLog(
             `paired with ${peer.name} at ${hostPort(host, port)} (fingerprint ${peer.fingerprint}) on first contact`,
         );
-        return { hello, reqId, paired: peer, already: false };
+        return { hello, reqId, paired: peer, already: false, why: null };
     }
     withLock(paths.lock("peer-outgoing"), () => {
         const outgoing = readJson<Outgoing[]>(paths.peerOutgoing(), []).filter(
@@ -208,7 +237,7 @@ export async function requestPairing(target: string): Promise<Requested> {
         });
         writeJsonAtomic(paths.peerOutgoing(), outgoing);
     });
-    return { hello, reqId, paired: null, already: false };
+    return { hello, reqId, paired: null, already: false, why: whyCodeNeeded(hello, sent.value) };
 }
 
 /** Step 2 on A: run CPace with `code` for the latest request to `target`; pins B when both tags verify. */

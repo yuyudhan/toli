@@ -57,12 +57,13 @@ async function add(argv: string[]): Promise<void> {
     const actor = actorFrom(args.str("by"), args.str("why"));
     let peer: Peer;
     if (code === undefined) {
-        const { hello, reqId, paired, already } = await requestPairing(target);
-        if (paired === null) {
+        const requested = await requestPairing(target);
+        const { hello, reqId } = requested;
+        if (requested.paired === null) {
             out(
                 [
                     `asked ${hello.name} to pair (request ${reqId}); its fingerprint: ${spokenFingerprint(hello.fingerprint)}`,
-                    `${hello.name} is not on an open network here (bin/toli peer set --open-networks), so pairing takes a code.`,
+                    requested.why,
                     `Ask its owner or Sardar to run \`bin/toli peer accept ${reqId}\` there and read you the`,
                     `4-digit code from its "Pairing code:" line (not a piece of the fingerprint), then:`,
                     `bin/toli peer add ${target} --code NNNN (the code works as long as its accept says: 10 minutes by default).`,
@@ -70,9 +71,9 @@ async function add(argv: string[]): Promise<void> {
             );
             return;
         }
-        peer = paired;
+        peer = requested.paired;
         out(
-            already
+            requested.already
                 ? `already paired with ${peer.name} (fingerprint ${spokenFingerprint(peer.fingerprint)})`
                 : `paired with ${peer.name} on first contact (fingerprint ${spokenFingerprint(peer.fingerprint)}); it may: ${peer.allow.join(", ")}`,
         );

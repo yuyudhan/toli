@@ -7,6 +7,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { whyCodeNeeded } from "../src/peer/pair-client.ts";
 import { PERMISSIONS, type Peer } from "../src/peer/store.ts";
 import { type PeerBox, peerBox, pin, sender } from "./peer-fixture.ts";
 import { type Listening, serve } from "./peer-serve-fixture.ts";
@@ -131,15 +132,36 @@ describe("pairing on an open network", () => {
         expect(peersOf(beta).find((peer) => peer.name === "alpha")?.status).toBe("revoked");
     });
 
-    test("outside the open networks the host still asks for a code", async () => {
+    test("outside the open networks the host asks for a code, and peer add says the host refused and why", async () => {
         const alpha = peerBox("alpha");
         const beta = peerBox("beta");
+        // The asker's own open networks cover the host: they play no part, the host's check decides.
+        openLoopback(alpha);
         const target = await listen(beta);
         const out = alpha.box.ok(["peer", "add", target]);
         expect(out).toContain("asked beta to pair");
+        expect(out).toContain(
+            "beta asks for a code: its open networks (100.64.0.0/10) do not cover 127.0.0.1, the address it saw this request come from",
+        );
+        expect(out).not.toContain("not on an open network here");
         expect(out).toContain("peer accept");
         expect(peersOf(beta)).toEqual([]);
         expect(peersOf(alpha)).toEqual([]);
+
+        beta.box.ok(["peer", "set", "--open-networks", "none"]);
+        expect(alpha.box.ok(["peer", "add", target])).toContain(
+            "beta asks for a code: its open networks (none) do not cover 127.0.0.1",
+        );
+    });
+
+    test("a host whose reply gives no reason is named as the side that asked for the code", () => {
+        // A listener older than 0.7.4 never pairs on first contact; 0.7.4 and 0.7.5 refuse without saying why.
+        const old = whyCodeNeeded({ name: "vikram-mac", version: "0.5.34" }, {});
+        expect(old).toContain("vikram-mac asks for a code: its listener runs toli 0.5.34");
+        expect(old).toContain("older than 0.7.4");
+        const silent = whyCodeNeeded({ name: "beta", version: "0.7.5" }, {});
+        expect(silent).toContain("beta asks for a code: its open networks (peer.openNetworks there)");
+        expect(silent).toContain("toli 0.7.5 there does not say which");
     });
 
     test("the open networks are configurable, and none turns pairing on first contact off", () => {

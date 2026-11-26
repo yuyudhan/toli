@@ -4,7 +4,7 @@
 // seconds, between and during its passes; a listener whose checkout is gone stops; and doctor and the fleet check
 // flag a configured listener that is down.
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { TOLI_BIN } from "./helpers.ts";
 import { peerBox } from "./peer-fixture.ts";
@@ -97,6 +97,24 @@ describe("the lead service and the listener", () => {
         recv.box.ok(["peer", "listen", "off"]);
         expect(recv.box.toli(["doctor"]).stdout).toContain("ok peer-listener off (this machine pulls from its peers)");
         expect(JSON.parse(recv.box.ok(["fleet", "check", "--local", "--json"])).listener).toBeNull();
+    }, 60_000);
+
+    test("doctor flags a listener whose code was upgraded under it (T3128)", async () => {
+        // A listener run from the working tree keeps the code it loaded: an upgrade moves the files under it, so it
+        // serves its old version (0.5.34 on a 0.7.5 checkout, which never pairs on first contact) until replaced.
+        const recv = peerBox("alpha");
+        const listening = await serve(recv);
+        try {
+            const recordPath = join(recv.box.root, "state", "peer", "listener.json");
+            const record = JSON.parse(readFileSync(recordPath, "utf8")) as Record<string, unknown>;
+            const current = String(record.version);
+            writeFileSync(recordPath, JSON.stringify({ ...record, version: "0.5.34" }));
+            expect(recv.box.toli(["doctor"]).stdout).toContain(
+                `warn peer-listener the peer listener (pid ${String(record.pid)}) still runs toli 0.5.34, but the code it was started from is now ${current}`,
+            );
+        } finally {
+            await listening.stop();
+        }
     }, 60_000);
 
     test("a listener stops once its checkout is gone", async () => {

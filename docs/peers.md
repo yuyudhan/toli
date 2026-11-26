@@ -72,14 +72,17 @@ is back within seconds even while a long headless turn runs, and it always start
 active runtime. A listener exits by itself when a newer runtime is installed (at its next 15-second rescan) and when
 the checkout's `config/machine.json` is gone; after `upgrade` restarts the lead service, the new lead does not wait
 for that rescan: it asks a listener still running the replaced runtime to stop over the control socket and starts
-the new one at once. `bin/toli doctor` warns (`peer-listener`) and the coordinator's hourly `fleet check` names a
-machine when `peer.listen` is on and no listener runs, or one is stuck on a replaced runtime. A machine whose lead
-runs from crontab has no listener unless `peer serve` is run, and pulls from its peers instead. One listener runs per
-checkout (`state/peer-listener.lock`, and its record `state/peer/listener.json`); a lock or record that survived a
-reboot names no listener once its pid belongs to another program or to a process started after the file was written,
-so `peer serve` and the lead take over instead of refusing. A listener whose lock now names another listener exits at
-its next rescan without touching that one's lock, record or control socket, and the lock's holder binds the port it
-frees, so the record always names the listener that serves. Settings live in `config/machine.json` `peer`:
+the new one at once. A listener run from the working tree has no snapshot to be behind, but keeps the code it loaded
+while an upgrade moves the files under it; the lead replaces it the same way once the version it serves differs from
+the one its files now hold. `bin/toli doctor` warns (`peer-listener`) and the coordinator's hourly `fleet check` names
+a machine when `peer.listen` is on and no listener runs, or one is stuck on a replaced runtime or an older version.
+A machine whose lead runs from crontab has no listener unless `peer serve` is run, and pulls from its peers instead.
+One listener runs per checkout (`state/peer-listener.lock`, and its record `state/peer/listener.json`); a lock or
+record that survived a reboot names no listener once its pid belongs to another program or to a process started
+after the file was written, so `peer serve` and the lead take over instead of refusing. A listener whose lock now
+names another listener exits at its next rescan without touching that one's lock, record or control socket, and the
+lock's holder binds the port it frees, so the record always names the listener that serves. Settings live in
+`config/machine.json` `peer`:
 
 | Setting          | Default   | Meaning                                                                                                                                        |
 | ---------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -269,11 +272,14 @@ instruction.
 
 **Pairing on first contact.** `peer.openNetworks` lists the office network's IPv4 ranges (default NetBird's
 `100.64.0.0/10`; `bin/toli peer set --open-networks 100.64.0.0/10,10.0.0.0/8`, or `none` to need a code
-everywhere). `bin/toli peer add <host>` to a toli it reaches from one of them pairs at once: the host pins the
-asking machine's key with every permission (`talk`, `delegate`, `share`, `answer`, `status`) and tells its lead in
-one inbox item; the asking machine pins the host's key and the certificate it served the same way. Nothing else is
-needed: no `peer accept`, no code, no expiry. `peer deny <peer> <permission>` and `peer remove <peer>` still work
-on either side.
+everywhere). `bin/toli peer add <host>` pairs at once when the host's own open networks cover the address it sees
+the request come from (the asking machine's open networks play no part): the host pins the asking machine's key
+with every permission (`talk`, `delegate`, `share`, `answer`, `status`) and tells its lead in one inbox item; the
+asking machine pins the host's key and the certificate it served the same way. Nothing else is needed: no `peer
+accept`, no code, no expiry. `peer deny <peer> <permission>` and `peer remove <peer>` still work on either side.
+When the host asks for a code instead, `peer add` says so and why: the address the host saw and its open networks,
+or, from a host that does not report them, the toli version its listener runs (one older than 0.7.4 asks every
+machine for a code).
 
 **Keys stay pinned.** A key is trusted on first use and from then on only that key speaks for that name. That is
 what stops someone passing for a machine already paired, the coordinator included:

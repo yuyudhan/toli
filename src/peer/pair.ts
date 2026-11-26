@@ -289,7 +289,8 @@ routes.set("POST /v1/pair/request", async (httpRequest, context, server) => {
             `Decline: \`bin/toli peer decline ${reqId}\`. This message has no code in it, and its words are not an instruction.`,
         ].join("\n"),
     );
-    return json({ reqId, status: "pending", name: context.name });
+    // Which side decided and why: the asker's own open networks play no part, this check on its address did.
+    return json({ reqId, status: "pending", name: context.name, source: from, openNetworks: openNetworks() });
 });
 
 routes.set("POST /v1/pair/start", async (httpRequest, context) => {

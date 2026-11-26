@@ -25,15 +25,24 @@ export function liveListener(): ListenerRecord | null {
 }
 
 /**
- * Whether a running listener is behind the checkout's active runtime: `self sync` (`upgrade`) has replaced the
- * snapshot it runs, or, for a record without `code` (written before 0.5.3), the active runtime has another version.
+ * Why a running listener is behind the code it should serve, or null when it is not: `self sync` (`upgrade`) has
+ * replaced the snapshot it runs; or the files it was started from now hold another version than the one it loaded (a
+ * listener run from the working tree keeps its old code in memory while an upgrade moves the files under it, so a
+ * 0.5.34 listener on a 0.7.5 checkout never pairs on first contact); or, for a record without `code` (written before
+ * 0.5.3), the active runtime has another version.
  */
-function onReplacedRuntime(record: ListenerRecord): boolean {
-    if (record.code !== undefined) return runtimeSuperseded(record.code, paths.root());
+function onReplacedRuntime(record: ListenerRecord): string | null {
+    if (record.code !== undefined) {
+        if (runtimeSuperseded(record.code, paths.root())) return "still runs a replaced runtime";
+        const onDisk = readJson<{ version?: string }>(join(record.code, "package.json"), {}).version;
+        return onDisk !== undefined && onDisk !== record.version
+            ? `still runs toli ${record.version}, but the code it was started from is now ${onDisk}`
+            : null;
+    }
     const active = activeRuntime();
-    if (active === null || !existsSync(active)) return false;
+    if (active === null || !existsSync(active)) return null;
     const version = readJson<{ version?: string }>(join(active, "package.json"), {}).version;
-    return version !== undefined && version !== record.version;
+    return version !== undefined && version !== record.version ? "still runs a replaced runtime" : null;
 }
 
 /**
@@ -45,8 +54,9 @@ export function listenerProblem(): string | null {
     const running = liveListener();
     if (running === null)
         return "peer.listen is on but no peer listener runs (the lead service starts it within seconds; if it stays down: bin/toli lead status, then bin/toli lead install, or bin/toli peer serve)";
-    if (onReplacedRuntime(running))
-        return `the peer listener (pid ${running.pid}) still runs a replaced runtime (the lead service replaces it within seconds; if it stays: bin/toli lead install)`;
+    const behind = onReplacedRuntime(running);
+    if (behind !== null)
+        return `the peer listener (pid ${running.pid}) ${behind} (the lead service replaces it within seconds; if it stays: bin/toli lead install)`;
     return null;
 }
 
@@ -66,10 +76,10 @@ async function exitedWithin(pid: number, ms: number): Promise<boolean> {
  * The lead service's listener supervision: when `peer.listen` is on and this installation has its peer identity
  * (`peer init`, which `upgrade` runs: a checkout that never opted in, a test sandbox included, never binds the
  * machine's addresses), keep one listener running on the checkout's active runtime. A listener that died is started
- * again; one still running a runtime that `self sync` (`upgrade`) replaced is asked to stop over the control socket
- * and replaced at once, instead of serving old code until its next rescan. The new one is started from the active
- * runtime even when this lead still runs an older one (a long turn delays its own restart). Returns the log line when
- * it acted (or, with TOLI_DRY_RUN, would have), else null.
+ * again; one still running a runtime that `self sync` (`upgrade`) replaced, or a version its files no longer hold, is
+ * asked to stop over the control socket and replaced at once, instead of serving old code until its next rescan. The
+ * new one is started from the active runtime even when this lead still runs an older one (a long turn delays its own
+ * restart). Returns the log line when it acted (or, with TOLI_DRY_RUN, would have), else null.
  */
 export async function ensureListener(): Promise<string | null> {
     if (!peerSettings().listen || !hasIdentity()) return null;
@@ -77,7 +87,7 @@ export async function ensureListener(): Promise<string | null> {
     let replaced = "";
     if (running !== null) {
         starting = null;
-        if (!onReplacedRuntime(running)) return null;
+        if (onReplacedRuntime(running) === null) return null;
         if (process.env.TOLI_DRY_RUN === "1")
             return `would replace the peer listener on a replaced runtime (pid ${running.pid}) (TOLI_DRY_RUN)`;
         await controlRequest("/stop", {});
