@@ -325,11 +325,13 @@ all slots busy use about every core once. Setting either key in `config/machine.
 `TOLI_BUILD_SLOT` set to the slot's number and `TOLI_BUILD_SLOT_HOLDER` to its holder's pid, and frees the slot when
 the command ends. A lower `CARGO_BUILD_JOBS` the
 caller set stands (`CARGO_BUILD_JOBS=1` for a crate whose rustc jobs do not fit the slot's memory side by side); a
-higher one never raises the share. The test harnesses get the same share: `RUST_TEST_THREADS`,
-`NEXTEST_TEST_THREADS`, `VITEST_MAX_WORKERS` (Vitest 4) and `VITEST_MAX_THREADS` / `VITEST_MAX_FORKS` (earlier
-Vitest) are set to it unless the caller already set them, so a `cargo test`,
+higher one never raises the share. The test harnesses get the same share: `RUST_TEST_THREADS` and
+`NEXTEST_TEST_THREADS` are set to it, and `VITEST_MAX_WORKERS` (Vitest 4) and `VITEST_MAX_THREADS` /
+`VITEST_MAX_FORKS` (earlier Vitest) to half of it, at least one (a jsdom fork takes about two cores, so a worker per
+compile job would take nearly the whole box; T281), each unless the caller already set it, so a `cargo test`,
 `cargo nextest` or `vitest` in a slot (a pre-push hook's included) never runs a test worker per core. A count the
-caller or the project set (the variable, a Vitest config's `maxWorkers`, a `--test-threads` flag) still wins. Jest
+caller set (the variable, a `--test-threads` flag) still wins; Vitest 4 lets its variables override a config's
+`maxWorkers` and `--maxWorkers`, so a project that needs another count sets `VITEST_MAX_WORKERS` itself. Jest
 has no environment variable for its workers, so a Jest suite keeps its own `--maxWorkers`; `NODE_OPTIONS` gets only
 the heap cap below. When every slot is busy it prints
 `waiting for a heavy-build slot (N busy), held by slot 1 (pid P in /dir)` once, naming each build holding a slot, and

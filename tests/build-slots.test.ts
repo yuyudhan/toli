@@ -60,7 +60,7 @@ describe("build slot capacity", () => {
             RUST_TEST_THREADS: "1",
             NEXTEST_TEST_THREADS: "6",
             VITEST_MAX_WORKERS: "50%",
-            VITEST_MAX_FORKS: "6",
+            VITEST_MAX_FORKS: "3",
         });
         expect(existsSync(join(shims, "cargo"))).toBe(true);
     });
@@ -95,9 +95,9 @@ describe("jawan environment", () => {
             CARGO_BUILD_JOBS: "12",
             RUST_TEST_THREADS: "12",
             NEXTEST_TEST_THREADS: "12",
-            VITEST_MAX_WORKERS: "12",
-            VITEST_MAX_THREADS: "12",
-            VITEST_MAX_FORKS: "12",
+            VITEST_MAX_WORKERS: "6",
+            VITEST_MAX_THREADS: "6",
+            VITEST_MAX_FORKS: "6",
             CARGO_CACHE_RUSTC_INFO: "0",
             RUSTC_WRAPPER: join(paths.buildShimsDir(), "toli-rustc-wrapper"),
             TOLI_RUSTC_WRAPPER_NEXT: "",
@@ -286,7 +286,7 @@ describe("each heavy build in its own systemd scope", () => {
         expect(readFileSync(uncapped, "utf8")).toBe("\n");
     }, 30_000);
 
-    test("a build in a slot caps the test harnesses' workers at the slot's share, unless the caller set them", async () => {
+    test("a build in a slot caps the test harnesses' workers at the slot's share (Vitest's at half), unless the caller set them", async () => {
         const { box } = slotBox(1, 3);
         const seen = join(box.root, ".test-caps");
         const caps = [
@@ -303,7 +303,7 @@ describe("each heavy build in its own systemd scope", () => {
         // A value the caller (or the project's own hook) set stands; the others still get the share.
         const explicit = { ...unset, VITEST_MAX_WORKERS: "1", RUST_TEST_THREADS: "2" };
         expect((await start(box, record, explicit).done).code).toBe(0);
-        expect(readFileSync(seen, "utf8").split("\n")).toEqual(["3 3 3 3 3", "2 3 1 3 3", ""]);
+        expect(readFileSync(seen, "utf8").split("\n")).toEqual(["3 3 1 1 1", "2 3 1 1 1", ""]);
     }, 30_000);
 
     test("a process already inside a toli build scope is recognised from its cgroup", () => {
