@@ -214,6 +214,26 @@ block in tracked Markdown must parse with the `mermaid`
 version pinned in `package.json`, which is the one GitHub renders with (GitHub shows only a spinner for a block it
 cannot parse). When GitHub moves to a new Mermaid, bump the pin to match.
 
+## Heavy builds and dev apps
+
+A heavy command (cargo, a test suite) runs under `bin/toli build-slot -- <command>`, which holds one of the machine's
+heavy-build slots until the command ends ([fleet.md](fleet.md#heavy-build-slots)). A dev server or watcher never ends
+after its build, so `build-slot` refuses it rather than guess when its build phase is over: `just dev`, `npm run dev`,
+`vite`, `cargo watch`, any `--watch`, and the same behind `env`, `nice`, `npx` or `sh -c`
+(`src/fleet/long-lived-command.ts`). Run the build step in the slot and the app outside it:
+
+```sh
+bin/toli build-slot -- just build   # holds a slot only while it compiles
+just dev                            # the app, outside build-slot
+```
+
+A `cargo run` the app starts still goes through toli's cargo shim, which holds a slot for that cargo's whole run;
+start the built binary itself (`target/debug/<app>`) to keep a long-lived Rust app out of the slots.
+
+The command under `build-slot` gets its caller's environment plus toli's slot variables (`CARGO_BUILD_JOBS`,
+`TOLI_BUILD_SLOT`, the rustc wrapper and shims), nothing more: `bin/toli` runs Bun with `--no-env-file`, so Bun never
+loads the working folder's `.env` files into toli and on into the command.
+
 ## Formatters
 
 Every file type has one formatter, all at 4-space indentation, driven by `scripts/format.ts`:

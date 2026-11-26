@@ -323,7 +323,15 @@ all slots busy use about every core once. Setting either key in `config/machine.
 
 `bin/toli build-slot -- <command>` takes a free slot, runs the command with `CARGO_BUILD_JOBS` at one slot's share,
 `TOLI_BUILD_SLOT` set to the slot's number and `TOLI_BUILD_SLOT_HOLDER` to its holder's pid, and frees the slot when
-the command ends. A lower `CARGO_BUILD_JOBS` the
+the command ends. Otherwise the command gets its caller's environment as it is: toli runs Bun with `--no-env-file`, so
+a project's `.env` / `.env.development` in the working folder never reaches it (T61). It refuses a command that never
+ends after its build, a dev server or watcher, since it would hold
+the slot until stopped while every other build on the machine waits (T3148: a `just dev` held one for 3 h 25 min):
+a `dev`, `serve`, `watch` or `start` recipe or package script (`just dev`, `make watch`, `npm start`, `npm run dev`,
+`pnpm dev:web`, `deno task dev`), a serving tool (`vite` but `vite build`, `next dev`, `trunk serve`, `cargo watch`,
+`cargo leptos watch`, `nodemon`, ...) or any `--watch`, also behind `env`, `nice`, `nohup`, `time`, `npx` / `bunx`
+and `sh -c`. Build under the slot (`bin/toli build-slot -- just build`), then start the app without it. A lower
+`CARGO_BUILD_JOBS` the
 caller set stands (`CARGO_BUILD_JOBS=1` for a crate whose rustc jobs do not fit the slot's memory side by side); a
 higher one never raises the share. The test harnesses get the same share: `RUST_TEST_THREADS` and
 `NEXTEST_TEST_THREADS` are set to it, and `VITEST_MAX_WORKERS` (Vitest 4) and `VITEST_MAX_THREADS` /

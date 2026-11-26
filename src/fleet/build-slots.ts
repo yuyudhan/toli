@@ -39,6 +39,7 @@ import { enclosingSlot, slotMarker } from "./enclosing-slot.ts";
 import { DEFERRED_SLOT_ENV, deferredSlotRun, slotFromRun } from "./heavy-step-slot.ts";
 import { waitForLentBuilds } from "./lent-slots.ts";
 import { resumeAbandonedLiveStacks, whileLiveStacksPaused, whileStackInUse } from "./live-stack-pause.ts";
+import { checkNotLongLived } from "./long-lived-command.ts";
 import { projectAt, realOrNull, within } from "./release-priority.ts";
 import { type Capacity, capacityFor } from "./resources.ts";
 import { capacityWhileWaiting } from "./slot-capacity.ts";
@@ -347,8 +348,9 @@ function pidFlag(value: string, flag: string): number {
 }
 
 /**
- * `bin/toli build-slot -- <command...>`: refuse a build outside the places toli knows (`checkBuildPlace`, AGENTS.md
- * rule 5), then run the command in a heavy-build slot (`withBuildSlot`), in its own memory-capped systemd scope where
+ * `bin/toli build-slot -- <command...>`: refuse a long-running dev server or watcher (`checkNotLongLived`, which would
+ * hold the slot until stopped) and a build outside the places toli knows (`checkBuildPlace`, AGENTS.md rule 5), then
+ * run the command in a heavy-build slot (`withBuildSlot`), in its own memory-capped systemd scope where
  * the host has one; a nested one stays in its parent's scope. `--cargo <pid>` and `--hold <pid> [--keep-stacks]
  * [--place <n>]` are toli's rustc wrapper's (`slotForCargo`, `holdForCargo`); `--runner <pid>` is toli's Node
  * preload's, for a test runner (`slotForRunner`). Those three hold a slot for a process already running and take no
@@ -380,6 +382,7 @@ export async function buildSlotCommand(argv: string[]): Promise<number> {
         );
     }
     if (command.length === 0) throw new ToliError("usage: bin/toli build-slot -- <command...>");
+    checkNotLongLived(command);
     checkBuildPlace(process.cwd(), command);
     const stackUser = stackUserOf(process.cwd(), command);
     return await withBuildSlot(process.cwd(), stackUser, ({ env, scope }) => runInSlot(command, env, scope));

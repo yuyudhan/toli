@@ -1,10 +1,14 @@
 #!/bin/sh
-':' //; [ "$1" = disk ] && BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 && export BUN_RUNTIME_TRANSPILER_CACHE_PATH; for b in "$(command -v bun)" "$HOME/.bun/bin/bun" /opt/homebrew/bin/bun /usr/local/bin/bun; do [ -x "$b" ] && { case ":$PATH:" in *":${b%/*}:"*) ;; *) PATH="$PATH:${b%/*}" ;; esac; export PATH; exec "$b" "$0" "$@"; }; done; echo "toli: bun not found on PATH, in ~/.bun/bin, /opt/homebrew/bin or /usr/local/bin" >&2; exit 127
+':' //; [ "$1" = disk ] && BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 && export BUN_RUNTIME_TRANSPILER_CACHE_PATH; for b in "$(command -v bun)" "$HOME/.bun/bin/bun" /opt/homebrew/bin/bun /usr/local/bin/bun; do [ -x "$b" ] && { case ":$PATH:" in *":${b%/*}:"*) ;; *) PATH="$PATH:${b%/*}" ;; esac; export PATH; exec "$b" --no-env-file "$0" "$@"; }; done; echo "toli: bun not found on PATH, in ~/.bun/bin, /opt/homebrew/bin or /usr/local/bin" >&2; exit 127
 // The toli CLI launcher. Line 2 is shell (a no-op string plus a comment to Bun): it finds bun on PATH or at its usual
 // install paths, so `ssh host bin/toli ...` works from a non-login shell without bun on PATH, and re-runs this file
 // under it. Bun's directory goes last on PATH, and only when PATH lacks it, never first: prepending it put
 // /opt/homebrew/bin (Homebrew's cargo) ahead of the caller's own order (rustup's proxies, build wrappers) for every
 // spawned jawan (T302).
+// Bun runs it with `--no-env-file`: Bun otherwise loads the `.env` / `.env.<NODE_ENV>` / `.env.local` files of the
+// working directory into this process, and every command toli starts (`build-slot -- cargo test` in a project's
+// checkout) would inherit the project's PORT, database URLs and so on, which its caller never set (T61). toli reads
+// its own repo-root `.env` itself where it needs one (src/forge/bitbucket.ts).
 // When this checkout has an installed runtime (state/runtime, written by `bin/toli self sync`),
 // it runs that pinned snapshot of committed code, so the live session (Sardar, the extension's tick, the OS ticker)
 // survives half-edited files in the working tree. TOLI_DEV=1, or TOLI_ROOT (set by the tests), runs the working tree.

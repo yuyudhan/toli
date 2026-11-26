@@ -399,7 +399,9 @@ Budget, ageing, and retention rules: [memory.md](memory.md). `migrate` moves dat
 - `build-slot -- <command...>`: run a heavy build in one of this machine's heavy-build slots (`capacity.buildSlots`),
   waiting while all are busy; jawans' cargo goes through it on its own ([fleet.md](fleet.md#heavy-build-slots)). It
   refuses a build outside the registered clones, toli's task worktrees and toli's checkout unless
-  `TOLI_BUILD_PLACE_OVERRIDE="<why>"` is set, which is logged ([disk.md](disk.md#builds-outside-the-clones)).
+  `TOLI_BUILD_PLACE_OVERRIDE="<why>"` is set, which is logged ([disk.md](disk.md#builds-outside-the-clones)), and a
+  long-running dev server or watcher (`just dev`, `npm run dev`, `vite`, `cargo watch`, `--watch`): build under the
+  slot, run the app outside it ([fleet.md](fleet.md#heavy-build-slots)).
 - `disk keep`: free rebuildable build output, oldest first, when the disk is under its floor (`capacity.diskKeepGB`,
   capped at 15% of the disk) and until it is back there; still under it after the normal steps, every `target/` goes
   that no live build (cargo or rustc, held build slot, running gate) uses, and a run still under the floor names the
