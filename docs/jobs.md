@@ -14,6 +14,9 @@ becomes
 
     bin/toli job add <name> --cron "<m h dom mon dow>" --prompt "<text>" [--project <p>] [--machine <m>] [--shape scout|ship] [--max-minutes <n>|none]
 
+- `--cron` is read in the machine's local time zone, never UTC: on a machine at UTC+05:30, `0 */2 * * *` fires at
+  even local hours, which are 00:30, 02:30, ... UTC. A job removed and added again starts its schedule afresh from
+  the moment it was added.
 - `--shape scout` (the default) reads and reports only; `ship` may commit on the current branch with
   `bin/toli commit`.
 - `--machine` pins the job to one machine; without it every machine that has the job in its `config/jobs.json`
