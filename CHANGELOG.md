@@ -8,6 +8,13 @@ one. See docs/releasing.md.
 
 ### Added
 
+- `bin/toli push <p> --task T<n> --head <branch>` and `bin/toli pr create <p> --task T<n> --head <branch>` use one named
+  branch when the project names branches its own way (`idx/<slug>`) instead of the task worktree's recorded one: the
+  branch must carry the worktree's commits (push: be exactly its HEAD; pr create: contain it), else it is refused with
+  the reason, and a worktree on another branch is told the flag to use. `pr create` and `pr status` now check every
+  pull request the forge returns, after lookup and after create, to be in the project's repository and from the
+  asked-for head, and refuse one that is not (a lookup that matched another repository's number was shown as this
+  branch's open PR, and could have been re-titled by `--update`) (docs/delivery.md).
 - Every project declares a build check, the one command that proves it builds (`bin/toli project set <p> --check
 "<command>"`, e.g. `go build ./... && go vet ./... && go test ./...`, plus `docker build .` for a repo that ships an
   image), and no jawan's work lands or leaves without it passing on exactly those files. `bin/toli project check <p>`

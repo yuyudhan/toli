@@ -5,7 +5,7 @@
 // so a checkout on a `release/*` branch, or one a live jawan holds, is refused unless the train itself pushes
 // (`--release-train`).
 import { relative } from "node:path";
-import { currentBranch } from "../core/git.ts";
+import { currentBranch, git, headSha, resolveSha } from "../core/git.ts";
 import { paths } from "../core/paths.ts";
 import { addressName } from "../core/persona.ts";
 import { now, ToliError } from "../core/util.ts";
@@ -19,10 +19,39 @@ import type { Task } from "../records/backlog.ts";
  * workspace on another branch than the task's own (`work.branch`).
  */
 export function requireBranch(work: { dir: string; task: Task | null; branch: string | null }, action: string): string {
-    requireTaskBranch(work);
+    requireTaskBranch(work, true);
     const branch = currentBranch(work.dir);
     if (branch === null) throw new ToliError(`refusing to ${action}: ${work.dir} is on a detached HEAD`);
     return branch;
+}
+
+/**
+ * `--head <branch>` with `--task`: refuse unless `head` is a branch the task's worktree commits are on, so push and
+ * `pr create` can name one branch (the project's own naming) whatever the worktree's recorded branch is. A pull request
+ * carries `head` when the worktree's HEAD is in its history (`exact` false; origin's copy counts when there is no local
+ * one); a push pins the gated HEAD, so it needs `head` to be exactly that commit (`exact`).
+ */
+export function requireTaskHead(
+    work: { dir: string; task: Task | null },
+    head: string,
+    action: string,
+    exact: boolean,
+): void {
+    const id = work.task?.id ?? "the task";
+    const tip =
+        resolveSha(work.dir, `refs/heads/${head}`) ??
+        (exact ? null : resolveSha(work.dir, `refs/remotes/origin/${head}`));
+    if (tip === null)
+        throw new ToliError(
+            `refusing to ${action}: --head ${head} is not a branch ${id}'s worktree ${work.dir} has${exact ? "" : " or origin has"}`,
+        );
+    const at = headSha(work.dir);
+    if (tip === at || (!exact && git(work.dir, ["merge-base", "--is-ancestor", at, tip]).code === 0)) return;
+    throw new ToliError(
+        `refusing to ${action}: --head ${head} does not carry ${id}'s commits: the worktree ${work.dir} is at ` +
+            `${at.slice(0, 12)} and ${head} is at ${tip.slice(0, 12)}${exact ? ", not that commit" : ", which does not contain it"}. ` +
+            `Use a branch the task's commits are on (git -C ${work.dir} branch <name> to put one there), or omit --head`,
+    );
 }
 
 /**

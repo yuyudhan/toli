@@ -44,10 +44,20 @@ export function forgeBox(url: string): ForgeBox {
         `${logArgs}
 case "$1 $2" in
     "auth status") exit 0;;
-    "pr create") echo "https://github.com/acme/app/pull/12";;
+    "pr create")
+        head=""; prev=""
+        for a in "$@"; do if [ "$prev" = "--head" ]; then head="$a"; fi; prev="$a"; done
+        rm -f "${join(box.root, "gh-open.json")}"
+        printf '%s' "$head" > "${join(box.root, "gh-created-head")}"
+        if [ -f "${join(box.root, "gh-create-out")}" ]; then cat "${join(box.root, "gh-create-out")}"; else echo "https://github.com/acme/app/pull/12"; fi;;
     "pr view") cat "${join(box.root, "gh-view.json")}";;
     "pr list") case " $* " in
-        *" --head "*) cat "${join(box.root, "gh-open.json")}" 2>/dev/null || echo '[]';;
+        *" --head "*)
+            if [ -f "${join(box.root, "gh-open.json")}" ]; then cat "${join(box.root, "gh-open.json")}"
+            elif [ -f "${join(box.root, "gh-created-head")}" ]; then
+                if [ -f "${join(box.root, "gh-after-create.json")}" ]; then cat "${join(box.root, "gh-after-create.json")}"
+                else printf '[{"number":12,"title":"T","state":"OPEN","isDraft":false,"headRefName":"%s","baseRefName":"main","url":"https://github.com/acme/app/pull/12"}]' "$(cat "${join(box.root, "gh-created-head")}")"; fi
+            else echo '[]'; fi;;
         *) echo '[{"number":12,"title":"T","state":"OPEN","isDraft":false,"headRefName":"feature","baseRefName":"main","url":"https://github.com/acme/app/pull/12"}]';;
     esac;;
     "pr edit") echo "https://github.com/acme/app/pull/12";;
@@ -58,9 +68,23 @@ esac`,
         `${logArgs}
 case "$1 $2" in
     "auth status") exit 0;;
-    "mr create") printf 'Creating merge request for feature into main\\nhttps://gitlab.corp.example/team/sub/app/-/merge_requests/7\\n';;
+    "mr create")
+        head=""; repo=""; prev=""
+        for a in "$@"; do
+            if [ "$prev" = "--source-branch" ]; then head="$a"; fi
+            if [ "$prev" = "-R" ]; then repo="$a"; fi
+            prev="$a"
+        done
+        rm -f "${join(box.root, "glab-open.json")}"
+        printf '%s' "$head" > "${join(box.root, "glab-created-head")}"
+        printf '%s' "$repo" > "${join(box.root, "glab-created-repo")}"
+        printf 'Creating merge request for feature into main\\nhttps://%s/%s/-/merge_requests/7\\n' "$GITLAB_HOST" "$repo";;
     "mr view") cat "${join(box.root, "glab-view.json")}";;
-    "mr list") cat "${join(box.root, "glab-open.json")}" 2>/dev/null || echo '[]';;
+    "mr list")
+        if [ -f "${join(box.root, "glab-open.json")}" ]; then cat "${join(box.root, "glab-open.json")}"
+        elif [ -f "${join(box.root, "glab-created-head")}" ]; then
+            printf '[{"iid":7,"title":"T","state":"opened","draft":false,"source_branch":"%s","target_branch":"main","web_url":"https://%s/%s/-/merge_requests/7"}]' "$(cat "${join(box.root, "glab-created-head")}")" "$GITLAB_HOST" "$(cat "${join(box.root, "glab-created-repo")}")"
+        else echo '[]'; fi;;
     "mr update") printf 'Updated merge request\\nhttps://gitlab.corp.example/team/sub/app/-/merge_requests/7\\n';;
 esac`,
     );

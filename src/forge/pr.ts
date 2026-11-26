@@ -10,7 +10,8 @@ import { findProject, projectCloneDir } from "../projects/projects.ts";
 import { workDir } from "../projects/workspace.ts";
 import { MERGE_METHODS, type MergeMethod, type PrStatus, type PrSummary } from "./cli.ts";
 import { clientFor, projectForge } from "./forge.ts";
-import { requireBranch } from "./push-checkout.ts";
+import { createVerified, requireOwnPr, updateVerified } from "./pr-verify.ts";
+import { requireBranch, requireTaskHead } from "./push-checkout.ts";
 
 /** `--task T<n>`: the command acts on that task's workspace (its worktree or task branch). */
 const TASK_FLAG = "task";
@@ -55,8 +56,11 @@ function summaryLine(pr: PrSummary): string {
 
 /**
  * Open a pull request from `--head <branch>` (default: the checkout's branch, the task's branch with `--task`), which
- * must be on origin with its local commits. An open pull request already from that head is refused, naming it, so a
- * checkout on the wrong branch can never silently re-title another PR; `--update` edits that one instead.
+ * must be on origin with its local commits. With `--task` a named head must also carry the task worktree's commits (it
+ * may differ from the task's recorded branch: `push --task T<n> --head <b>` then this with the same `--head`). A pull
+ * request already open from that head is refused, naming it, so a checkout on the wrong branch can never silently
+ * re-title another PR; `--update` edits that one instead. Every pull request the forge returns is checked to be this
+ * repository's and from that head before it is named, edited or printed (src/forge/pr-verify.ts).
  */
 async function prCreate(argv: string[]): Promise<void> {
     const args = new Args(argv, {
@@ -87,21 +91,24 @@ async function prCreate(argv: string[]): Promise<void> {
         requirePushed(dir, pushHint, head, { name: "HEAD", sha: headSha(dir) });
     } else {
         head = named;
+        if (work.task !== null) requireTaskHead(work, head, "open a pull request", false);
         const local = resolveSha(dir, `refs/heads/${head}`);
-        const hint = `${pushHint} from a checkout on ${head}`;
+        const hint = work.task === null ? `${pushHint} from a checkout on ${head}` : `${pushHint} --head ${head}`;
         requirePushed(dir, hint, head, local === null ? null : { name: head, sha: local });
         checkRev = local ?? `refs/remotes/origin/${head}`;
     }
     requireHeadCheck(project.name, dir, checkHint(project.name, work.task?.id), checkRev);
     const base = args.str("base") ?? work.task?.workspace?.base ?? undefined;
     const req = { title, body, head, draft: args.bool("draft"), ...(base === undefined ? {} : { base }) };
-    const client = clientFor(projectForge(project), dir);
-    const open = await client.openFrom(head);
+    const target = projectForge(project);
+    const client = clientFor(target, dir);
+    const found = await client.openFrom(head);
+    const open = found === null ? null : requireOwnPr(found, target, head);
     if (update) {
         if (open === null)
             throw new ToliError(`refusing --update: no open pull request with head ${head}; drop --update to open one`);
-        const url = await client.update(open.id, req);
-        out(`updated pull request #${open.id} (head ${head}): ${url || open.url}`);
+        const url = await updateVerified(client, target, open, req);
+        out(`updated pull request #${open.id} (head ${head}): ${url}`);
         return;
     }
     if (open !== null)
@@ -109,7 +116,7 @@ async function prCreate(argv: string[]): Promise<void> {
             `refusing: an open pull request already has head ${head}: ${open.url} (#${open.id} "${open.title}"); ` +
                 "pass --update to edit it, or --head <branch> to open one from another branch",
         );
-    out(await client.create(req));
+    out(await createVerified(client, target, req));
 }
 
 async function prStatus(argv: string[]): Promise<void> {
@@ -120,7 +127,9 @@ async function prStatus(argv: string[]): Promise<void> {
     const id = args.positional[1];
     const ref =
         id !== undefined ? { id } : { branch: requireBranch(work, "find the pull request of the current branch") };
-    const status = await clientFor(projectForge(project), work.dir).status(ref);
+    const target = projectForge(project);
+    const status = await clientFor(target, work.dir).status(ref);
+    requireOwnPr(status, target, ref.branch ?? status.source);
     if (args.bool("json")) printJson(status);
     else out(statusLines(status).join("\n"));
 }

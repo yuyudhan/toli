@@ -92,17 +92,26 @@ export function followMovedWorktree(
 
 /**
  * Refuse to commit, push or open a pull request from a task's workspace on another branch than the task's own
- * (`branch`, from workDir in src/projects/workspace.ts), so commit and push always act on the same branch.
+ * (`branch`, from workDir in src/projects/workspace.ts), so commit and push always act on the same branch. `headFlag`
+ * (push and pr) adds the other way out: `--head <the branch it is on>`, for a branch that carries the task's commits.
  */
-export function requireTaskBranch(target: { dir: string; task: Task | null; branch: string | null }): void {
+export function requireTaskBranch(
+    target: { dir: string; task: Task | null; branch: string | null },
+    headFlag = false,
+): void {
     if (target.branch === null) return;
     const actual = currentBranch(target.dir);
     if (actual === target.branch) return;
     const id = target.task?.id ?? "the task";
+    const flag =
+        headFlag && actual !== null
+            ? ` To push or open the pull request from "${actual}" instead, name it on both: push --task ${id} --head ` +
+              `${actual}, then pr create --task ${id} --head ${actual} (it must carry ${id}'s commits).`
+            : "";
     throw new ToliError(
         `refusing: ${target.dir} is on ${actual === null ? "a detached HEAD" : `"${actual}"`}, but ${id}'s branch is ` +
             `"${target.branch}"; commit, push and pr act only on it. Switch back (git -C ${target.dir} switch ` +
             `${target.branch}), or rename the task's branch itself (git -C ${target.dir} branch -m ${target.branch} ` +
-            `<name>), which toli follows; else ask ${addressName()}.`,
+            `<name>), which toli follows.${flag} Else ask ${addressName()}.`,
     );
 }

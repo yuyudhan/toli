@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { forgeBox, invocations } from "./forge-box.ts";
 
@@ -215,7 +215,9 @@ describe("toli pr create, status and list", () => {
         expect(view?.slice(0, 4)).toEqual(["gh", "pr", "view", "12"]);
         expect(view?.slice(-3)).toEqual(["-R", "acme/app", "GITLAB_HOST="]);
 
-        // Without an id the current branch selects the PR.
+        // Without an id the current branch selects the PR, which must be that branch's own.
+        const viewFile = join(fb.box.root, "gh-view.json");
+        writeFileSync(viewFile, JSON.stringify({ ...JSON.parse(readFileSync(viewFile, "utf8")), headRefName: "main" }));
         fb.box.ok(["pr", "status", "app"], { env: fb.env });
         expect(invocations(fb.log).filter((argv) => argv[2] === "view")[1]?.[3]).toBe("main");
         const list = fb.box.ok(["pr", "list", "app"], { env: fb.env });

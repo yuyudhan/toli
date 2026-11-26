@@ -74,7 +74,7 @@ Toli reads that `.env` itself and never hands it on: every Bun toli starts runs 
 
     bin/toli forge <project> [--json]                  # forge, host, repo path, CLI/credential readiness
     bin/toli branch <project> <branch>                 # create a new work branch in the clone and switch to it
-    bin/toli push <project> [--task T<n>] [--tag <name> | --gate "<recipe>" [--gate-wait <minutes>]] [--by <machine>] [--for T<n>] [--word "<owner's word>"]
+    bin/toli push <project> [--task T<n> [--head <branch>]] [--tag <name> | --gate "<recipe>" [--gate-wait <minutes>]] [--by <machine>] [--for T<n>] [--word "<owner's word>"]
                                                        # git push -u origin <current branch>; never forced; logged in
                                                        # data/pushes.jsonl, shown in bin/toli digest
     bin/toli push-log add <project> [--branch <b>] [--by <machine>] [--for T<n>] [--word "..."]   # log a raw git push made here
@@ -97,6 +97,20 @@ PR/MR URL. When a pull request from that head is already open, `pr create` refus
 checkout on the wrong branch never re-titles someone else's PR; `--update` edits that open one's title, body and
 (with `--base`) base instead, and prints `updated pull request #<id>`. `--update` keeps its draft state. `--task` runs
 the command in the task's workspace.
+
+A task worktree whose project names branches its own way (`idx/<slug>`) names that branch on both commands:
+`bin/toli push <project> --task T<n> --head <branch>`, then `bin/toli pr create <project> --task T<n> --head <branch>`.
+With `--task`, `--head` must be a branch the task worktree's commits are on: `push` needs it to be exactly the
+worktree's HEAD commit (it pushes the gated commit), `pr create` a branch whose history contains that HEAD (origin's
+copy when there is no local one); any other branch is refused with the reason, so no temporary worktree is needed.
+When the worktree is on another branch than the task's recorded one, the refusal names the flag to use
+(`--head <the branch it is on>`). `push --head` needs `--task` and cannot combine with `--tag`.
+
+`pr create` and `pr status` never show, edit or re-title a pull request that is not this repository's or not from the
+head asked for: each pull request the forge returns is checked, after lookup and after create, to be on the project's
+forge host and repository path with that head ref (and, after create, to be the very PR whose URL the forge printed),
+else the command refuses naming the PR and why. A lookup that matched another repository's number, or another branch's
+PR, is therefore an error, never output.
 
 A project's declared build check ([projects.md](projects.md#build-check)) gates both: every branch `push` runs it as
 a gate on HEAD's tree before any `--gate` recipe, and pushes exactly the commit it passed on; `pr create` refuses

@@ -174,6 +174,14 @@ describe("bin/toli commit and the declared check", () => {
     });
 });
 
+/** A gh stub whose `pr create` opens pull request `number` from `head`, which `pr list --head` then reports. */
+function ghStub(box: Sandbox, head: string, number: number): string {
+    const made = join(box.root, "gh-made");
+    const url = `https://github.com/acme/app/pull/${number}`;
+    const open = `[{"number":${number},"title":"T","state":"OPEN","isDraft":false,"headRefName":"${head}","baseRefName":"main","url":"${url}"}]`;
+    return `case "$1 $2" in "auth status") exit 0;; "pr list") if [ -f "${made}" ]; then echo '${open}'; else echo "[]"; fi;; "pr create") touch "${made}"; echo ${url};; esac`;
+}
+
 describe("bin/toli push and pr create run or require the declared check on HEAD's tree", () => {
     function pushable(): { box: Sandbox; dir: string; sha: string } {
         const { box, dir } = setup();
@@ -224,10 +232,7 @@ describe("bin/toli push and pr create run or require the declared check on HEAD'
         const { box, dir } = pushable();
         box.ok(["push", "app"]);
         const command = declareBuild(box);
-        box.stub(
-            "gh",
-            'case "$1 $2" in "auth status") exit 0;; "pr list") echo "[]";; "pr create") echo https://example.test/pr/1;; esac',
-        );
+        box.stub("gh", ghStub(box, "feature", 1));
         box.git(dir, ["remote", "set-url", "origin", "https://github.com/acme/app.git"]);
         box.git(dir, [
             "config",
@@ -240,17 +245,14 @@ describe("bin/toli push and pr create run or require the declared check on HEAD'
         expect(refused.stderr).toContain(`app's declared check \`${command}\` has not passed on HEAD`);
         expect(refused.stderr).toContain("bin/toli project check app");
         box.ok(CHECK);
-        expect(box.ok(create)).toBe("https://example.test/pr/1");
+        expect(box.ok(create)).toBe("https://github.com/acme/app/pull/1");
     });
 
     test("pr create --head requires the check on the named head's tree, not the checkout's", () => {
         const { box, dir } = pushable();
         box.ok(["push", "app"]);
         const command = declareBuild(box);
-        box.stub(
-            "gh",
-            'case "$1 $2" in "auth status") exit 0;; "pr list") echo "[]";; "pr create") echo https://example.test/pr/2;; esac',
-        );
+        box.stub("gh", ghStub(box, "other", 2));
         box.git(dir, ["remote", "set-url", "origin", "https://github.com/acme/app.git"]);
         box.git(dir, [
             "config",
@@ -269,7 +271,7 @@ describe("bin/toli push and pr create run or require the declared check on HEAD'
         box.git(dir, ["switch", "other"]);
         box.ok(CHECK);
         box.git(dir, ["switch", "feature"]);
-        expect(box.ok(create)).toBe("https://example.test/pr/2");
+        expect(box.ok(create)).toBe("https://github.com/acme/app/pull/2");
     });
 
     test("push without a declared check warns loudly and still pushes", () => {
