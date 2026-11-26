@@ -15,7 +15,7 @@
 //      there between jobs and cannot reinstall dependencies themselves; cargo rebuilds a wiped `target/` on its own).
 //      One deleted within 6 h that grew back stays over the emergency level: it frees nothing (T2122, disk-state.ts);
 //   3. Docker build cache and unused images, not while a pull or build runs and not every minute (docker-prune.ts);
-//   4. sccache's local cache entries past its own cap;
+//   4. sccache past min(its own cap, capacity.sccacheCapGB), then Go's build cache unless a go build is live;
 // Under the emergency level (max(5 GB, 3% of the disk), at most the floor) it goes on, re-checking free disk after
 // each item and stopping once it is over that level:
 //   5. Docker volumes of idle build output that no running container uses, never one that may hold data;
@@ -41,7 +41,7 @@ import { cacheVolumeNames, freeCacheVolumes } from "./cache-volumes.ts";
 import { wipeNow } from "./cargo-lock.ts";
 import { containerUseOnce } from "./container-mounts.ts";
 import { diskKeepSetting } from "./disk-alert.ts";
-import { playwrightBrowsers, trimSccache } from "./disk-caches.ts";
+import { playwrightBrowsers, shrinkCompilerCaches } from "./disk-caches.ts";
 import { currentDiskHold, foldersInUse, type InUse, releaseDiskHold, settleDiskHold } from "./disk-hold.ts";
 import {
     type BuildDir,
@@ -336,7 +336,10 @@ export function keepDisk(options: KeepOptions = {}): KeepReport {
             const freeNow = free();
             pruneDocker({ dryRun, freeGB: freeNow, emergency: freeNow < report.emergencyGB }, say);
         }
-        if (!enough()) trimSccache(dryRun, say);
+        shrinkCompilerCaches({ machine, dryRun, enough, say }, (freedGB) => {
+            simulate(freedGB);
+            if (freedGB > 0) log.open();
+        });
         // 5: under the emergency level only, Docker volumes of idle build output, before any build folder in use:
         // the incident that made this a step lost a push gate's target while a stopped stack's 23 GB target volume
         // stayed. Only until free disk is over the emergency level, like 6 and 7.

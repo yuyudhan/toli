@@ -28,6 +28,11 @@ export type CapacityConfig = {
      */
     diskSweepStaleMinutes?: number;
     /**
+     * Cap (GB) the disk keeper trims sccache's local cache to while free disk is under its floor, when that is under
+     * sccache's own cap (src/fleet/disk-caches.ts; default 10).
+     */
+    sccacheCapGB?: number;
+    /**
      * Extra build tools (beside cargo, rustc, just, ...) whose process keeps a target in use for the disk keeper,
      * e.g. a project's build queue: each entry is a program name (`my-queue`, also matching `my-queue.ts`) or words
      * the command line holds in a row (`my-tool queue`) (src/fleet/disk-scan.ts; default none).

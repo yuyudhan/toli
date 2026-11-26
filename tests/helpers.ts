@@ -108,6 +108,9 @@ export function sandbox(): Sandbox {
     stub("netbird", 'echo "netbird stub: no daemon" >&2; exit 1');
     // Never the host's Docker: the disk keeper removes unused build-cache volumes; a test stubs its own.
     stub("docker", 'echo "docker stub: no daemon" >&2; exit 1');
+    // Never the host's Go: the disk keeper cleans Go's build cache (`go clean -cache`); a test stubs its own. Exit 127
+    // reads as no go installed.
+    stub("go", 'echo "go: command not found" >&2; exit 127');
     // Never the host's free disk: a gate under the floor runs the disk keeper first and refuses (T3133), so a host short
     // of space would fail every gate test; 1 TB free of 2 TB here, and a test about low disk stubs its own df.
     stub(

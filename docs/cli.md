@@ -410,7 +410,8 @@ Budget, ageing, and retention rules: [memory.md](memory.md). `migrate` moves dat
   alerts the inbox, once per 6 hours, when free disk is under 10 GB (or the emergency level). By hand it also flags,
   never deletes, build folders and worktrees outside the clones (`flagged, not deleted:`,
   [disk.md](disk.md#builds-outside-the-clones)); `--background` (the tick's detached keeper) skips that scan.
-- `disk alert`: post that low-disk alert now, naming the biggest build folders.
+- `disk alert`: post that low-disk alert now, naming the biggest build folders and what the keeper would trim from
+  sccache and clean from Go's build cache, deleting nothing.
 - `exec` runs a prompt in headless omp on this machine and refuses one from another machine; `remote` (any form)
   refuses and points to `pick` and `delegate` ([sardars.md](sardars.md)).
 

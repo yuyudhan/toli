@@ -1,11 +1,20 @@
 // Machine-wide caches the disk keeper (src/fleet/disk.ts) shrinks after project build output: sccache's local cache
-// when it has grown past its own cap and, as its last resort, Playwright's downloaded browsers. Docker has its own
-// file (docker-prune.ts).
-import { readdirSync, rmSync } from "node:fs";
+// down to capacity.sccacheCapGB (or its own cap, when that is lower), Go's build cache whole unless a go build is
+// live and, as its last resort, Playwright's downloaded browsers. Docker has its own file (docker-prune.ts).
+import { existsSync, readdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
-import { run } from "../core/util.ts";
-import { cacheFiles } from "./disk-scan.ts";
+import { basename, isAbsolute, join } from "node:path";
+import type { Machine } from "../core/config.ts";
+import { platform, run, ToliError } from "../core/util.ts";
+import { GO_TOOL, procGoBuilds } from "./disk-proc.ts";
+import { cacheFiles, sizeGB } from "./disk-scan.ts";
+
+const GIB = 1024 ** 3;
+
+/** A cache size for the keeper's lines: GiB from 1 GiB up, else MiB. */
+function size(bytes: number): string {
+    return bytes >= GIB ? `${(bytes / GIB).toFixed(1)} GiB` : `${(bytes / 1024 ** 2).toFixed(1)} MiB`;
+}
 
 /** A browser build Playwright downloaded (`chromium-1140`, `chromium_headless_shell-1155`, `ffmpeg-1010`, ...). */
 const PLAYWRIGHT_BUILD = /^[a-z][a-z_-]*-\d+$/;
@@ -65,30 +74,126 @@ export function parseSccacheStats(text: string): SccacheStats | null {
     return { dir, bytes, maxBytes };
 }
 
+/** Default cap (GB) the disk keeper trims sccache's local cache to when free disk is under its floor. */
+export const DEFAULT_SCCACHE_CAP_GB = 10;
+
+/** `capacity.sccacheCapGB`: what sccache's local cache is trimmed to under the floor, when under its own cap. */
+export function sccacheCapGB(machine: Machine): number {
+    const raw: unknown = machine.capacity?.sccacheCapGB;
+    if (raw === undefined) return DEFAULT_SCCACHE_CAP_GB;
+    if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0)
+        throw new ToliError("config/machine.json capacity.sccacheCapGB must be a positive number");
+    return raw;
+}
+
 /**
- * When sccache's local cache is over its own cap, delete its oldest entries until it is back under. sccache treats a
- * missing entry as a cache miss, so running builds are unaffected.
+ * capacity.sccacheCapGB in GB; when it is invalid, says so and returns Infinity, so sccache keeps to its own cap.
  */
-export function trimSccache(dryRun: boolean, say: (line: string) => void): void {
+export function sccacheCap(machine: Machine, say: (line: string) => void): number {
+    try {
+        return sccacheCapGB(machine);
+    } catch (error) {
+        say(`sccache: ${error instanceof Error ? error.message : String(error)}; keeping to its own cap only`);
+        return Number.POSITIVE_INFINITY;
+    }
+}
+
+/**
+ * When sccache's local cache is over `capGB` or its own cap, whichever is lower, delete its oldest entries until it is
+ * back under. sccache treats a missing entry as a cache miss, so running builds are unaffected. Returns the GB freed
+ * (or, in a dry run, that would be).
+ */
+export function trimSccache(dryRun: boolean, capGB: number, say: (line: string) => void): number {
     const result = run(["sccache", "--show-stats"], { timeoutMs: 30_000 });
     if (result.code !== 0) {
         if (result.code !== 127) say(`sccache: skipped (show-stats exit ${result.code})`);
-        return;
+        return 0;
     }
     const stats = parseSccacheStats(result.stdout);
     if (stats === null) {
         say("sccache: skipped (no local disk cache in its stats)");
-        return;
+        return 0;
     }
-    const gib = (bytes: number): string => `${(bytes / 1024 ** 3).toFixed(1)} GiB`;
-    if (stats.bytes <= stats.maxBytes) {
-        say(`sccache: ${gib(stats.bytes)} is within its ${gib(stats.maxBytes)} cap`);
-        return;
+    const limit = Math.min(stats.maxBytes, capGB * GIB);
+    const cap =
+        limit < stats.maxBytes
+            ? `cap ${size(limit)}: capacity.sccacheCapGB; its own ${size(stats.maxBytes)}`
+            : `cap ${size(stats.maxBytes)}`;
+    if (stats.bytes <= limit) {
+        say(`sccache: ${size(stats.bytes)} is within its ${cap}`);
+        return 0;
     }
-    const { removed, total } = trimOldest(stats.dir, stats.maxBytes, dryRun);
+    const { removed, total } = trimOldest(stats.dir, limit, dryRun);
     say(
-        `${dryRun ? "would trim" : "trimmed"} sccache ${stats.dir}: ${removed} oldest entries, ${gib(stats.bytes)} -> ${gib(total)} (cap ${gib(stats.maxBytes)})`,
+        `${dryRun ? "would trim" : "trimmed"} sccache ${stats.dir}: ${removed} oldest entries, ${size(stats.bytes)} -> ${size(total)} (${cap})`,
     );
+    return Math.max(0, stats.bytes - total) / GIB;
+}
+
+/**
+ * Why Go's build cache must stay now: a go command or go toolchain tool of this account running (`<name> (pid N) is
+ * running`), or the process list unreadable; null when no go build is live.
+ */
+function liveGoBuild(): string | null {
+    if (platform() === "linux") {
+        const build = procGoBuilds()[0];
+        return build === undefined ? null : `${build.name} (pid ${build.pid}) is running`;
+    }
+    const listed = run(["ps", "-axww", "-o", "pid=,uid=,comm="], { timeoutMs: 30_000 });
+    if (listed.code !== 0) return `ps exit ${listed.code}: cannot tell whether a go build runs`;
+    const uid = String(process.getuid?.() ?? -1);
+    for (const line of listed.stdout.split("\n")) {
+        const [, pid = "", owner = "", program = ""] = /^\s*(\d+)\s+(\d+)\s+(.+?)\s*$/.exec(line) ?? [];
+        if (owner === uid && (basename(program) === "go" || GO_TOOL.test(program)))
+            return `${basename(program)} (pid ${pid}) is running`;
+    }
+    return null;
+}
+
+/**
+ * Delete Go's build cache whole with `go clean -cache` (go rebuilds what it needs), unless a go build of this account
+ * is live. A machine without go says nothing. Returns the GB freed (or, in a dry run, that would be).
+ */
+export function cleanGoCache(dryRun: boolean, say: (line: string) => void): number {
+    const located = run(["go", "env", "GOCACHE"], { timeoutMs: 30_000 });
+    if (located.code !== 0) {
+        if (located.code !== 127) say(`go build cache: skipped (go env exit ${located.code})`);
+        return 0;
+    }
+    const dir = located.stdout.trim();
+    if (!isAbsolute(dir) || !existsSync(dir)) {
+        say(`go build cache: skipped (no cache folder: GOCACHE ${dir === "" ? "unset" : dir})`);
+        return 0;
+    }
+    const live = liveGoBuild();
+    if (live !== null) {
+        say(`go build cache: skipped (${live})`);
+        return 0;
+    }
+    const freedGB = sizeGB(dir);
+    if (!dryRun) {
+        const cleaned = run(["go", "clean", "-cache"], { timeoutMs: 600_000 });
+        if (cleaned.code !== 0) {
+            const why = cleaned.timedOut ? "timed out" : `exit ${cleaned.code}`;
+            say(`go build cache: go clean -cache failed (${why}): ${cleaned.stderr.trim().split("\n")[0] ?? ""}`);
+            return 0;
+        }
+    }
+    say(`${dryRun ? "would clean" : "cleaned"} go build cache ${dir} (go clean -cache): ${size(freedGB * GIB)}`);
+    return freedGB;
+}
+
+/**
+ * The keeper's step 4: sccache trimmed to its cap, then Go's build cache cleaned, each only while free disk is not yet
+ * `enough()`; `freed` gets the GB each step freed (or, in a dry run, would).
+ */
+export function shrinkCompilerCaches(
+    keeper: { machine: Machine; dryRun: boolean; enough: () => boolean; say: (line: string) => void },
+    freed: (freedGB: number) => void,
+): void {
+    const { machine, dryRun, enough, say } = keeper;
+    if (!enough()) freed(trimSccache(dryRun, sccacheCap(machine, say), say));
+    if (!enough()) freed(cleanGoCache(dryRun, say));
 }
 
 /**

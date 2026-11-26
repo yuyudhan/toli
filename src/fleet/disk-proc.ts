@@ -2,7 +2,7 @@
 // lsof is missing: each process's working directory, executable, mapped files, open files and, for one in a
 // container, its mounts. `TOLI_PROC_DIR` points it elsewhere in tests. A process that is gone, or not ours to inspect,
 // simply reads as nothing.
-import { readdirSync, readFileSync, readlinkSync } from "node:fs";
+import { readdirSync, readFileSync, readlinkSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { procFile } from "./resources.ts";
 
@@ -87,6 +87,29 @@ export function procCargoCwds(): { pid: string; cwd: string }[] {
             return false;
         }
     });
+}
+
+/** A tool a go toolchain runs from `$GOROOT/pkg/tool/<os_arch>/` (compile, link, asm, cgo, vet, ...). */
+export const GO_TOOL = /\/pkg\/tool\/[^/]+\/[^/]+$/;
+
+/**
+ * Every running go command (`comm` go) and go toolchain tool (`exe` under a toolchain's pkg/tool) of this account:
+ * each one reads and writes Go's build cache.
+ */
+export function procGoBuilds(): { pid: string; name: string }[] {
+    const uid = process.getuid?.();
+    const builds: { pid: string; name: string }[] = [];
+    for (const pid of pids()) {
+        let name: string;
+        try {
+            if (uid !== undefined && statSync(procFile(pid)).uid !== uid) continue;
+            name = readFileSync(procFile(`${pid}/comm`), "utf8").trim();
+        } catch {
+            continue; // Gone meanwhile.
+        }
+        if (name === "go" || GO_TOOL.test(procLink(pid, "exe") ?? "")) builds.push({ pid, name });
+    }
+    return builds;
 }
 
 /**

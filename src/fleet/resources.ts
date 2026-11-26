@@ -13,20 +13,9 @@ import type { OutsideBuild } from "./outside-builds.ts";
 import { availabilityLine } from "./pick.ts";
 import { localQueue, type Queue } from "./queue.ts";
 
-/** The machine's load thresholds: CapacityConfig without the keys below, which have their own readers. */
+/** The machine's load thresholds (capacityFor); every other CapacityConfig key has a reader of its own. */
 export type Capacity = Required<
-    Omit<
-        CapacityConfig,
-        | "autoResume"
-        | "stallMinutes"
-        | "diskKeep"
-        | "diskSweepStaleMinutes"
-        | "diskBuildTools"
-        | "diskCacheVolumes"
-        | "gateStallMinutes"
-        | "buildMemoryMax"
-        | "commitHookTimeoutSeconds"
-    >
+    Pick<CapacityConfig, "maxRuns" | "maxLoadPerCpu" | "minMemAvailableMB" | "diskKeepGB" | "cargoJobs" | "buildSlots">
 >;
 
 const DEFAULT_AUTO_RESUME = 3;

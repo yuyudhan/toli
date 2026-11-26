@@ -266,9 +266,22 @@ them (never sudo)`).
 
     A dry run reads that state and applies the same rules but never writes it.
 
-4. sccache: when its local cache is over its own cap, the oldest entries until it is back under the cap. A missing
-   entry is only a cache miss. A cache at its cap is also handled on every tick, whatever the free disk (see "sccache
-   at its cap" below).
+4. Compiler caches, each reported on its own line:
+    - sccache: when its local cache is over `capacity.sccacheCapGB` (default 10) or its own cap, whichever is lower,
+      the oldest entries until it is back under, e.g.
+      `trimmed sccache <dir>: N oldest entries, 14.2 GiB -> 10.0 GiB (cap 10.0 GiB: capacity.sccacheCapGB; its own 20.0 GiB)`.
+      A missing entry is only a cache miss. A cache at its own cap is also handled on every tick, whatever the free
+      disk (see "sccache at its cap" below);
+    - Go's build cache (`go env GOCACHE`), whole, with `go clean -cache`, e.g.
+      `cleaned go build cache <dir> (go clean -cache): 28.7 GiB`; go rebuilds what it needs. Never while a go build
+      of this account is live: a running `go` command or a toolchain tool from `$GOROOT/pkg/tool/` (compile, link,
+      asm, ...), read from `/proc/<pid>/comm` and `exe` on Linux and `ps` on macOS
+      (`go build cache: skipped (go (pid N) is running)`); a long-lived `go run` keeps it too. A machine without go
+      says nothing.
+
+    With `capacity.diskKeep` false neither is touched on its own: the low-disk alert reports both, as a dry run of
+    this step (`would trim sccache ...`, `would clean go build cache ...`).
+
 5. Only under the emergency level (see 6): Docker volumes of idle build output, largest first (sizes from `docker
 system df -v`), until free space is over that level. A volume is build output only when its name says so (ends in
    `target`, as `demo_backend_target` or `app-target` do, or contains `cargo` or `node_modules`) or a container mounts
@@ -448,6 +461,7 @@ still shows up in `disk keep` and `doctor`.
     "capacity": {
         "diskKeep": true,
         "diskKeepGB": 60,
+        "sccacheCapGB": 10,
         "diskSweepStaleMinutes": 180,
         "diskBuildTools": ["my-queue"],
         "diskCacheVolumes": ["target", "node_modules", "cargo_target", "cargo_registry", "cargo_git"]
@@ -457,6 +471,9 @@ still shows up in `disk keep` and `doctor`.
 
 `diskKeep` false leaves all deleting to the lead (see above). `diskKeepGB` is the floor in GB, capped at 15% of the
 size of the volume holding toli (see the top of this page).
+`sccacheCapGB` (default 10, a positive number of GB) is what step 4 trims sccache's local cache to while free disk is
+under the floor, when sccache's own cap is higher; an invalid value is said in the keeper's lines and sccache keeps
+to its own cap.
 `diskSweepStaleMinutes` is how long an artifact in an idle target must go unused before step 1's sweep or the fallback
 sweep (see "On a full disk") deletes it (a positive number of minutes; at 1440 or more, Linux `relatime` access times
 count too).

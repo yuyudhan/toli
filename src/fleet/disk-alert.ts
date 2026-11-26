@@ -1,13 +1,15 @@
 // The low-disk alert, for a machine whose disk keeper is switched off (capacity.diskKeep false in
 // config/machine.json): toli then deletes nothing on its own. Before every jawan start and in every minute tick it
 // only reads free disk, and under the alert level (10 GB, or the keeper's emergency level when that is higher) it
-// posts one inbox item naming the biggest build folders, at most once per machine every 6 hours
-// (state/disk-alert.stamp), so the lead decides what goes. `bin/toli disk keep` by hand still frees space.
+// posts one inbox item naming the biggest build folders and what the keeper would take from the compiler caches
+// (sccache, Go's build cache), at most once per machine every 6 hours (state/disk-alert.stamp), so the lead decides
+// what goes. `bin/toli disk keep` by hand still frees space.
 import { existsSync, readFileSync } from "node:fs";
 import { loadMachine, type Machine } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
 import { now, out, writeTextAtomic } from "../core/util.ts";
 import { addInboxItem } from "../records/inbox.ts";
+import { cleanGoCache, sccacheCap, trimSccache } from "./disk-caches.ts";
 import { buildDirs, projectCheckouts, sizeGB } from "./disk-scan.ts";
 import { describe, gb, machineFloor, startDetachedDisk } from "./disk-state.ts";
 import { runBuildDirs, runWorktrees } from "./no-mistakes-runs.ts";
@@ -75,7 +77,8 @@ export function diskAlertBeforeWork(mode: "inline" | "detached", dryRun: boolean
 
 /**
  * Post the low-disk alert now, naming the biggest build folders of the project checkouts and of no-mistakes run
- * worktrees (each with its run and status); returns the inbox item's path.
+ * worktrees (each with its run and status) and, one line each, what the keeper would trim from sccache and clean from
+ * Go's build cache (a dry run of its step 4: nothing is deleted); returns the inbox item's path.
  */
 function postDiskAlert(machine: Machine): string {
     const volume = measureVolume(paths.root());
@@ -93,12 +96,24 @@ function postDiskAlert(machine: Machine): string {
         folders.length === 0
             ? "No build folders in the project checkouts or no-mistakes run worktrees."
             : `Biggest build folders:\n${folders.map((dir) => `- ${gb(dir.size)} ${dir.path} (${dir.project})`).join("\n")}`;
+    const cacheLines: string[] = [];
+    const note = (line: string): void => {
+        cacheLines.push(`- ${line}`);
+    };
+    trimSccache(true, sccacheCap(machine, note), note);
+    cleanGoCache(true, note);
+    const caches =
+        cacheLines.length === 0
+            ? "No compiler caches (sccache, Go) on this machine."
+            : `Compiler caches (reported only, nothing deleted):\n${cacheLines.join("\n")}`;
     const title = `disk low on ${machine.name}: ${gb(volume.freeGB)} free`;
     const body = [
         `Free disk on ${machine.name} is ${gb(volume.freeGB)} of ${gb(volume.totalGB)}, under ${gb(levelGB)}.`,
         "capacity.diskKeep is false, so toli deletes nothing on its own; the next alert comes 6 h after this one at the earliest.",
         "",
         listed,
+        "",
+        caches,
         "",
         "To free space: `bin/toli disk keep --dry-run` lists what the keeper would delete, `bin/toli disk keep` deletes it.",
         "This machine's disk is its own lead's job (docs/sardars.md): decide what goes; anything that is not rebuildable",
