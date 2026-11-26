@@ -55,11 +55,18 @@ working one project each have a `T12`, and the machine part keeps their branches
 `bin/toli project set <name> --task-branch "<pattern>"` names them another way, from `<project>`, `<machine>`, `<id>`
 (required) and `<slug>` around literal text (for example `shop/<machine>/<id>-<slug>`); `--task-branch none` goes
 back to the default. A task keeps the branch it was prepared on, recorded on the task. A name the pattern cannot make
-(an issue-tracker key instead of the T-id, say) is a rename in the task's workspace: `git branch -m <new name>`.
-toli follows a rename it can see (the recorded branch is gone and the checked-out branch's reflog records renaming
-it, in one step or several) and records the new name, so `bin/toli commit|push|pr --task T<n>` and
-`workspace prepare` all act on that one branch. On any other branch (a new one, not a rename) commit, push and pr
-create all refuse, so a push never sends a branch the task's commits are not on.
+(an issue-tracker key instead of the T-id, say) is a rename in the task's workspace, `git branch -m <new name>`, or a
+re-cut there, `git switch -c <new name>` (from the task's tip, or from the base with its commits cherry-picked) and
+then `git branch -d <old name>`. toli follows the branch the workspace is on and records the new name, saying so on
+stderr, so `bin/toli commit|push|pr --task T<n>` and `workspace prepare` all act on that one branch (a renamed worktree
+branch is what push sends unless `--head` says otherwise). It follows only a related branch: the recorded branch is
+gone, and the checked-out branch's reflog records renaming it (in one step or several), or the workspace's HEAD reflog
+records moving from it to the new branch, which shares history with the base and carries every commit the old branch
+had then (merged or cherry-picked). Any other branch is unrelated, and commit, push and pr create refuse it, saying
+why: a detached HEAD; a second branch while the recorded one still exists; the task's base branch, the project's
+working branch or origin's default branch; another live task's branch or one checked out in another worktree; history
+apart from the base; or a cut that drops the task's commits. So a push never sends a branch the task's commits are
+not on.
 
 A task worktree its jawan left off the task's branch, when the task is dispatched again (`bin/toli spawn --task`, the
 tick's re-dispatch of a dead jawan): a branch naming the task (a jawan's `<branch>-r2` for a second round) becomes the

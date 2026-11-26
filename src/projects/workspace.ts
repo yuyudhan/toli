@@ -12,19 +12,19 @@
 //
 // The prepared workspace is recorded on the task (`workspace` in data/backlog.json), so the verifier, `bin/toli
 // commit|push|pr --task` and `bin/toli workspace list|prune` (src/projects/workspace-command.ts) find it again,
-// following a rename of its task branch (src/projects/task-branch.ts).
+// following a rename or re-cut of its task branch (src/projects/task-branch.ts).
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
 import { currentBranch, git, gitOk, isGitRepo } from "../core/git.ts";
 import { paths } from "../core/paths.ts";
 import { addressName } from "../core/persona.ts";
-import { ToliError, withLock } from "../core/util.ts";
+import { ToliError, warn, withLock } from "../core/util.ts";
 import { loadBacklog, type Task, type TaskWorkspace, updateTask } from "../records/backlog.ts";
 import { baseBranch, baseRef, refExists } from "./base-branch.ts";
 import { excludeFromIndexing } from "./indexing.ts";
 import { findProject, type Project, projectCloneDir } from "./projects.ts";
 import { perTask } from "./strategy.ts";
-import { followMovedWorktree, followRename, namesTask, taskBranch } from "./task-branch.ts";
+import { type FollowedBranch, followBranch, followMovedWorktree, namesTask, taskBranch } from "./task-branch.ts";
 import { LIVE, refuseWhileToggled } from "./workspace-toggle.ts";
 
 /** `git status --porcelain` of a checkout: "" when clean. */
@@ -70,7 +70,7 @@ export function holdersText(holders: Task[]): string {
 function prepareBranch(project: Project, task: Task, clone: string): TaskWorkspace {
     const base = task.workspace?.base ?? baseBranch(project, clone);
     const recorded = task.workspace?.branch;
-    const branch = recorded ? followRename(clone, recorded) : taskBranch(task, project);
+    const branch = recorded ? followBranch(clone, recorded, task, project).branch : taskBranch(task, project);
     const workspace: TaskWorkspace = { strategy: "branch-per-task", path: clone, branch, base };
     const head = currentBranch(clone);
     if (head === branch) return workspace;
@@ -99,7 +99,11 @@ function prepareWorktree(project: Project, task: Task, clone: string): TaskWorks
     const base = task.workspace?.base ?? baseBranch(project, clone);
     const path = paths.taskWorktree(project.name, task.id);
     const recorded = task.workspace?.branch;
-    const branch = recorded ? (existsSync(path) ? followRename(path, recorded) : recorded) : taskBranch(task, project);
+    const branch = recorded
+        ? existsSync(path)
+            ? followBranch(path, recorded, task, project).branch
+            : recorded
+        : taskBranch(task, project);
     const workspace: TaskWorkspace = { strategy: "worktree-per-task", path, branch, base };
     if (existsSync(path)) {
         const registered = gitWorktrees(clone).find((entry) => samePath(entry.path, path));
@@ -122,18 +126,25 @@ function prepareWorktree(project: Project, task: Task, clone: string): TaskWorks
     return workspace;
 }
 
-/** The per-task branch recorded on `task`, after followRename; a followed rename is recorded on the task. */
-function followRecorded(project: string, task: Task, workspace: TaskWorkspace): string | null {
+/**
+ * The per-task branch recorded on `task`, after followBranch; a followed rename or re-cut is recorded on the task and
+ * said on stderr.
+ */
+function followRecorded(project: Project, task: Task, workspace: TaskWorkspace): FollowedBranch | null {
     if (workspace.branch === null) return null;
     const recorded = workspace.branch;
-    const branch = followRename(workspace.path, recorded);
-    if (branch !== recorded)
-        withLock(workspaceLock(project), () =>
+    const followed = followBranch(workspace.path, recorded, task, project);
+    if (followed.how !== null) {
+        withLock(workspaceLock(project.name), () =>
             updateTask(task.id, (entry) => {
-                if (entry.workspace?.branch === recorded) entry.workspace.branch = branch;
+                if (entry.workspace?.branch === recorded) entry.workspace.branch = followed.branch;
             }),
         );
-    return branch;
+        warn(
+            `toli: ${task.id}'s branch is now "${followed.branch}" (${followed.how} from "${recorded}"); recorded on the task`,
+        );
+    }
+    return followed;
 }
 
 /**
@@ -335,13 +346,13 @@ function taskFromCwd(project: string, cwd: string): string | null {
 /**
  * The checkout `bin/toli commit|push|pr` acts on: the workspace of `--task` (or of the task worktree `cwd` is in),
  * else the project clone. `branch`: the branch the checkout must be on (requireTaskBranch), when the task's per-task
- * workspace names one, following a rename of it.
+ * workspace names one, following a rename or re-cut of it; `why`: why toli did not follow the checkout's branch.
  */
 export function workDir(
     projectName: string,
     taskId: string | undefined,
     cwd: string = process.cwd(),
-): { dir: string; task: Task | null; branch: string | null } {
+): { dir: string; task: Task | null; branch: string | null; why?: string } {
     const project = findProject(projectName);
     const id = taskId?.toUpperCase() ?? taskFromCwd(project.name, resolve(cwd));
     if (id === null) return { dir: projectCloneDir(project.name), task: null, branch: null };
@@ -358,11 +369,9 @@ export function workDir(
         throw new ToliError(
             `${task.id}'s workspace ${task.workspace.path} is gone (bin/toli workspace prepare ${task.id})`,
         );
-    return {
-        dir: task.workspace.path,
-        task,
-        branch: perTask(task.workspace.strategy) ? followRecorded(project.name, task, task.workspace) : null,
-    };
+    const followed = perTask(task.workspace.strategy) ? followRecorded(project, task, task.workspace) : null;
+    const why = followed?.why ?? null;
+    return { dir: task.workspace.path, task, branch: followed?.branch ?? null, ...(why === null ? {} : { why }) };
 }
 
 /** Record the clone as the workspace of live task `id` when cloneOfLiveTask says its work is there; null otherwise. */

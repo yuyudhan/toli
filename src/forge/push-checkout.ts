@@ -18,7 +18,10 @@ import type { Task } from "../records/backlog.ts";
  * The branch `work.dir` (workDir, src/projects/workspace.ts) has checked out, refusing a detached HEAD or a task's
  * workspace on another branch than the task's own (`work.branch`).
  */
-export function requireBranch(work: { dir: string; task: Task | null; branch: string | null }, action: string): string {
+export function requireBranch(
+    work: { dir: string; task: Task | null; branch: string | null; why?: string },
+    action: string,
+): string {
     requireTaskBranch(work, true);
     const branch = currentBranch(work.dir);
     if (branch === null) throw new ToliError(`refusing to ${action}: ${work.dir} is on a detached HEAD`);

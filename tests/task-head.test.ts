@@ -57,6 +57,24 @@ describe("--head with --task", () => {
         expect(fb.box.ok(pr(["--task", "T1", "--head", "idx/camera"]), { env: fb.env })).toContain("/pull/12");
     });
 
+    test("a renamed or re-cut worktree branch is what push and pr create send, with no --head", () => {
+        for (const cut of ["rename", "re-cut"]) {
+            const fb = taskBox();
+            if (cut === "rename") fb.box.git(fb.wt, ["branch", "-m", "idx/camera"]);
+            else {
+                fb.box.git(fb.wt, ["switch", "-c", "idx/camera"]);
+                fb.box.git(fb.wt, ["branch", "-D", "toli/m1/T1-fix-camera"]);
+            }
+            const push = fb.box.toli(["push", "app", "--task", "T1"], { env: fb.env });
+            expect(push.code).toBe(0);
+            expect(push.stderr).toContain(`T1's branch is now "idx/camera"`);
+            expect(fb.box.git(fb.wt, ["ls-remote", "origin", "refs/heads/idx/camera"])).toStartWith(fb.sha);
+            expect(fb.box.git(fb.wt, ["ls-remote", "origin", "refs/heads/toli/*"])).toBe("");
+            expect(fb.box.ok(pr(["--task", "T1"]), { env: fb.env })).toContain("/pull/12");
+            expect((created(fb)[0] ?? []).slice(0, 5)).toEqual(["gh", "pr", "create", "--head", "idx/camera"]);
+        }
+    });
+
     test("a branch that does not carry the task's commits is refused, naming why", () => {
         const fb = taskBox();
         fb.box.git(fb.wt, ["branch", "elsewhere", "main"]);

@@ -118,6 +118,14 @@ one. See docs/releasing.md.
 
 ### Fixed
 
+- `bin/toli commit|push|pr --task T<n>` follow a task branch re-cut in its workspace (`git switch -c <name>`, the
+  old branch deleted after), as they already followed a rename: they act on the branch the workspace is on, record it
+  on the task and say so on stderr. They follow it only when it carries the old branch's commits (merged or
+  cherry-picked) and shares history with the base; a detached HEAD, a second branch beside the recorded one, the base
+  or working branch, another task's or worktree's branch, or a cut that drops the task's commits is still refused,
+  now with the reason. `commit --branch`, `push --task` and `pr create --task` (with or without `--head`) all resolve
+  the task's branch through that one path, so a renamed worktree branch is what they send unless `--head` says
+  otherwise (docs/projects.md "Workspace strategy", T924).
 - `bin/toli build-slot -- <command>` handing the command a project's `.env.development` (or `.env.local`,
   `.env.<NODE_ENV>`) is fixed, and now held by tests and a guard (T204, T3424): the launcher and every Bun toli starts
   already run with `--no-env-file`; new tests plant every name Bun auto-loads and run under each `NODE_ENV` through

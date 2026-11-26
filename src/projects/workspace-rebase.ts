@@ -12,7 +12,7 @@ import { baseRef, refExists } from "./base-branch.ts";
 import { excludeFromIndexing } from "./indexing.ts";
 import { findProject, type Project, projectCloneDir } from "./projects.ts";
 import { perTask } from "./strategy.ts";
-import { followRename } from "./task-branch.ts";
+import { followBranch } from "./task-branch.ts";
 import { cloneHolders, dirty, gitWorktrees, holdersText, samePath, workspaceLock } from "./workspace.ts";
 import { refuseWhileToggled } from "./workspace-toggle.ts";
 
@@ -154,7 +154,8 @@ export function rebuildWorkspace(taskId: string, onto: string): Rebuilt {
             );
         refuseWhileToggled(project, id);
         const checkout = checkoutOf(project, id, clone, recorded);
-        const from = checkout === null ? recorded.branch : followRename(checkout, recorded.branch);
+        const from =
+            checkout === null ? recorded.branch : followBranch(checkout, recorded.branch, found, project).branch;
         if (!refExists(clone, `refs/heads/${from}`))
             throw new ToliError(`${id}'s branch ${from} does not exist in projects/${project.name}`);
         const ontoRef = baseRef(clone, onto);

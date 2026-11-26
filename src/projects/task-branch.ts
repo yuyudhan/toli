@@ -1,17 +1,21 @@
 // A task's own branch under a per-task workspace strategy (src/projects/workspace.ts): its name, derived from the
-// project's `--task-branch` pattern, and a rename of it in the task's workspace (`git branch -m`, to the project's own
-// naming), which toli follows so that `bin/toli commit|push|pr --task` act on one branch and refuse any other; and a
-// task worktree a dead jawan left off that branch, which a new dispatch of the task follows or puts back (T684).
+// project's `--task-branch` pattern, and a rename (`git branch -m`) or re-cut (`git switch -c`, the old branch deleted
+// after) of it in the task's workspace, to the project's own naming, which toli follows so that `bin/toli
+// commit|push|pr --task` act on one branch and refuse any other (docs/projects.md "Workspace strategy"); and a task
+// worktree a dead jawan left off that branch, which a new dispatch of the task follows or puts back (T684).
 import { loadMachine } from "../core/config.ts";
 import { currentBranch, git, gitOk } from "../core/git.ts";
 import { addressName } from "../core/persona.ts";
 import { run, ToliError } from "../core/util.ts";
-import type { Task, TaskWorkspace } from "../records/backlog.ts";
+import { loadBacklog, type Task, type TaskWorkspace } from "../records/backlog.ts";
 import { refExists } from "./base-branch.ts";
 import type { Project } from "./projects.ts";
 import { DEFAULT_TASK_BRANCH } from "./strategy.ts";
 
 const SLUG_MAX = 40;
+
+/** The branch commit, push and pr act on; how it was followed from the recorded one; why toli did not follow. */
+export type FollowedBranch = { branch: string; how: "renamed" | "re-cut" | null; why: string | null };
 
 /**
  * A task's branch: the project's `taskBranch` pattern (DEFAULT_TASK_BRANCH when unset) with `<project>`,
@@ -34,16 +38,84 @@ export function taskBranch(task: Pick<Task, "id" | "title">, project: Pick<Proje
     return branch;
 }
 
-/**
- * `recorded`, or the branch `dir` is on when toli can see that it is `recorded` renamed (`git branch -m`, in one step
- * or several): `recorded` no longer exists and the checked-out branch's reflog records a rename from it.
- */
-export function followRename(dir: string, recorded: string): string {
-    const head = currentBranch(dir);
-    if (head === null || head === recorded || refExists(dir, `refs/heads/${recorded}`)) return recorded;
+/** Whether `head`'s reflog records renaming `recorded` to it (`git branch -m`, in one step or several). */
+function renamedFrom(dir: string, head: string, recorded: string): boolean {
     const log = git(dir, ["reflog", "show", "--format=%gs", `refs/heads/${head}`]);
     const renamed = `Branch: renamed refs/heads/${recorded} to refs/heads/`;
-    return log.code === 0 && log.stdout.split("\n").some((line) => line.startsWith(renamed)) ? head : recorded;
+    return log.code === 0 && log.stdout.split("\n").some((line) => line.startsWith(renamed));
+}
+
+/**
+ * Why `head` is not a re-cut of `recorded` (null when it is): the workspace's HEAD reflog must record moving from
+ * `recorded` to `head` (`git switch -c`), and `head` must share history with `base` and carry every commit `recorded`
+ * had at that move, merged or cherry-picked.
+ */
+function notRecut(dir: string, head: string, recorded: string, base: string | null): string | null {
+    const log = git(dir, ["reflog", "show", "--format=%H %gs", "HEAD"]);
+    const entries = log.code === 0 ? log.stdout.split("\n") : [];
+    const moved = entries.findIndex((line) => line.endsWith(` checkout: moving from ${recorded} to ${head}`));
+    const tip = moved === -1 ? undefined : entries[moved + 1]?.split(" ")[0];
+    if (tip === undefined || tip === "")
+        return `"${head}" is neither a rename of ${recorded} (git branch -m) nor cut from it in this workspace (git switch -c)`;
+    const bases = base === null ? [] : [`refs/remotes/origin/${base}`, `refs/heads/${base}`];
+    const known = bases.filter((ref) => refExists(dir, ref));
+    if (known.length > 0 && !known.some((ref) => git(dir, ["merge-base", `refs/heads/${head}`, ref]).code === 0))
+        return `"${head}" shares no history with ${base}`;
+    const cherry = git(dir, ["cherry", `refs/heads/${head}`, tip]);
+    if (cherry.code !== 0 || cherry.stdout.split("\n").some((line) => line.startsWith("+")))
+        return `"${head}" does not carry ${recorded}'s commits (its tip ${tip.slice(0, 12)} when it was re-cut), merged or cherry-picked`;
+    return null;
+}
+
+/** Why `head` belongs to someone else: another task of the project records it, or another worktree has it out. */
+function heldElsewhere(dir: string, head: string, task: Task): string | null {
+    const owner = loadBacklog().tasks.find(
+        (other) =>
+            other.id !== task.id &&
+            other.project === task.project &&
+            other.status !== "done" &&
+            other.status !== "dropped" &&
+            other.workspace?.branch === head,
+    );
+    if (owner !== undefined) return `"${head}" is ${owner.id}'s branch`;
+    const checkedOut = gitOk(dir, ["worktree", "list", "--porcelain"])
+        .split("\n")
+        .filter((line) => line === `branch refs/heads/${head}`).length;
+    return checkedOut > 1 ? `"${head}" is checked out in another worktree` : null;
+}
+
+/**
+ * The branch task `task`'s per-task workspace `dir` acts on, recorded as `recorded`. toli follows the branch the
+ * workspace is actually on when it is `recorded` renamed or re-cut; it is unrelated, and toli keeps `recorded` (and
+ * says why), when it is: a detached HEAD; a second branch while `recorded` still exists; the task's base branch, the
+ * project's working branch or origin's default branch; another live task's branch or one checked out in another
+ * worktree; neither a rename of `recorded` nor cut from it in this workspace; history apart from the base; or a cut
+ * that drops commits `recorded` had.
+ */
+export function followBranch(
+    dir: string,
+    recorded: string,
+    task: Task,
+    project: Pick<Project, "branch" | "baseBranch">,
+): FollowedBranch {
+    const head = currentBranch(dir);
+    if (head === recorded) return { branch: recorded, how: null, why: null };
+    const stay = (why: string): FollowedBranch => ({ branch: recorded, how: null, why });
+    if (head === null) return stay("a detached HEAD is no branch to commit on");
+    if (refExists(dir, `refs/heads/${recorded}`))
+        return stay(
+            `"${recorded}" still exists, so "${head}" is a second branch beside it, not a rename or re-cut of it`,
+        );
+    const base = task.workspace?.base ?? null;
+    const originHead = git(dir, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]);
+    const fixed = [base, project.branch, project.baseBranch, originHead.stdout.trim().replace(/^origin\//, "")];
+    if (fixed.includes(head))
+        return stay(`"${head}" is the project's base or working branch, which task work never commits on`);
+    const held = heldElsewhere(dir, head, task);
+    if (held !== null) return stay(held);
+    if (renamedFrom(dir, head, recorded)) return { branch: head, how: "renamed", why: null };
+    const why = notRecut(dir, head, recorded, base);
+    return why === null ? { branch: head, how: "re-cut", why: null } : stay(why);
 }
 
 /** Whether `branch` names task `id` as a whole token (`shop/m1/T375-e2e`, `t375`, never `T3750`). */
@@ -96,13 +168,14 @@ export function followMovedWorktree(
  * (push and pr) adds the other way out: `--head <the branch it is on>`, for a branch that carries the task's commits.
  */
 export function requireTaskBranch(
-    target: { dir: string; task: Task | null; branch: string | null },
+    target: { dir: string; task: Task | null; branch: string | null; why?: string },
     headFlag = false,
 ): void {
     if (target.branch === null) return;
     const actual = currentBranch(target.dir);
     if (actual === target.branch) return;
     const id = target.task?.id ?? "the task";
+    const why = target.why ? ` and toli does not follow it there: ${target.why}` : "";
     const flag =
         headFlag && actual !== null
             ? ` To push or open the pull request from "${actual}" instead, name it on both: push --task ${id} --head ` +
@@ -110,8 +183,9 @@ export function requireTaskBranch(
             : "";
     throw new ToliError(
         `refusing: ${target.dir} is on ${actual === null ? "a detached HEAD" : `"${actual}"`}, but ${id}'s branch is ` +
-            `"${target.branch}"; commit, push and pr act only on it. Switch back (git -C ${target.dir} switch ` +
-            `${target.branch}), or rename the task's branch itself (git -C ${target.dir} branch -m ${target.branch} ` +
-            `<name>), which toli follows.${flag} Else ask ${addressName()}.`,
+            `"${target.branch}"${why}; commit, push and pr act only on it. Switch back (git -C ${target.dir} switch ` +
+            `${target.branch}), then keep it, rename it (git -C ${target.dir} branch -m <name>) or re-cut it ` +
+            `(git -C ${target.dir} switch -c <name>, then git -C ${target.dir} branch -d ${target.branch}); toli ` +
+            `follows a rename or re-cut.${flag} Else ask ${addressName()}.`,
     );
 }
