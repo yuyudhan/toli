@@ -28,20 +28,16 @@ import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { Args } from "../core/args.ts";
 import { currentBranch, git, gitOk, gitPaths, headSha } from "../core/git.ts";
 import { paths } from "../core/paths.ts";
-import { addressName } from "../core/persona.ts";
 import { out, ToliError, warn } from "../core/util.ts";
-import { DEVELOP_BRANCH } from "../release/release.ts";
 import { activeRuntime, syncRuntime } from "../release/runtime.ts";
-import { refExists } from "./base-branch.ts";
+import { commitTarget } from "./commit-branch.ts";
 import { buildCommit } from "./commit-build.ts";
 import { type HookLimit, hookLimit } from "./commit-hooks.ts";
 import { adoptsMerge } from "./commit-merge.ts";
 import { syncCommittedWorktree } from "./commit-worktree.ts";
 import { type CheckCover, type CommitCheck, commitCheck, coverText } from "./project-check.ts";
-import { findProject, projectCloneDir, toliSelfCheckout } from "./projects.ts";
-import { perTask } from "./strategy.ts";
-import { requireTaskBranch } from "./task-branch.ts";
-import { samePath, workDir } from "./workspace.ts";
+import { projectCloneDir, toliSelfCheckout } from "./projects.ts";
+import { samePath } from "./workspace.ts";
 
 // Word boundaries keep human sign-offs such as "<dev@gmail.com>" (contains "ai") intact.
 const AI_TRAILER = /^(Co-authored-by|Co-Authored-By|Generated-by|Signed-off-by: .*\b(Claude|GPT|AI|omp|Oh My Pi)\b).*/i;
@@ -56,6 +52,11 @@ export function stripAiTrailers(message: string): string {
 export type CommitRequest = {
     /** The checkout to commit in; its checked-out branch moves. */
     dir: string;
+    /**
+     * The branch the checkout was checked to be on (commitTarget): the commit is refused when `dir` has moved to another
+     * one since, instead of landing there.
+     */
+    branch?: string;
     /** Paths (relative to `dir`) whose working-tree state is committed whole, deletions included. */
     paths: string[];
     /** Unified diffs (`git diff` output) whose hunks are committed, applied in order; the working tree is not read for them. */
@@ -114,6 +115,10 @@ function attemptCommit(
     const { dir } = request;
     const branch = currentBranch(dir);
     if (branch === null) throw new ToliError(`refusing: ${dir} is on a detached HEAD; commit on a branch`);
+    if (request.branch !== undefined && branch !== request.branch)
+        throw new ToliError(
+            `refusing: ${dir} is on "${branch}", but the commit was for "${request.branch}" (the checkout moved); nothing was committed`,
+        );
     const ref = `refs/heads/${branch}`;
     const parent = headSha(dir, ref);
     const { sha, subject, files, merge, amended, kept, patched, check } = buildCommit(request, parent, branch, adopted);
@@ -248,57 +253,6 @@ export function safeCommit(request: CommitRequest, hooks: CommitHooks = {}): Com
     );
 }
 
-/** Refuse when the project has a fixed working branch and the clone is on another one (or detached). */
-function requireWorkingBranch(name: string, dir: string): void {
-    const expected = findProject(name).branch;
-    if (!expected) return;
-    const actual = currentBranch(dir);
-    if (actual === expected) return;
-    throw new ToliError(
-        `refusing: projects/${name} is on ${actual === null ? "a detached HEAD" : `"${actual}"`}, but its working branch is "${expected}". ` +
-            `If this work belongs on "${expected}", switch first (git -C ${dir} switch ${expected}, only with a clean tree); ` +
-            `otherwise ask ${addressName()}, and change the setting only on their word (bin/toli project set ${name} --branch <b>|none).`,
-    );
-}
-
-/**
- * The checkout to commit in. `toli` (when no registered project has that name) is toli's own checkout, committing
- * on `develop` when it exists. Per-task strategies commit only on the task's own branch, in its workspace (`--task`,
- * or run from inside the task's worktree), or in the clone for a task recorded there (pinned with `workspace prepare
- * --same-branch`); same-branch work keeps the fixed-branch check on the clone.
- */
-function commitDir(name: string, taskId: string | undefined): string {
-    const root = toliSelfCheckout(name);
-    if (root !== null) {
-        const branch = currentBranch(root);
-        if (branch === null)
-            throw new ToliError(
-                "refusing: toli's checkout is on a detached HEAD (a release install), which commits move nowhere; " +
-                    'produce a patch for the development machine instead: bin/toli commit toli --patch-out <file> -m "<message>" -- <paths>. ' +
-                    "It leaves HEAD, the branches and the runtime alone (docs/development.md, release installs).",
-            );
-        if (refExists(root, `refs/heads/${DEVELOP_BRANCH}`) && branch !== DEVELOP_BRANCH)
-            throw new ToliError(
-                `refusing: toli's checkout is on "${branch}"; toli's own work lands on ${DEVELOP_BRANCH}`,
-            );
-        return root;
-    }
-    const target = workDir(name, taskId);
-    if (target.branch !== null) {
-        requireTaskBranch(target);
-        return target.dir;
-    }
-    const workspace = findProject(name).workspace;
-    if (perTask(workspace) && target.task?.workspace?.strategy !== "same-branch")
-        throw new ToliError(
-            `refusing: ${name} uses ${workspace}, so commits go on a task branch: pass --task <T-id> ` +
-                `(its workspace is prepared by bin/toli spawn --task or bin/toli workspace prepare <T-id>; ` +
-                `a task pinned to the clone, on ${addressName()}'s word, commits there: bin/toli workspace prepare <T-id> --same-branch)`,
-        );
-    requireWorkingBranch(name, target.dir);
-    return target.dir;
-}
-
 /** Write `exported` to `file` and its sha256 (`sha256sum` format) to `<file>.sha256`, and say what was written. */
 function writePatch(exported: PatchExport, file: string): void {
     const sha256 = createHash("sha256").update(exported.patch).digest("hex");
@@ -312,24 +266,29 @@ function writePatch(exported: PatchExport, file: string): void {
 }
 
 /**
- * `toli commit <project> [--task T<n>] -m "<message>"... [--merge <ref> [--resolved]] [--patch <file>]...
- * [--allow-revert <sha>]... [--patch-out <file>] [-- <path>...]`; repeated `-m` values become separate paragraphs, as
- * with `git commit`, and repeated `--patch` files all apply, in the order given. `--patch-out` (toli's own checkout
- * only) writes the commit as `git format-patch` text to `<file>`, with its sha256 in `<file>.sha256`, instead of
- * committing.
+ * `toli commit <project> [--task T<n>] [--branch <b>] -m "<message>"... [--merge <ref> [--resolved]] [--patch
+ * <file>]... [--allow-revert <sha>]... [--patch-out <file>] [-- <path>...]`; repeated `-m` values become separate
+ * paragraphs, as with `git commit`, and repeated `--patch` files all apply, in the order given. `--branch` names the
+ * branch the checkout must be on (commitTarget). `--patch-out` (toli's own checkout only) writes the commit as `git
+ * format-patch` text to `<file>`, with its sha256 in `<file>.sha256`, instead of committing.
  */
 export function commitCommand(argv: string[]): void {
     const args = new Args(argv, {
         booleans: ["resolved"],
-        values: ["message", "task", "patch", "allow-revert", "merge", "patch-out"],
+        values: ["message", "task", "branch", "patch", "allow-revert", "merge", "patch-out"],
     });
     args.maxPositional(1);
     const name = args.pos(0, "project");
     const patchOut = args.str("patch-out");
+    const named = args.str("branch");
     const toliRoot = patchOut === undefined ? null : toliSelfCheckout(name);
     if (patchOut !== undefined && toliRoot === null)
         throw new ToliError("--patch-out is for toli's own checkout: bin/toli commit toli --patch-out <file> ...");
-    const dir = toliRoot ?? commitDir(name, args.str("task"));
+    if (patchOut !== undefined && named !== undefined)
+        throw new ToliError("--patch-out builds on HEAD: drop --branch (the patch names no branch; git am applies it)");
+    const target: { dir: string; branch?: string } =
+        toliRoot === null ? commitTarget(name, args.str("task"), named) : { dir: toliRoot };
+    const { dir } = target;
     const paragraphs = args.all("message");
     if (paragraphs.length === 0) throw new ToliError('commit needs -m "<message>"');
     const message = stripAiTrailers(paragraphs.join("\n\n"));
@@ -341,6 +300,7 @@ export function commitCommand(argv: string[]): void {
     const check = commitCheck(name, args.str("task"), patchOut === undefined && merge === undefined);
     const request: CommitRequest = {
         dir,
+        ...(target.branch === undefined ? {} : { branch: target.branch }),
         paths: args.rest.filter((file) => file !== ""),
         patches,
         ...(merge === undefined ? {} : { merge }),

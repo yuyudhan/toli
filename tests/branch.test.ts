@@ -70,6 +70,7 @@ describe("fixed working branch", () => {
                 branch: null,
                 baseBranch: null,
                 taskBranch: null,
+                releaseBranches: null,
                 workspace: "branch-per-task",
                 standing: { push: false, pr: false },
                 liveStack: false,

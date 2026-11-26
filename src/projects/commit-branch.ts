@@ -1,0 +1,191 @@
+// The branch `bin/toli commit` lands on (src/projects/commit.ts): the project's working branch or the task's own, and
+// besides them the branch `--branch <b>` names when the checkout is on it, the running task's own branch (the
+// project's task-branch pattern, or `toli/<id>-*`), and the project's declared release-branch patterns (`project set
+// --release-branches`). The default branch stays refused to those three unless the project's mode commits straight to
+// it.
+import { currentBranch } from "../core/git.ts";
+import { addressName } from "../core/persona.ts";
+import { run, ToliError } from "../core/util.ts";
+import { DEVELOP_BRANCH, RELEASE_BRANCH } from "../release/release.ts";
+import { originDefault, refExists } from "./base-branch.ts";
+import { findProject, type Project, toliSelfCheckout } from "./projects.ts";
+import { DEFAULT_TASK_BRANCH, perTask } from "./strategy.ts";
+import { requireTaskBranch } from "./task-branch.ts";
+import { workDir } from "./workspace.ts";
+
+/** The task-branch shape toli has always recognised besides the project's own pattern. */
+const PLAIN_TASK_BRANCH = "toli/<id>-<slug>";
+
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** `--branch <b>`: refuse an invalid name, a detached HEAD, and a checkout on any branch but `<b>`. */
+function requireNamedBranch(dir: string, actual: string | null, named: string): void {
+    if (run(["git", "check-ref-format", "--branch", named]).code !== 0)
+        throw new ToliError(`--branch "${named}" is not a valid branch name`);
+    if (actual === named) return;
+    throw new ToliError(
+        `refusing: ${dir} is on ${actual === null ? "a detached HEAD" : `"${actual}"`}, but --branch names "${named}": ` +
+            `commit from the branch it names (git -C ${dir} switch ${named}, only with a clean tree), ` +
+            "or name the branch the work is on",
+    );
+}
+
+/**
+ * Whether `branch` is task `id`'s own branch: the project's task-branch pattern (DEFAULT_TASK_BRANCH when unset) or
+ * `toli/<id>-<slug>`, with any machine and slug, this project's name and exactly this id.
+ */
+function isTaskBranchOf(branch: string, id: string, project: Pick<Project, "name" | "taskBranch">): boolean {
+    const parts: Record<string, string> = {
+        project: escapeRegExp(project.name),
+        machine: "[^/]+",
+        id: escapeRegExp(id.toUpperCase()),
+        slug: ".+",
+    };
+    return [project.taskBranch ?? DEFAULT_TASK_BRANCH, PLAIN_TASK_BRANCH].some((pattern) => {
+        const source = pattern
+            .split(/(<(?:project|machine|id|slug)>)/)
+            .map((piece) => {
+                const part = /^<(project|machine|id|slug)>$/.exec(piece)?.[1];
+                return part === undefined ? escapeRegExp(piece) : (parts[part] ?? "");
+            })
+            .join("");
+        return new RegExp(`^${source}$`).test(branch);
+    });
+}
+
+/** A `--release-branches` glob as a regular expression: `*` matches any run of characters (`/` included), `?` one. */
+function globRegExp(pattern: string): RegExp {
+    const source = pattern
+        .split("")
+        .map((char) => (char === "*" ? ".*" : char === "?" ? "." : escapeRegExp(char)))
+        .join("");
+    return new RegExp(`^${source}$`);
+}
+
+/** Whether `branch` matches one of the project's declared release-branch patterns. */
+function isReleaseBranch(branch: string, patterns: readonly string[] | undefined): boolean {
+    return (patterns ?? []).some((pattern) => globRegExp(pattern).test(branch));
+}
+
+/**
+ * `project set --release-branches`: comma-separated globs (`release/*,hotfix-*`), each a valid branch name once its
+ * wildcards are filled in; or `none` (null) to clear them.
+ */
+export function parseReleaseBranches(value: string | undefined): string[] | null | undefined {
+    if (value === undefined) return undefined;
+    if (value === "none") return null;
+    const patterns = value
+        .split(",")
+        .map((pattern) => pattern.trim())
+        .filter((pattern) => pattern !== "");
+    if (patterns.length === 0)
+        throw new ToliError('--release-branches needs one or more comma-separated patterns (release/*), or "none"');
+    for (const pattern of patterns)
+        if (run(["git", "check-ref-format", "--branch", pattern.replace(/[*?]/g, "x")]).code !== 0)
+            throw new ToliError(`--release-branches pattern "${pattern}" is not a valid branch name pattern`);
+    return [...new Set(patterns)];
+}
+
+/**
+ * Refuse `branch` when it is `main` or origin's default branch, the project delivers through pull requests (any mode
+ * but `commit`) and it is not the project's own fixed working branch: that work reaches it by a reviewed merge.
+ */
+function requireNotDefaultBranch(project: Project, dir: string, branch: string): void {
+    if (project.mode === "commit" || branch === project.branch) return;
+    if (branch !== "main" && branch !== originDefault(dir)) return;
+    throw new ToliError(
+        `refusing: "${branch}" is ${project.name}'s default branch and ${project.name} delivers through pull requests ` +
+            `(mode=${project.mode}), so work reaches it by a merge, not a commit: commit on the task or piece branch ` +
+            `instead (git -C ${dir} switch <b>, then --branch <b>); only the user changes the mode (bin/toli project ` +
+            `set ${project.name} --mode commit)`,
+    );
+}
+
+/** Refuse when the project has a fixed working branch and the clone is on another branch. */
+function requireWorkingBranch(project: Project, dir: string, actual: string): void {
+    const expected = project.branch;
+    if (!expected || actual === expected) return;
+    throw new ToliError(
+        `refusing: projects/${project.name} is on "${actual}", but its working branch is "${expected}". ` +
+            `If this work belongs on "${expected}", switch first (git -C ${dir} switch ${expected}, only with a clean tree); ` +
+            `if your brief names "${actual}" as this work's branch, pass --branch ${actual}; ` +
+            `otherwise ask ${addressName()}, and change the setting only on their word (bin/toli project set ${project.name} --branch <b>|none).`,
+    );
+}
+
+/** The checkout to commit in and the branch it was checked to be on (CommitRequest.branch). */
+export type CommitTarget = { dir: string; branch: string };
+
+/** toli's own checkout: on `develop` when it exists, or on the branch `named` (`--branch`) except RELEASE_BRANCH. */
+function selfCommitTarget(root: string, named: string | undefined): CommitTarget {
+    const branch = currentBranch(root);
+    if (branch === null)
+        throw new ToliError(
+            "refusing: toli's checkout is on a detached HEAD (a release install), which commits move nowhere; " +
+                'produce a patch for the development machine instead: bin/toli commit toli --patch-out <file> -m "<message>" -- <paths>. ' +
+                "It leaves HEAD, the branches and the runtime alone (docs/development.md, release installs).",
+        );
+    if (named !== undefined) {
+        requireNamedBranch(root, branch, named);
+        if (named === RELEASE_BRANCH)
+            throw new ToliError(
+                `refusing: --branch ${named}: toli's ${RELEASE_BRANCH} moves only at a release (just release); toli's own work lands on ${DEVELOP_BRANCH}`,
+            );
+        return { dir: root, branch };
+    }
+    if (refExists(root, `refs/heads/${DEVELOP_BRANCH}`) && branch !== DEVELOP_BRANCH)
+        throw new ToliError(
+            `refusing: toli's checkout is on "${branch}"; toli's own work lands on ${DEVELOP_BRANCH} ` +
+                `(git -C ${root} switch ${DEVELOP_BRANCH}); if your brief names "${branch}" as this work's branch, pass --branch ${branch}`,
+        );
+    return { dir: root, branch };
+}
+
+/**
+ * The checkout to commit in. `toli` (when no registered project has that name) is toli's own checkout, committing
+ * on `develop` when it exists. `--branch <b>` (`named`) commits on `<b>` when the checkout is on it, whatever the
+ * working branch or strategy, except a project's default branch unless its mode is `commit`. Without
+ * it, per-task strategies commit only on the task's own branch, in its workspace (`--task`, or run from inside the
+ * task's worktree), or in the clone for a task recorded there (pinned with `workspace prepare --same-branch`) or for
+ * the running task (`--task` or TOLI_TASK) whose branch the clone is on; a branch matching the project's declared
+ * release-branch patterns is accepted too; same-branch work keeps the fixed-branch check on the clone. A detached HEAD
+ * is always refused.
+ */
+export function commitTarget(name: string, taskId: string | undefined, named: string | undefined): CommitTarget {
+    const root = toliSelfCheckout(name);
+    if (root !== null) return selfCommitTarget(root, named);
+    const target = workDir(name, taskId);
+    const project = findProject(name);
+    const actual = currentBranch(target.dir);
+    if (named !== undefined) {
+        requireNamedBranch(target.dir, actual, named);
+        requireTaskBranch(target);
+        requireNotDefaultBranch(project, target.dir, named);
+        return { dir: target.dir, branch: named };
+    }
+    if (target.branch !== null) {
+        requireTaskBranch(target);
+        return { dir: target.dir, branch: target.branch };
+    }
+    if (actual === null)
+        throw new ToliError(
+            `refusing: ${target.dir} is on a detached HEAD, where a commit moves no branch: switch to the branch this ` +
+                `work belongs on (git -C ${target.dir} switch <b>, only with a clean tree), then pass --branch <b> ` +
+                `unless it is ${name}'s working branch`,
+        );
+    const running = taskId ?? process.env.TOLI_TASK ?? "";
+    if (running !== "" && isTaskBranchOf(actual, running, project)) return { dir: target.dir, branch: actual };
+    if (isReleaseBranch(actual, project.releaseBranches)) {
+        requireNotDefaultBranch(project, target.dir, actual);
+        return { dir: target.dir, branch: actual };
+    }
+    if (perTask(project.workspace) && target.task?.workspace?.strategy !== "same-branch")
+        throw new ToliError(
+            `refusing: ${name} uses ${project.workspace}, so commits go on a task branch: pass --task <T-id> ` +
+                `(its workspace is prepared by bin/toli spawn --task or bin/toli workspace prepare <T-id>; ` +
+                `a task pinned to the clone, on ${addressName()}'s word, commits there: bin/toli workspace prepare <T-id> --same-branch); ` +
+                `if your brief names "${actual}", the branch the clone is on, pass --branch ${actual}`,
+        );
+    requireWorkingBranch(project, target.dir, actual);
+    return { dir: target.dir, branch: actual };
+}

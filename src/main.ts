@@ -60,7 +60,7 @@ const USAGE = `usage: bin/toli <command> [args]
   project ensure <name> <git-url> [--mode commit|pr|no-mistakes]
   project link <name> <path> [--mode commit|pr|no-mistakes]
   project list [--json] | path <name> | check <name> [--task T<n>] [--json]
-  project set <name> [--mode <m>] [--branch <b>|none] [--base-branch <b>|none] [--task-branch <pattern>|none]
+  project set <name> [--mode <m>] [--branch <b>|none] [--base-branch <b>|none] [--task-branch <pattern>|none] [--release-branches <glob>[,<glob>...]|none]
               [--forge github|gitlab|bitbucket|none] [--forge-host <h>|none] [--workspace same-branch|branch-per-task|worktree-per-task] [--standing-push yes|no]
               [--standing-pr yes|no] [--live-stack yes|no] [--role full|verify-only] [--release-priority yes|no] [--slot-at-heavy-step yes|no]
               [--hook-timeout <seconds>|none|default] [--check <command>|none] [--catch-up yes|no|default] [--catch-up-checks <command>|none] [--catch-up-push yes|no]
@@ -85,7 +85,7 @@ const USAGE = `usage: bin/toli <command> [args]
   share receive (JSON on stdin)
   lead install|uninstall | status [--json] | run [--once] | attach | full [--reason "..."] [--until 30m|2h|<time>] | full --clear|--status | decline [<project> [--clear]] [--json] | rail [on|off] [--project <p>]... [--json]
   needs [--json] | needs --table [--batch <n>] [--size <n>]
-  commit <project> [--task T<n>] -m "<message>"... [--merge <ref> [--resolved]] [--patch <file>]... [--allow-revert <sha>]... [--patch-out <file>] [-- <path>...]
+  commit <project> [--task T<n>] [--branch <b>] -m "<message>"... [--merge <ref> [--resolved]] [--patch <file>]... [--allow-revert <sha>]... [--patch-out <file>] [-- <path>...]
     (--resolved -- [<conflicted paths>] [<merged paths you fix>]: fixes land in the merge, as Merge-amended: trailers; a clean merge too)
   catch-up scan [<project>] [--no-fetch] | merge <project> --tag <vX.Y.Z> [--task T<n>] [--json] | undo <project> --branch <b> --merge <sha>
   branch <project> <branch>

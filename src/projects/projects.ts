@@ -38,6 +38,8 @@ export type HookTimeout = number | "none";
  * With a per-task strategy, `branch` is the base branch task branches start from and PR/MRs target, unless
  * `baseBranch` names another (a project whose fixed `branch` is a release branch, its tasks starting from main), and
  * `taskBranch` the pattern a task's branch is named by (DEFAULT_TASK_BRANCH, src/projects/strategy.ts, when unset).
+ * `releaseBranches`: globs (`release/*`) naming the project's release branches, which `toli commit` accepts besides the
+ * working branch (src/projects/commit-branch.ts).
  * `liveStack`: the project runs in live-stack mode (docs/projects.md "Live-stack mode"): its jawans code in the one
  * shared checkout against the machine's running dev stack, which rebuilds on every save, instead of building
  * themselves.
@@ -77,6 +79,7 @@ export type Project = {
     workspaceToggle?: { from: Workspace; at: string };
     standing?: Standing;
     taskBranch?: string;
+    releaseBranches?: string[];
     liveStack?: true;
     duringBuilds?: { pause: string[]; stop: string[] };
     role?: "verify-only";
@@ -117,6 +120,7 @@ export function loadProjects(): Project[] {
             workspaceToggle,
             standing,
             taskBranch,
+            releaseBranches,
             liveStack,
             duringBuilds,
             role,
@@ -145,6 +149,7 @@ export function loadProjects(): Project[] {
             ...(workspaceToggle && isWorkspace(workspaceToggle.from) ? { workspaceToggle } : {}),
             ...(standing ? { standing: { push: standing.push === true, pr: standing.pr === true } } : {}),
             ...(taskBranch ? { taskBranch } : {}),
+            ...(Array.isArray(releaseBranches) && releaseBranches.length > 0 ? { releaseBranches } : {}),
             ...(liveStack === true ? { liveStack: true as const } : {}),
             ...(duringBuilds ? { duringBuilds } : {}),
             ...(role === "verify-only" ? { role } : {}),

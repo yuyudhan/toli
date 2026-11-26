@@ -1,9 +1,11 @@
 // `bin/toli project set`: record the user's delivery, base branch, forge, workspace strategy, task-branch pattern,
-// standing-grant, live-stack, role, release-priority, slot-at-heavy-step, commit-hook time-limit, build check, release
-// catch-up, landing (integration branch, rail, PR only) answers and the dev-stack containers heavy builds pause or stop.
+// release-branch patterns, standing-grant, live-stack, role, release-priority, slot-at-heavy-step, commit-hook
+// time-limit, build check, release catch-up, landing (integration branch, rail, PR only) answers and the dev-stack
+// containers heavy builds pause or stop.
 import { Args } from "../core/args.ts";
 import { addressName } from "../core/persona.ts";
 import { now, out, ToliError, withLock } from "../core/util.ts";
+import { parseReleaseBranches } from "./commit-branch.ts";
 import { parseHookTimeout } from "./commit-hooks.ts";
 import { overrideLabels } from "./list.ts";
 import { loadProjects, type Project, parseMode, updateProjects } from "./projects.ts";
@@ -73,6 +75,7 @@ function setAll(args: Args): void {
         "branch",
         "base-branch",
         "task-branch",
+        "release-branches",
         "forge",
         "forge-host",
         "standing-push",
@@ -115,6 +118,7 @@ export function projectSetCommand(argv: string[]): void {
             "branch",
             "base-branch",
             "task-branch",
+            "release-branches",
             "forge",
             "forge-host",
             "workspace",
@@ -147,6 +151,7 @@ export function projectSetCommand(argv: string[]): void {
     const branch = parseBranch(args.str("branch"));
     const base = parseBaseBranch(args.str("base-branch"));
     const taskBranch = parseTaskBranchPattern(args.str("task-branch"));
+    const releaseBranches = parseReleaseBranches(args.str("release-branches"));
     const forge = parseForge(args.str("forge"));
     const forgeHost = parseForgeHost(args.str("forge-host"));
     const workspaceValue = args.str("workspace");
@@ -176,6 +181,7 @@ export function projectSetCommand(argv: string[]): void {
             branch,
             base,
             taskBranch,
+            releaseBranches,
             forge,
             forgeHost,
             workspace,
@@ -199,7 +205,8 @@ export function projectSetCommand(argv: string[]): void {
         ].every((value) => value === undefined)
     )
         throw new ToliError(
-            "nothing to set: pass --mode <m>, --branch <b>|none, --base-branch <b>|none, --task-branch <pattern>|none, --forge <f>|none, " +
+            "nothing to set: pass --mode <m>, --branch <b>|none, --base-branch <b>|none, --task-branch <pattern>|none, " +
+                "--release-branches <glob>[,<glob>...]|none, --forge <f>|none, " +
                 "--forge-host <h>|none, --workspace <s>, --standing-push yes|no, --standing-pr yes|no, " +
                 "--live-stack yes|no, --role full|verify-only, --release-priority yes|no, " +
                 "--slot-at-heavy-step yes|no, --pause-during-builds <names>|none, --stop-during-builds <names>|none, " +
@@ -221,6 +228,8 @@ export function projectSetCommand(argv: string[]): void {
             else if (base !== undefined) project.baseBranch = base;
             if (taskBranch === null) delete project.taskBranch;
             else if (taskBranch !== undefined) project.taskBranch = taskBranch;
+            if (releaseBranches === null) delete project.releaseBranches;
+            else if (releaseBranches !== undefined) project.releaseBranches = releaseBranches;
             if (forge === null) delete project.forge;
             else if (forge !== undefined) project.forge = forge;
             if (forgeHost === null) delete project.forgeHost;

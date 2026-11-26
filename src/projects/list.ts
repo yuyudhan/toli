@@ -8,7 +8,7 @@ import { loadProjects, type Project } from "./projects.ts";
 import { standingText } from "./strategy.ts";
 
 /**
- * `branch=`, `base-branch=`, `task-branch=`, `forge=`, `forge-host=`, `standing=`, `live-stack=`,
+ * `branch=`, `base-branch=`, `task-branch=`, `release-branches=`, `forge=`, `forge-host=`, `standing=`, `live-stack=`,
  * `pause-during-builds=`, `stop-during-builds=`, `role=`, `release-priority=`, `slot-at-heavy-step=`, `hook-timeout=`,
  * `check=`, `catch-up=`, `catch-up-checks=`, `catch-up-push=`, `catch-up-trailer=`, `integration-branch=`, `rail=`,
  * `pr-only=` labels for the fields set. A container set both ways is listed as stopped only, as builds treat it.
@@ -20,6 +20,7 @@ export function overrideLabels(project: Project): string[] {
         ...(project.branch ? [`branch=${project.branch}`] : []),
         ...(project.baseBranch ? [`base-branch=${project.baseBranch}`] : []),
         ...(project.taskBranch ? [`task-branch=${project.taskBranch}`] : []),
+        ...(project.releaseBranches ? [`release-branches=${project.releaseBranches.join(",")}`] : []),
         ...(project.forge ? [`forge=${project.forge}`] : []),
         ...(project.forgeHost ? [`forge-host=${project.forgeHost}`] : []),
         ...(project.standing ? [`standing=${standingText(project.standing)}`] : []),
@@ -54,6 +55,7 @@ export function projectListCommand(argv: string[]): void {
                 branch: entry.branch ?? null,
                 baseBranch: entry.baseBranch ?? null,
                 taskBranch: entry.taskBranch ?? null,
+                releaseBranches: entry.releaseBranches ?? null,
                 standing: entry.standing ?? { push: false, pr: false },
                 liveStack: entry.liveStack === true,
                 duringBuilds: entry.duringBuilds ?? { pause: [], stop: [] },

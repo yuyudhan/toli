@@ -119,7 +119,8 @@ toli itself never uses worktrees.
   file) and Time Machine (the sticky exclusion attribute `tmutil addexclusion` sets), so each worktree's `target/`,
   `node_modules/` and `dist/` are never indexed or backed up. A failed exclusion only warns.
 - `bin/toli commit|push|pr create <project> --task T<n>` act in the task's workspace (commands run from inside a
-  task worktree find it themselves). Per-task projects refuse a commit without `--task`.
+  task worktree find it themselves). Per-task projects refuse a commit without `--task`, except on a branch
+  [Committing on another branch](#committing-on-another-branch) accepts.
 - A release train on a per-task project: its one long-lived task works in the clone on the project's fixed
   `--branch` (a nightly or release branch) while every other task gets its own task branch.
   `bin/toli workspace prepare T<n> --same-branch` (on the user's word) pins that task to the clone, whatever the
@@ -158,6 +159,25 @@ For shop, `bin/toli spawn --task T42 ...` creates `projects/.worktrees/shop/T42`
 `toli/T42-<slug>` from `main`; after verification the verifier holds T42 asking to push and open the MR, and on the
 user's word a jawan runs `bin/toli push shop --task T42 --word "<the user's word>"` and
 `bin/toli pr create shop --task T42 ...`. Without `--word` or a standing push grant, `bin/toli push` refuses.
+
+### Committing on another branch
+
+`bin/toli commit` lands on the project's working branch (or, under a per-task strategy, the task's own branch), and
+on three more without a `project set --branch` round trip or a plain `git commit`:
+
+- `--branch <b>`: the branch a brief names (a release branch, a per-task piece branch). The checkout must already be
+  on `<b>`; the flag works with `--task` (where `<b>` must also be the task's branch) and `--merge`.
+- The running task's own branch: the clone on the task's branch by the project's `--task-branch` pattern, any
+  machine, or `toli/<T-id>-<slug>`, for the task `--task` names or the jawan runs for; another task's branch stays
+  refused.
+- A release branch the project declares: `bin/toli project set <name> --release-branches "release/*,hotfix-*"`
+  (globs; `*` matches any run of characters, `/` included; `none` clears them).
+
+Still refused: a checkout on any other branch, or one that switched branch between the check and the commit; a
+detached HEAD; and `main` or origin's default branch, by flag or release pattern, unless the project's mode is
+`commit` or it is the project's own fixed `--branch` (a `pr` or `no-mistakes` project's mainline moves by a reviewed
+merge). toli's own checkout takes `--branch <b>` too but never for `main`, and `--patch-out` takes none. Each refusal
+names the flag that lands the commit when the brief does name the branch the checkout is on.
 
 ## Live-stack mode
 

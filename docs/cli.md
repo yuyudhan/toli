@@ -60,7 +60,7 @@ the reason on stderr, 2 an unknown command or, for `pick`, no machine reachable 
     project ensure <name> <git-url> [--mode commit|pr|no-mistakes]
     project link <name> <path> [--mode commit|pr|no-mistakes]
     project list [--json] | path <name> | check <name> [--task T<n>] [--json]
-    project set <name> [--mode <m>] [--branch <b>|none] [--base-branch <b>|none] [--task-branch <pattern>|none]
+    project set <name> [--mode <m>] [--branch <b>|none] [--base-branch <b>|none] [--task-branch <pattern>|none] [--release-branches <glob>[,<glob>...]|none]
                 [--forge github|gitlab|bitbucket|none] [--forge-host <h>|none] [--workspace same-branch|branch-per-task|worktree-per-task] [--standing-push yes|no]
                 [--standing-pr yes|no] [--live-stack yes|no] [--role full|verify-only] [--release-priority yes|no] [--slot-at-heavy-step yes|no]
                 [--hook-timeout <seconds>|none|default] [--check <command>|none] [--catch-up yes|no|default] [--catch-up-checks <command>|none] [--catch-up-push yes|no]
@@ -76,7 +76,9 @@ the reason on stderr, 2 an unknown command or, for `pick`, no machine reachable 
   command for the rest ([projects.md](projects.md#git-hooks)).
 - `set` records delivery, branch, forge, workspace strategy, and standing grants ([delivery.md](delivery.md),
   [projects.md](projects.md#workspace-strategy)). `--branch <b>` also switches a clean clone to `<b>`, or prints the
-  `git -C <clone> switch <b>` command when it cannot ([delivery.md](delivery.md#delivery-modes)). `--live-stack yes`
+  `git -C <clone> switch <b>` command when it cannot ([delivery.md](delivery.md#delivery-modes)).
+  `--release-branches "<glob>,..."` declares the release branches `commit` accepts besides the working branch
+  ([projects.md](projects.md#committing-on-another-branch)). `--live-stack yes`
   puts the project in live-stack mode ([projects.md](projects.md#live-stack-mode)). `--release-priority yes` makes
   other projects' heavy builds on this machine wait while the project's `--work release` run runs
   ([fleet.md](fleet.md#release-priority)). `--slot-at-heavy-step yes` says the project's gate recipes and pre-push
@@ -194,7 +196,7 @@ verifies of them, and `delegate` to it warns, naming the next machine by queue, 
 
 ### Landing work
 
-    commit <project> [--task T<n>] -m "<message>"... [--merge <ref> [--resolved]] [--patch <file>]... [--allow-revert <sha>]... [--patch-out <file>] [-- <path>...]
+    commit <project> [--task T<n>] [--branch <b>] -m "<message>"... [--merge <ref> [--resolved]] [--patch <file>]... [--allow-revert <sha>]... [--patch-out <file>] [-- <path>...]
       (--resolved -- [<conflicted paths>] [<merged paths you fix>]: fixes land in the merge, as Merge-amended: trailers; a clean merge too)
     branch <project> <branch>
     catch-up scan [<project>] [--no-fetch] | merge <project> --tag <vX.Y.Z> [--task T<n>] [--json] | undo <project> --branch <b> --merge <sha>
@@ -215,6 +217,12 @@ verifies of them, and `delegate` to it warns, naming the next machine by queue, 
   a branch that moved twice meanwhile, and a message the project's `commit-msg` hook rejects, and strips AI trailers.
   `toli` as the project commits toli itself on `develop`
   ([development.md](development.md#working-on-toli-itself-in-place-landed-with-bintoli-commit)).
+  Besides the project's working branch, `commit` (with `--task` and `--merge` too) lands on: the branch `--branch <b>`
+  names, when the checkout is on it; the running task's own branch (`--task` or the jawan's task, by the project's
+  `--task-branch` pattern or `toli/<T-id>-*`); and a branch matching the project's `--release-branches` globs. It
+  still refuses a checkout on any other branch or one that moved since the check, a detached HEAD, and `main` or
+  origin's default branch unless the project's mode is `commit` (or it is the project's fixed `--branch`); toli's own
+  `main` always. Each refusal names the flag to pass ([projects.md](projects.md#committing-on-another-branch)).
 - `branch` creates a new branch in the clone and switches to it.
 - `workspace prepare T<n> --rebase-to <branch> --new-branch` rebuilds a per-task task's own commits (those its
   recorded base lacks) onto `<branch>` (fetched from origin first; a new nightly, say) on a fresh

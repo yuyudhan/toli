@@ -95,6 +95,12 @@ one. See docs/releasing.md.
 - `task hold --owner-only`: a hold only this machine's owner answers. `needs` marks it, `--reversible` is refused with
   it, it is never raised to the coordinator, and `task answer --from <machine>` is refused for it (docs/sardars.md
   "Questions for the user").
+- `bin/toli commit` (with `--task` and `--merge` too) lands on the branch a brief names: `--branch <b>` commits on
+  `<b>` when the checkout is on it, the running task's own branch (the project's task-branch pattern or
+  `toli/<T-id>-*`) is accepted without a flag, and so is a branch matching the release-branch globs a project declares
+  with `project set --release-branches "release/*"`. It still refuses any other branch, a checkout that switched branch
+  meanwhile, a detached HEAD, and `main` or the default branch unless the project's mode is `commit`, and each refusal
+  names the flag to pass (docs/projects.md "Committing on another branch").
 
 ### Fixed
 
