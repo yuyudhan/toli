@@ -24,8 +24,9 @@ import { readJson, run, shellQuote, warn, writeJsonAtomic } from "../core/util.t
 import { recordStat } from "../peer/client.ts";
 import { flushSync, httpPeer, pullingPeer, relayedPeer, sendRelayed, sshFallback } from "../peer/transport.ts";
 import { addInboxItem } from "../records/inbox.ts";
-import { cancelItems } from "./outbox-admin.ts";
+import { cancelItems, coordinatorLabelFor, waitingFor } from "./outbox-admin.ts";
 import { queuedItems } from "./outbox-queue.ts";
+import { noteFailedTry, noteReached } from "./outbox-retries.ts";
 import { Reach } from "./reach.ts";
 import { refusalOf } from "./refusal.ts";
 
@@ -179,6 +180,7 @@ export function deliverOutbox(
     if (!existsSync(dir)) return result;
     const fleet = loadFleet();
     const coordinator = coordinatorTarget(machine);
+    const coordinatorLabel = coordinatorLabelFor(machine);
     const held = new Map<string, { items: number; why: string }>();
     // Paired peers first, over HTTPS (one subprocess for all of them); what it could not reach may go over ssh.
     const queuedNow = queuedItems();
@@ -235,6 +237,7 @@ export function deliverOutbox(
         recordSsh(target.name, file.replace(/\.json$/, ""), item, started, sent.code);
         if (sent.code === 0) {
             reach.success(target.ssh);
+            noteReached(waitingFor(item, coordinatorLabel));
             rmSync(claimed, { force: true });
             result.delivered += 1;
             try {
@@ -258,6 +261,7 @@ export function deliverOutbox(
             result.pending += 1;
             const error = `ssh ${target.ssh} exited ${sent.code}: ${(sent.stderr || sent.stdout).trim()}`;
             reach.failure(target.ssh, error, sent);
+            noteFailedTry(waitingFor(item, coordinatorLabel), error);
             result.errors.push(`${file}: ${error}`);
         }
     }

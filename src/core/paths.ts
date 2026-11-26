@@ -135,6 +135,8 @@ export const paths = {
     outboxCancelledDir: () => join(repoRoot(), "state", "outbox", "cancelled"),
     /** The "waiting to send" alerts already posted, per target and age threshold (src/jobs/outbox-admin.ts). */
     outboxAlerts: () => join(repoRoot(), "state", "outbox-alerts.json"),
+    /** Per target, the failed delivery tries in a row and the last error, until one reaches it (outbox-retries.ts). */
+    outboxRetries: () => join(repoRoot(), "state", "outbox-retries.json"),
     /** This installation's peer identity (src/peer/identity.ts): Ed25519 key, TLS certificate, mode 0600 secrets. */
     peerConfigDir: () => join(repoRoot(), "config", "peer"),
     /** Paired peers: public keys, pinned certificates, addresses and permissions (src/peer/store.ts). */

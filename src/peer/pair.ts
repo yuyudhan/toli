@@ -32,7 +32,7 @@ import {
     verifySignature,
 } from "./identity.ts";
 import { controlRequest, controlRoutes, json, readBody, routes } from "./server.ts";
-import { type Actor, openNetworks, PERMISSIONS, type Peer, peerLog, updatePeers } from "./store.ts";
+import { type Actor, actorText, openNetworks, PERMISSIONS, type Peer, peerLog, updatePeers } from "./store.ts";
 
 export const REQUEST_KEEP_MS = 24 * 60 * 60_000;
 const MAX_PENDING = 5;
@@ -370,7 +370,7 @@ export async function acceptRequest(
     )
         throw new ToliError(`the listener refused: ${isJsonObject(value) ? String(value.error) : answered.status}`);
     peerLog(
-        `accepted pairing request ${reqId} from ${request.name} (fingerprint ${request.fingerprint}) by the ${actor.by}: ${actor.why}`,
+        `accepted pairing request ${reqId} from ${request.name} (fingerprint ${request.fingerprint}) by ${actorText(actor)}: ${actor.why}`,
     );
     return { code: value.code, expiresAt: value.expiresAt, name: request.name, fingerprint: request.fingerprint };
 }
@@ -379,6 +379,6 @@ export function declineRequest(reqId: string, actor: Actor): string {
     const request = loadRequests().find((entry) => entry.reqId === reqId);
     if (request === undefined) throw new ToliError(`no pairing request ${reqId} here`);
     dropRequest(reqId);
-    peerLog(`declined pairing request ${reqId} from ${request.name} by the ${actor.by}: ${actor.why}`);
+    peerLog(`declined pairing request ${reqId} from ${request.name} by ${actorText(actor)}: ${actor.why}`);
     return request.name;
 }

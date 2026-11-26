@@ -17,7 +17,7 @@ import {
     syncIntroductions,
     trustScript,
 } from "./introducer.ts";
-import { activePeer, actorFrom, type Peer, peerLog, requirePeer, updatePeers } from "./store.ts";
+import { activePeer, actorFrom, actorText, type Peer, peerLog, requirePeer, updatePeers } from "./store.ts";
 
 /**
  * `peer introduce <peer> --fleet|--to <box,...> [--grants ...] [--why "..."]`, `--status <peer>`, `--sync`,
@@ -50,7 +50,7 @@ export function introduceCommand(argv: string[]): void {
     if (activePeer(subject) === undefined) throw new ToliError(`no paired peer "${subject}" (bin/toli peer list)`);
     const boxes = to === undefined ? fleetBoxes() : to.split(",").map((name) => name.trim());
     const lines = introduce(subject, boxes, grants, actor);
-    peerLog(`introducing ${subject} (${grants.join(",")}) by the ${actor.by}: ${actor.why}; ${lines.join("; ")}`);
+    peerLog(`introducing ${subject} (${grants.join(",")}) by ${actorText(actor)}: ${actor.why}; ${lines.join("; ")}`);
     out(
         [
             ...lines,
@@ -112,7 +112,7 @@ export function removeCommand(argv: string[]): void {
             out(`no active peer here was introduced by ${introducer}`);
             return;
         }
-        peerLog(`removed ${removed.join(", ")} (introduced by ${introducer}) by the ${actor.by}: ${actor.why}`);
+        peerLog(`removed ${removed.join(", ")} (introduced by ${introducer}) by ${actorText(actor)}: ${actor.why}`);
         out(`removed ${removed.join(", ")}: their keys are refused here from now on`);
         rehomeOffer(removed);
         return;
@@ -121,7 +121,7 @@ export function removeCommand(argv: string[]): void {
     const name = args.pos(0, "peer");
     const [removed] = revokePins((peer) => peer.name === name);
     if (removed === undefined) throw new ToliError(`no paired peer "${name}" (bin/toli peer list)`);
-    peerLog(`removed ${name} by the ${actor.by}: ${actor.why}`);
+    peerLog(`removed ${name} by ${actorText(actor)}: ${actor.why}`);
     const cancelled =
         removed.cancelled > 0 ? `; ${removed.cancelled} queued item(s) for it moved to state/outbox/cancelled/` : "";
     const told = args.bool("fleet") ? revokeEverywhere(name, actor) : null;

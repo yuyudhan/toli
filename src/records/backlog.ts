@@ -76,6 +76,8 @@ export type Task = {
      * main, MR, tag, release, destructive, security or money holds (`irreversibleTopic` refuses them).
      */
     reversible?: boolean;
+    /** `task hold --owner-only`: only this machine's owner answers it here, never another machine (no `--from`). */
+    ownerOnly?: boolean;
     /** When the digest last re-surfaced this hold as stale (once per hold). */
     staleSurfacedAt?: string;
     answer?: string;
@@ -238,14 +240,17 @@ function done(argv: string[]): void {
 
 /**
  * `task hold <id> --question "..." --option "<choice> => <then>" --option ... [--recommend <n|choice>] [--blocks "..."]
- * [--reversible]`: put the task in the Needs-you queue. A hold needs its question and 2-4 options, so the user answers
- * it by number; anything less is refused before the task changes. Re-holding replaces every hold field. A done or
- * dropped task is reopened as held, with a note naming who reopened it, so a question from a job still running is
- * never lost. `--reversible` needs a recommendation and refuses holds about push, merge, main, MR, tag, release,
- * destructive, security or money steps.
+ * [--reversible] [--owner-only]`: put the task in the Needs-you queue. A hold needs its question and 2-4 options, so
+ * the user answers it by number; anything less is refused before the task changes. Re-holding replaces every hold
+ * field. A done or dropped task is reopened as held, with a note naming who reopened it, so a question from a job still
+ * running is never lost. `--reversible` needs a recommendation and refuses holds about push, merge, main, MR, tag,
+ * release, destructive, security or money steps, and owner-only ones (a step only this machine's owner may take).
  */
 function hold(argv: string[]): void {
-    const args = new Args(argv, { values: ["question", "option", "recommend", "blocks"], booleans: ["reversible"] });
+    const args = new Args(argv, {
+        values: ["question", "option", "recommend", "blocks"],
+        booleans: ["reversible", "owner-only"],
+    });
     args.maxPositional(1);
     const question = args.str("question")?.trim();
     const options = args.all("option").map(parseOption);
@@ -263,6 +268,8 @@ function hold(argv: string[]): void {
     }
     const blocks = args.str("blocks")?.trim();
     const reversible = args.bool("reversible");
+    const ownerOnly = args.bool("owner-only");
+    if (reversible && ownerOnly) throw new ToliError("--reversible refused: an --owner-only hold waits for the owner");
     if (reversible) {
         if (recommend === undefined)
             throw new ToliError("--reversible needs --recommend (the option applied after the timeout)");
@@ -293,6 +300,8 @@ function hold(argv: string[]): void {
         else delete entry.blocks;
         if (reversible) entry.reversible = true;
         else delete entry.reversible;
+        if (ownerOnly) entry.ownerOnly = true;
+        else delete entry.ownerOnly;
         delete entry.staleSurfacedAt;
         delete entry.heldFrom;
         delete entry.waitingOn;

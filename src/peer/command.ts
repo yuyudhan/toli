@@ -4,6 +4,7 @@ import { Args } from "../core/args.ts";
 import { hasMachine, loadMachine } from "../core/config.ts";
 import { isJsonObject, out, printJson, readStdin, ToliError } from "../core/util.ts";
 import { railSetting } from "../fleet/rail.ts";
+import { type WaitingState, waitingStates } from "../jobs/outbox-admin.ts";
 import { scanCommand } from "./discover.ts";
 import { applyBatch } from "./envelope.ts";
 import { hasIdentity, initIdentity, loadIdentity, spokenFingerprint } from "./identity.ts";
@@ -16,6 +17,7 @@ import { runListener } from "./server.ts";
 import { listenCommand, setCommand } from "./settings-command.ts";
 import {
     actorFrom,
+    actorText,
     GRANTS,
     INTRODUCER_PERMISSION,
     isGrant,
@@ -23,6 +25,7 @@ import {
     type Peer,
     peerLog,
     peerSettings,
+    pushable,
     requirePeer,
     updatePeers,
 } from "./store.ts";
@@ -144,7 +147,7 @@ function grant(argv: string[], allow: boolean): void {
         peer.allow = allow ? GRANTS.filter((entry) => entry === permission || others.includes(entry)) : others;
         return peer.allow;
     });
-    peerLog(`${allow ? "allowed" : "denied"} ${name} ${permission} by the ${actor.by}: ${actor.why}`);
+    peerLog(`${allow ? "allowed" : "denied"} ${name} ${permission} by ${actorText(actor)}: ${actor.why}`);
     out(`${name} may now: ${now.join(", ") || "nothing"}`);
 }
 
@@ -209,16 +212,47 @@ function status(argv: string[]): void {
     out(`ssh fallback for paired peers: ${settings.sshFallback ? "on" : "off"}`);
     out(`peers: ${peers.filter((peer) => peer.status === "active").length} active, ${peers.length} recorded`);
     out(`release rail: ${rail === null ? "no" : `yes, for ${rail === true ? "every project" : rail.join(", ")}`}`);
+    const states = waitingStates();
+    for (const peer of peers) {
+        const waiting = peerWaiting(peer, states);
+        if (waiting !== null)
+            out(
+                `waiting for ${peer.name}: ${waiting.count} message${waiting.count === 1 ? "" : "s"}, ${waitingText(waiting)}`,
+            );
+    }
+}
+
+/** What waits for a peer here (src/jobs/outbox-admin.ts) and when it is tried next. */
+type PeerWaiting = WaitingState & { next: string };
+
+function peerWaiting(peer: Peer, states: ReadonlyMap<string, WaitingState>): PeerWaiting | null {
+    const state = states.get(peer.name);
+    if (state === undefined) return null;
+    let next = "when it pulls them";
+    if (peer.status !== "active") next = `never: it is ${peer.status}`;
+    else if (pushable(peer)) next = "each minute's tick, and its announce";
+    else if (peer.via !== undefined) next = "each minute's tick, through its relay";
+    return { ...state, next };
+}
+
+/** `oldest 2 h, 5 failed tries, last: <error>; next try: <when>`, and `; stale` past STALE_DAYS. */
+function waitingText(waiting: PeerWaiting): string {
+    const tries =
+        waiting.failures === 0
+            ? "no failed try yet"
+            : `${waiting.failures} failed tr${waiting.failures === 1 ? "y" : "ies"}, last: ${waiting.lastError}`;
+    return `oldest ${waiting.age}, ${tries}; next try: ${waiting.next}${waiting.stale ? "; stale" : ""}`;
 }
 
 /**
  * One `peer list` row: name, its user's first name (`-` for none yet), status, permissions, addresses, fingerprint,
- * and for an introduced pin the date it expires.
+ * for an introduced pin the date it expires, and what waits for it here.
  */
-function peerLine(peer: Peer): string {
+function peerLine(peer: Peer, waiting: PeerWaiting | null): string {
     const addrs = peer.addrs.length === 0 ? "no address yet" : peer.addrs.join(", ");
     const until = peer.notAfter === undefined ? "" : `\tintroduced, until ${peer.notAfter.slice(0, 10)}`;
-    return `${peer.name}\t${peer.person ?? "-"}\t${peer.status}\t${peer.allow.join(",") || "nothing"}\t${addrs}\t${peer.fingerprint.slice(0, 16)}${until}`;
+    const queued = waiting === null ? "" : `\twaiting ${waiting.count} (${waitingText(waiting)})`;
+    return `${peer.name}\t${peer.person ?? "-"}\t${peer.status}\t${peer.allow.join(",") || "nothing"}\t${addrs}\t${peer.fingerprint.slice(0, 16)}${until}${queued}`;
 }
 
 function list(argv: string[]): void {
@@ -227,15 +261,21 @@ function list(argv: string[]): void {
     const by = args.str("introduced-by");
     const introducer = by === undefined ? undefined : requirePeer(by).fingerprint;
     const peers = loadPeers().filter((peer) => introducer === undefined || peer.introducedBy === introducer);
+    const states = waitingStates();
     if (args.bool("json")) {
-        printJson(peers.map(({ cert: _cert, ...peer }) => peer));
+        printJson(
+            peers.map((peer) => {
+                const { cert: _cert, ...shown } = peer;
+                return { ...shown, waiting: peerWaiting(peer, states) };
+            }),
+        );
         return;
     }
     if (peers.length === 0) {
         out("no peers paired yet: bin/toli peer add <host>");
         return;
     }
-    for (const peer of peers) out(peerLine(peer));
+    for (const peer of peers) out(peerLine(peer, peerWaiting(peer, states)));
 }
 
 export async function peerCommand(argv: string[]): Promise<number> {

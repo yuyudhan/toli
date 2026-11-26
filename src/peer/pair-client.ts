@@ -13,7 +13,16 @@ import { raiseKeyMismatch } from "./first-contact.ts";
 import { certFingerprintOf, certPem, certSigValid, fingerprintOf, loadIdentity, TLS_NAME } from "./identity.ts";
 import { newPeer, pin, REQUEST_KEEP_MS, signed } from "./pair.ts";
 import { readListener } from "./server.ts";
-import { type Actor, loadPeers, type Peer, peerLog, peerSettings, personField, updatePeers } from "./store.ts";
+import {
+    type Actor,
+    actorText,
+    loadPeers,
+    type Peer,
+    peerLog,
+    peerSettings,
+    personField,
+    updatePeers,
+} from "./store.ts";
 
 const CONNECT_MS = 5_000;
 const POST_MS = 30_000;
@@ -304,6 +313,6 @@ export async function completePairing(target: string, code: string, actor: Actor
             readJson<Outgoing[]>(paths.peerOutgoing(), []).filter((entry) => entry.reqId !== outgoing.reqId),
         ),
     );
-    peerLog(`paired with ${peer.name} (fingerprint ${peer.fingerprint}) by the ${actor.by}: ${actor.why}`);
+    peerLog(`paired with ${peer.name} (fingerprint ${peer.fingerprint}) by ${actorText(actor)}: ${actor.why}`);
     return peer;
 }

@@ -16,6 +16,7 @@ import { json, readControl, routes } from "./server.ts";
 import {
     type Actor,
     activePeer,
+    actorText,
     INTRODUCER_PERMISSION,
     openNetworks,
     type Peer,
@@ -41,7 +42,7 @@ function allowIntroducer(coordinator: Peer, actor: Actor): void {
         if (peer !== undefined && !peer.allow.includes(INTRODUCER_PERMISSION))
             peer.allow = [...peer.allow, INTRODUCER_PERMISSION];
     });
-    peerLog(`allowed ${coordinator.name} ${INTRODUCER_PERMISSION} by the ${actor.by}: ${actor.why}`);
+    peerLog(`allowed ${coordinator.name} ${INTRODUCER_PERMISSION} by ${actorText(actor)}: ${actor.why}`);
 }
 
 /** Ask `box`, pinned through the coordinator, to pair on first contact; one line saying what came of it. */

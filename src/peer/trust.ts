@@ -3,7 +3,7 @@
 import { Args } from "../core/args.ts";
 import { out, requireName, ToliError } from "../core/util.ts";
 import { fingerprintOf, loadIdentity, publicKeyFromRaw, spokenFingerprint } from "./identity.ts";
-import { actorFrom, PERMISSIONS, type Peer, peerLog, pushable, updatePeers } from "./store.ts";
+import { actorFrom, actorText, PERMISSIONS, type Peer, peerLog, pushable, updatePeers } from "./store.ts";
 
 const ACTOR_VALUES = ["by", "why"];
 
@@ -60,7 +60,7 @@ export function trustCommand(argv: string[]): void {
         else peers[index] = peer;
         return peer.allow;
     });
-    peerLog(`trusted ${name} (${fingerprint.slice(0, 16)}) through ${via} by the ${actor.by}: ${actor.why}`);
+    peerLog(`trusted ${name} (${fingerprint.slice(0, 16)}) through ${via} by ${actorText(actor)}: ${actor.why}`);
     out(
         `trusted ${name} (fingerprint ${spokenFingerprint(fingerprint)}): its messages go through ${via}, sealed and signed end to end; it may: ${allow.join(", ")}`,
     );

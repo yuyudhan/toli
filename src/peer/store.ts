@@ -206,19 +206,49 @@ export function updatePeerSettings(change: (settings: PeerSettings) => void): vo
     });
 }
 
-/** Who runs a security step: the owner at a terminal, or the Sardar in its own turn. */
-export type Actor = { by: "owner" | "sardar"; why: string };
+/**
+ * Who runs a security step: the owner at a terminal, or the Sardar in its own turn. `for`: the machine whose
+ * `bin/toli exec` ran the step here, so the log says whose request it carried out.
+ */
+export type Actor = { by: "owner" | "sardar"; why: string; for?: string };
+
+/**
+ * The agent run a command is part of, or null at a terminal outside any: an exec another machine issued
+ * (TOLI_ISSUED_BY, src/records/push-log.ts), a jawan's task (TOLI_TASK) or the Sardar's turn (TOLI_LEAD_TURN).
+ */
+function agentRun(): { what: string; for?: string } | null {
+    const issuer = process.env.TOLI_ISSUED_BY;
+    if (issuer) return { what: `an exec for ${issuer}`, for: issuer };
+    if (process.env.TOLI_TASK) return { what: `jawan task ${process.env.TOLI_TASK}` };
+    return process.env.TOLI_LEAD_TURN ? { what: "the Sardar's turn" } : null;
+}
 
 /**
  * `--by owner|sardar` and `--why "<reason>"`: either may accept a pairing or change a peer's permissions; the Sardar
- * must say why, and the line is logged. Defaults to the Sardar inside a lead turn (TOLI_LEAD_TURN), else the owner.
+ * must say why, and the line is logged. Only a terminal outside any agent run is the owner, and the default there; in
+ * an agent run the step is the Sardar's, and `--by owner` is refused, so nothing the owner never did is logged as
+ * theirs. A step only the owner may take becomes an owner-only hold (`task hold --owner-only`).
  */
 export function actorFrom(by: string | undefined, why: string | undefined): Actor {
-    const who = by ?? (process.env.TOLI_LEAD_TURN ? "sardar" : "owner");
+    const run = agentRun();
+    const who = by ?? (run === null ? "owner" : "sardar");
     if (who !== "owner" && who !== "sardar") throw new ToliError("--by must be owner or sardar");
+    if (who === "owner" && run !== null)
+        throw new ToliError(
+            `--by owner refused: this runs in ${run.what}, not at the owner's terminal, so it is never logged as the owner's. Run it as the Sardar (--by sardar --why "<reason>"), or leave it to the owner: bin/toli task hold T<n> --owner-only --question "..." --option "<choice> => <then>" (2-4 times)`,
+        );
     const reason = why?.trim() ?? "";
     if (who === "sardar" && reason === "") throw new ToliError('the Sardar must say why: --why "<reason>"');
-    return { by: who, why: reason === "" ? "(no reason given)" : reason };
+    return {
+        by: who,
+        why: reason === "" ? "(no reason given)" : reason,
+        ...(run?.for === undefined ? {} : { for: run.for }),
+    };
+}
+
+/** How logs/peer.log names who acted: `the owner`, `the sardar`, or `the sardar for <machine>'s exec`. */
+export function actorText(actor: Actor): string {
+    return `the ${actor.by}${actor.for === undefined ? "" : ` for ${actor.for}'s exec`}`;
 }
 
 /** One line in logs/peer.log. Never pass a pairing code here. */

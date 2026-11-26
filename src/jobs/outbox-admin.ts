@@ -1,11 +1,13 @@
 // What waits in the outbox and what was given up (docs/peers.md "The queue"): `outbox list|cancel|expire`, the
-// "waiting to send" lines `fleet status` and the digest show, and the waiting alerts the tick posts once per target
-// and age threshold (1 hour, 1 day, then each further day). Nothing is dropped silently: a cancelled, expired or
-// refused item moves to state/outbox/cancelled/ with its reason, and an inbox item lists it.
+// "waiting to send" lines `fleet status` and the digest show, each peer's waiting state `peer list` and `peer status`
+// show, and the waiting alerts the tick posts once per target and age threshold (1 hour, 1 day, then each further day
+// until STALE_DAYS, when the alert escalates once and the reminders stop; the items are flagged stale from then on).
+// Nothing is dropped silently: a cancelled, expired or refused item moves to state/outbox/cancelled/ with its reason,
+// and an inbox item lists it.
 import { existsSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Args, parseMinutes } from "../core/args.ts";
-import { coordinatorTarget, hasMachine, loadMachine } from "../core/config.ts";
+import { coordinatorTarget, hasMachine, loadMachine, type Machine } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
 import { now, out, printJson, readJson, ToliError, waited, withLock, writeJsonAtomic } from "../core/util.ts";
 import { activePeer } from "../peer/store.ts";
@@ -14,16 +16,28 @@ import { addInboxItem } from "../records/inbox.ts";
 import { stopUnrecordedReports } from "../records/report-refusal.ts";
 import type { OutboxItem } from "./outbox.ts";
 import { type Queued, queuedItems, sendingItems } from "./outbox-queue.ts";
+import { readRetries } from "./outbox-retries.ts";
 
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
 
+/**
+ * Days after which what waits for a target is stale: its waiting alert escalates, once, instead of re-notifying each
+ * day, and `outbox list`, `peer list` and the waiting lines flag it.
+ */
+export const STALE_DAYS = 3;
+
 /** An item given up, as kept in state/outbox/cancelled/. */
 export type Cancelled = OutboxItem & { cancelledAt: string; reason: string };
 
-/** This worker's coordinator by fleet name (else "the coordinator"): where its untargeted results wait to go. */
+/** A machine's coordinator by fleet name (else "the coordinator"): where its untargeted results wait to go. */
+export function coordinatorLabelFor(machine: Machine): string {
+    return coordinatorTarget(machine)?.name ?? "the coordinator";
+}
+
+/** This machine's coordinatorLabelFor, "the coordinator" when it has no machine config. */
 function coordinatorLabel(): string {
-    return (hasMachine() ? coordinatorTarget(loadMachine())?.name : undefined) ?? "the coordinator";
+    return hasMachine() ? coordinatorLabelFor(loadMachine()) : "the coordinator";
 }
 
 /** The machine a queued item waits for: its target, or (`coordinator`, coordinatorLabel) a worker's results. */
@@ -33,6 +47,10 @@ export function waitingFor(item: OutboxItem, coordinator: string): string {
 
 function ageOf(item: OutboxItem): number {
     return now().getTime() - (item.queuedAt ?? now().getTime());
+}
+
+function stale(item: OutboxItem): boolean {
+    return ageOf(item) >= STALE_DAYS * DAY_MS;
 }
 
 /**
@@ -94,7 +112,7 @@ export function itemsFor(target: string): Queued[] {
     return queuedItems().filter(({ item }) => (item.to?.name ?? coordinator) === target);
 }
 
-/** One line per machine something waits for: `3 to deepak-mbp, oldest 2 d`. */
+/** One line per machine something waits for: `3 to m2, oldest 2 d`, with `, stale` past STALE_DAYS. */
 export function waitingLines(): string[] {
     const byTarget = new Map<string, { count: number; oldest: number }>();
     const coordinator = coordinatorLabel();
@@ -105,7 +123,50 @@ export function waitingLines(): string[] {
         entry.oldest = Math.max(entry.oldest, ageOf(item));
         byTarget.set(target, entry);
     }
-    return [...byTarget].map(([target, { count, oldest }]) => `${count} to ${target}, oldest ${waited(oldest)}`);
+    return [...byTarget].map(
+        ([target, { count, oldest }]) =>
+            `${count} to ${target}, oldest ${waited(oldest)}${oldest >= STALE_DAYS * DAY_MS ? ", stale" : ""}`,
+    );
+}
+
+/**
+ * What waits for one target, as `peer list` and `peer status` show it: how many items, the oldest's age, whether it is
+ * stale, and the failed delivery tries since the target last answered (src/jobs/outbox-retries.ts).
+ */
+export type WaitingState = {
+    count: number;
+    oldestAt: string;
+    age: string;
+    stale: boolean;
+    failures: number;
+    lastError: string | null;
+    lastTryAt: string | null;
+};
+
+/** Every target something waits for, with its WaitingState. */
+export function waitingStates(): Map<string, WaitingState> {
+    const retries = readRetries();
+    const coordinator = coordinatorLabel();
+    const states = new Map<string, WaitingState>();
+    for (const { item } of queuedItems()) {
+        const target = waitingFor(item, coordinator);
+        const known = states.get(target);
+        if (known !== undefined) {
+            known.count += 1;
+            continue;
+        }
+        const retry = retries[target];
+        states.set(target, {
+            count: 1,
+            oldestAt: new Date(now().getTime() - ageOf(item)).toISOString(),
+            age: waited(ageOf(item)),
+            stale: stale(item),
+            failures: retry?.failures ?? 0,
+            lastError: retry?.lastError ?? null,
+            lastTryAt: retry?.lastAt ?? null,
+        });
+    }
+    return states;
 }
 
 /** The thresholds an age has crossed: 0 for 1 hour, 1 for 1 day, n for n days. */
@@ -116,7 +177,8 @@ function threshold(ms: number): number {
 
 /**
  * The tick's waiting alerts: one inbox item here per target whose oldest item crossed a new threshold (1 hour, 1 day,
- * each further day), recorded in state/outbox-alerts.json so it fires once. A target with nothing queued is cleared.
+ * each further day), recorded in state/outbox-alerts.json so it fires once. At STALE_DAYS the alert escalates instead:
+ * it asks for the user's decision, and is the last one for that target. A target with nothing queued is cleared.
  * Returns the alerts posted.
  */
 export function postWaitingAlerts(): string[] {
@@ -134,16 +196,23 @@ export function postWaitingAlerts(): string[] {
             const oldest = items[0]?.item;
             if (oldest === undefined) continue;
             const age = ageOf(oldest);
-            const level = threshold(age);
+            const level = Math.min(threshold(age), STALE_DAYS);
             if (level < 0 || (fired[target] ?? -1) >= level) continue;
             fired[target] = level;
-            const title = `${items.length} message${items.length === 1 ? "" : "s"} to ${target} waiting ${waited(age)}`;
+            const messages = `${items.length} message${items.length === 1 ? "" : "s"}`;
+            const escalated = level === STALE_DAYS;
+            const title = escalated
+                ? `escalated: ${messages} to ${target} undelivered for ${waited(age)}`
+                : `${messages} to ${target} waiting ${waited(age)}`;
+            const next = escalated
+                ? `Stale: nothing reached ${target} in ${STALE_DAYS} days, and this is the last reminder. Put it to the user: keep waiting, fix the route (bin/toli peer list shows the failed tries and the last error), or give up on them.`
+                : "They go out by themselves, in order, once it is reachable (or when it announces itself).";
             addInboxItem(
                 loadMachine().name,
                 title,
                 [
                     `${title} (oldest: ${oldest.kind ?? "inbox"} "${oldest.title.slice(0, 120)}").`,
-                    "They go out by themselves, in order, once it is reachable (or when it announces itself).",
+                    next,
                     `See them: bin/toli outbox list --to ${target}. Give up on them: bin/toli outbox cancel --to ${target}.`,
                 ].join("\n"),
             );
@@ -190,6 +259,7 @@ function list(argv: string[]): void {
         title: entry.item.title,
         queuedAt: entry.item.queuedAt === undefined ? null : new Date(entry.item.queuedAt).toISOString(),
         age: waited(ageOf(entry.item)),
+        stale: stale(entry.item),
         state: entry.state,
         pid: "pid" in entry ? entry.pid : undefined,
     }));
@@ -202,7 +272,7 @@ function list(argv: string[]): void {
         return;
     }
     for (const row of rows) {
-        const state = row.pid === undefined ? row.state : `${row.state} (pid ${row.pid})`;
+        const state = `${row.pid === undefined ? row.state : `${row.state} (pid ${row.pid})`}${row.stale ? ", stale" : ""}`;
         out(`${row.id}\t${row.to}\t${row.kind}\t${row.age}\t${state}\t${row.title.slice(0, 80)}`);
     }
 }

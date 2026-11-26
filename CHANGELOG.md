@@ -78,6 +78,9 @@ one. See docs/releasing.md.
   (`minMemAvailableMB`, `diskEmergencyGB`, `busyClones`, `openWork`); a machine on an older toli publishes none and
   passes those checks.
   `pick --verify` places verify work, which a verify-only machine takes.
+- `task hold --owner-only`: a hold only this machine's owner answers. `needs` marks it, `--reversible` is refused with
+  it, it is never raised to the coordinator, and `task answer --from <machine>` is refused for it (docs/sardars.md
+  "Questions for the user").
 
 ### Fixed
 
@@ -217,6 +220,16 @@ status` print the same checks as warnings; a machine with no lead service or tic
 - `bin/toli init` on a new machine with less free disk than the disk keeper's default floor sets
   `capacity.diskKeepGB` to half of the free disk and says so, so the first tick never deletes build folders on a
   fresh install (docs/disk.md "The floor at setup").
+- A pairing or permission step (`peer accept`, `allow`, `deny`, `trust`, `introduce`, `remove`, `peer add`) is logged
+  as the owner's only at a terminal outside any agent run. In a `bin/toli exec` another machine issued, a jawan's
+  task or the Sardar's turn it is the Sardar's (`--why` required), logged `by the sardar for <machine>'s exec` for an
+  exec, and `--by owner` is refused there, naming `task hold --owner-only` for a step only the owner may take
+  (docs/peers.md "Pairing").
+- Messages to an unreachable peer: `peer list` (and `--json`'s `waiting`) and `peer status` show per peer how many
+  wait, the oldest's age, the failed tries since it last answered with the last error, and when it is tried next
+  (`state/outbox-retries.json`). After 3 days the waiting alert escalates once, asking for the user's decision, and
+  the daily reminders stop; `outbox list` (`stale` in `--json`), `peer list` and the "waiting to send" lines flag
+  those items stale (docs/peers.md "The queue").
 
 ## v0.7.5 - 2026-11-25
 

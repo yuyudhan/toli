@@ -129,7 +129,9 @@ it reaches, so every box pins it too. A box it cannot reach directly is pinned t
 
 For a machine the boxes cannot reach and that cannot reach them, the coordinator introduces it instead:
 `bin/toli peer introduce <name> --fleet --why "..."`, once each box has run `bin/toli peer allow <coordinator>
-introduce --by owner --why "fleet introducer"`. That replaces the `peer trust --via` pins made by hand.
+introduce`: its owner at its terminal, or its Sardar with `--by sardar --why "fleet introducer"`. A `bin/toli exec`
+from the coordinator is logged as the Sardar acting for it, never as the owner ([peers.md](peers.md#pairing)). That
+replaces the `peer trust --via` pins made by hand.
 
 ### Unreachable machines
 

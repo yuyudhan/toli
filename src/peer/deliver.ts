@@ -14,6 +14,7 @@ import { isJsonObject, now, runAsync, ToliError, warn } from "../core/util.ts";
 import type { OutboxItem } from "../jobs/outbox.ts";
 import { cancelItems, itemsFor } from "../jobs/outbox-admin.ts";
 import type { Queued } from "../jobs/outbox-queue.ts";
+import { noteFailedTry, noteReached } from "../jobs/outbox-retries.ts";
 import { notePuller } from "../jobs/pull.ts";
 import { type Answer, controlEnvelope, postPeer, recordStat, Unreachable } from "./client.ts";
 import { type Envelope, type Receipt, sealEnvelope } from "./envelope.ts";
@@ -84,9 +85,18 @@ function release(items: Claimed[]): void {
  * Send what waits for `peer`, batch after batch, until the queue is empty or a batch stops (unreachable, deferred,
  * failed). `onDelivered` sees every applied or duplicate item and what the receiver printed. A peer with a relay
  * (`via`) gets its items through that relay when it has no address or none answers (src/peer/relay.ts). `budgetMs`
- * bounds each batch's request (postPeer): a send someone waits for passes QUICK_MS.
+ * bounds each batch's request (postPeer): a send someone waits for passes QUICK_MS. The outcome is recorded as a
+ * failed try or as reaching the peer (src/jobs/outbox-retries.ts), for `peer list` and `peer status`.
  */
 export async function flushPeer(peer: Peer, onDelivered?: OnDelivered, budgetMs?: number): Promise<Flush> {
+    const flush = await sendQueued(peer, onDelivered, budgetMs);
+    const failed = flush.unreachable ?? (flush.receipts.length === 0 ? flush.error : undefined);
+    if (failed !== undefined) noteFailedTry(peer.name, failed);
+    else noteReached(peer.name);
+    return flush;
+}
+
+async function sendQueued(peer: Peer, onDelivered?: OnDelivered, budgetMs?: number): Promise<Flush> {
     if (!pushable(peer) && peer.via !== undefined) return await flushRelayed(peer, onDelivered);
     const flush: Flush = { peer: peer.name, sent: 0, receipts: [] };
     for (;;) {

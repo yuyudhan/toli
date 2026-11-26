@@ -17,10 +17,13 @@ import { addInboxItem } from "./inbox.ts";
 /**
  * `task answer <id> --from <machine>`: another machine's lead answers only a task it delegated here, or one forwarded
  * here from work it delegated (`upstream`), or, as this worker's coordinator, this machine's own task whose hold was
- * raised there (src/records/raise-holds.ts); it never releases any other hold here.
+ * raised there (src/records/raise-holds.ts); it never releases any other hold here, nor an owner-only one
+ * (`task hold --owner-only`), which only this machine's owner answers.
  */
 export function requireDelegator(task: Task, from: string): void {
     requireName("machine", from);
+    if (task.status === "held" && task.ownerOnly === true)
+        throw new ToliError(`${task.id} is an owner-only hold: only this machine's owner answers it, not ${from}`);
     const by = task.delegatedBy?.machine;
     if (answerers(task).includes(from)) return;
     throw new ToliError(

@@ -334,6 +334,11 @@ that arrived since it first looked (state/word-holds.json `since`, at most a day
 answered with a `talk` reply to that machine quoting it (the first 60 characters of its question; sent talks are
 kept in `state/talk-sent.jsonl`). What was already in the inbox at its first look (an upgrade) is never held.
 
+A hold only this machine's owner may answer (a pairing or permission step here, a key) is held with `bin/toli task
+hold T<n> --owner-only ...`: `needs` marks it `owner only`, it cannot be `--reversible`, it is never raised to the
+coordinator, and `task answer T<n> --from <machine>` is refused for it, even from the machine that delegated the task.
+Its answer is recorded on this machine, from its owner's own word.
+
 A delegation made without `--for` is attached later with `bin/toli task link T<n> <owner>/T<n>`: the owner's task
 then names this task as its delegator and sends its current state back at once. The owner refuses a link from any
 machine other than the one that delegated its task (`T<n> was delegated by <machine>, not <sender>`).

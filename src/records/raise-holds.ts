@@ -5,7 +5,8 @@
 // (src/records/delegated-word.ts); his answer there goes back to this task like a delegator's (`task answer --from`).
 // Once the task is no longer held with that question (answered on either machine, dropped, re-held with another), the
 // next tick sends the task as it is, which closes the coordinator's copy. A delegated task is left out (its delegator
-// gets its hold, and raises it on when it is a worker itself), and so is a hold carrying the coordinator's own question.
+// gets its hold, and raises it on when it is a worker itself), and so is a hold carrying the coordinator's own question
+// and an owner-only hold (`task hold --owner-only`), which only this machine's owner answers.
 import { coordinatorName, fleetMachine, loadMachine, questionsGoTo } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
 import { now, readJson, stamp, withLock, writeJsonAtomic } from "../core/util.ts";
@@ -26,6 +27,7 @@ function raisable(task: Task, coordinator: string): boolean {
     return (
         task.status === "held" &&
         task.question !== undefined &&
+        task.ownerOnly !== true &&
         task.delegatedBy === undefined &&
         !deferredUntilLater(task, now()) &&
         (task.heldFrom === undefined || splitFleetId(task.heldFrom).machine !== coordinator)

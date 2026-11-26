@@ -25,6 +25,8 @@ export type NeedItem = {
     blocks: string | null;
     /** Held with `--reversible`: its recommendation may be applied when it stays unanswered. */
     reversible: boolean;
+    /** Held with `--owner-only`: only this machine's owner answers it, here; another machine's answer is refused. */
+    ownerOnly: boolean;
     heldAt: string;
     ageDays: number;
     /** Unanswered for at least the stale threshold. */
@@ -72,6 +74,7 @@ function needItem(task: Task, at: Date, days: number): NeedItem {
         recommend: task.recommend ?? null,
         blocks: task.blocks ?? null,
         reversible: task.reversible === true,
+        ownerOnly: task.ownerOnly === true,
         heldAt,
         ageDays,
         heldFrom: task.heldFrom ?? null,
@@ -142,6 +145,7 @@ function itemLines(item: NeedItem, resurface: ReadonlySet<string>, forwarded: bo
     const facts = [`held ${item.ageDays}d`];
     if (item.blocks !== null) facts.push(`blocks: ${item.blocks}`);
     if (item.reversible) facts.push("reversible: the recommendation applies if it stays unanswered");
+    if (item.ownerOnly) facts.push("owner only: this machine's owner answers it here, never another machine");
     if (item.question === null)
         return [
             `    ${item.id} ${item.title} (${facts.join("; ")})`,
