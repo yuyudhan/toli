@@ -6,7 +6,8 @@
 // machine with no agent activity for oversight.idleMachineMinutes (src/records/idle-machine.ts), a subagent that
 // stopped reporting counts as dead too. A run stopped on a rate/usage limit is resumed after a back-off (30 minutes,
 // doubling per limit stop in a row, at most 4 hours), as often as it takes, never held. A run that ended on its own
-// (done, failed on its harness, killed by `run kill`) stays with the lead, as before.
+// (done, failed on its harness, killed by `run kill`) stays with the lead, as before, and so does a task answered after
+// its jawan stopped: the answer woke its lead, so toli never raises the same hold again over it (T899).
 import { join } from "node:path";
 import { paths } from "../core/paths.ts";
 import { now, readJson, withLock, writeJsonAtomic } from "../core/util.ts";
@@ -148,7 +149,17 @@ export function redispatchDeadRuns(tasks: Task[], at: Date = now()): string[] {
     if (currentFull() !== null || machineDispatch() === "subagents") return idle.lines;
     const stale = findStaleTasks(tasks, at);
     const runs = listRuns();
+    // An answer recorded after the jawan stopped (the user's, or the delegator's for delegated work) settled what the
+    // task was held on, so it is its lead's to dispatch: toli never re-dispatches it, nor holds it again with the same
+    // question each time the answer's grace runs out (T899).
+    const answered = new Map(tasks.map((task) => [task.id, task.answeredAt]));
     const dead = stale
+        .filter((task) => {
+            const answeredAt = answered.get(task.id);
+            return (
+                answeredAt === undefined || task.endedAt === null || Date.parse(answeredAt) <= Date.parse(task.endedAt)
+            );
+        })
         .map((task) => ({ task, death: deathOf(task, runs, at, idle.idleMinutes) }))
         .filter((entry): entry is { task: StaleTask; death: Death } => entry.death !== null);
     return withLock(paths.lock("redispatch"), () => {

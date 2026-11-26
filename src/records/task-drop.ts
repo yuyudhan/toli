@@ -1,8 +1,10 @@
 // `task drop <id>`: the task is dropped and its queued jawan runs are cancelled (never started), each named in the
-// output; a run already started is left to finish, never signalled.
+// output; a run already started is left to finish, never signalled. Each of its delegations still open on another
+// machine is dropped there too (src/records/delegated-drop.ts).
 import { Args } from "../core/args.ts";
 import { out } from "../core/util.ts";
 import { cancelQueuedRunsOf, updateTask } from "./backlog.ts";
+import { forwardDrops } from "./delegated-drop.ts";
 import { ownTask } from "./task-guard.ts";
 import { describeTask } from "./task-line.ts";
 
@@ -14,6 +16,7 @@ function drop(argv: string[]): void {
     });
     out(describeTask(task));
     cancelQueuedRunsOf(task.id, "dropped");
+    forwardDrops(task);
 }
 
 /** Run `task drop`; false for any other subcommand. */

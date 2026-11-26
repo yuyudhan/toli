@@ -743,7 +743,10 @@ answer` posts no wake of its own; only an answer forwarded from another machine'
   when the re-dispatched jawan dies too, or the re-dispatch cannot start, the task is held with a question in
   `bin/toli needs`. A run that ended on its own (done, failed on its harness, `run kill`), a subagent that stopped
   reporting, a machine marked full (`lead full`) and `lead.dispatch` "subagents" are left to the lead as before. The
-  tick logs each one (`T<n>: re-dispatched as <run> (queued)`, `T<n>: held, its re-dispatched jawan died too`).
+  tick logs each one (`T<n>: re-dispatched as <run> (queued)`, `T<n>: held, its re-dispatched jawan died too`). A task
+  answered after its jawan stopped (by the user, or by its delegator for delegated work) is its lead's: the answer
+  woke it, and the tick neither re-dispatches it nor holds it again with the same question once the answer's grace
+  runs out.
 - **A machine that stopped working.** With queued or active work (not waiting on something, or waiting only on a
   free slot here: below) and no agent activity
   for `oversight.idleMachineMinutes` (default 30; activity is a jawan run running, started or ended, a subagent's

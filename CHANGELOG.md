@@ -110,6 +110,11 @@ one. See docs/releasing.md.
   wakes arrive (inside a tool call, or at its prompt with no turn started) for `lead.silentSessionMinutes` counts as
   silent: `lead status`, the coordinator's "Sardar on <machine> silent N min" alert and doctor's `lead-session` check
   name that cause with the unread count and the oldest one's age (docs/sardars.md).
+- A delegated task its delegator already answered or dropped is no longer raised again on the owner. The tick's
+  re-dispatch leaves a task answered after its jawan stopped to its lead instead of holding it with the same question
+  each time the answer's grace ran out, and the delegator's `task drop` now reaches every owner still working on the
+  work (as an answer item, once by its id), which drops its task and closes its hold; a forwarder dropping its own
+  copy sends nothing (docs/sardars.md "Results and questions go back", docs/fleet.md "Oversight", T899).
 - `bin/toli build-slot` (and the cargo and bun shims that go through it) no longer hands a project's `.env` variables
   to the command it wraps: Bun loaded the `.env` files of the directory toli started in, so a build or test run from
   a checkout got that project's ports and keys, and a test that expects them unset failed only under the slot.

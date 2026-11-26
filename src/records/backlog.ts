@@ -10,6 +10,7 @@ import { answerWake } from "./answer-wake.ts";
 import { recordDecision } from "./decisions.ts";
 import { deferTaskCommand } from "./defer.ts";
 import { forwardEscalatedAnswer, noteLateAnswer, requireDelegator } from "./delegated-answer.ts";
+import { receiveDrop } from "./delegated-drop.ts";
 import { type DelegationFields, reportDue, reportToDelegator } from "./delegation-report.ts";
 import { delegationTaskCommand } from "./delegation-sync.ts";
 import { listFleet, routeToOwner } from "./fleet-tasks.ts";
@@ -319,7 +320,7 @@ function hold(argv: string[]): void {
  * dispatch them twice). `--from`: the delegator's lead forwarded it, so a wake is posted; noteLateAnswer when it is not
  * held. `--answer-id`: the delivered item's id; a copy of an answer already applied here is dropped (T2151). A task held
  * only to carry another machine's question (`heldFrom`, no delegation of its own) is done once answered: the work is
- * the owner's, where the answer goes.
+ * the owner's, where the answer goes. The delegator's drop (src/records/delegated-drop.ts) drops the task instead.
  */
 function answer(argv: string[]): void {
     const args = new Args(argv, { values: ["from", "answer-id"] });
@@ -327,6 +328,7 @@ function answer(argv: string[]): void {
     const reply = args.pos(1, "answer");
     const from = args.str("from");
     const answerId = args.str("answer-id");
+    if (from !== undefined && receiveDrop(args.pos(0, "id"), from, reply, answerId)) return;
     let heldFrom: string | undefined;
     let late = false;
     let repeat = false;

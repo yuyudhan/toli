@@ -288,6 +288,15 @@ his taste) goes to him: `bin/toli task escalate <owner>/T<n>` holds the `--for` 
 <question>` and its options, so it sits in this machine's Needs-you queue; his `task answer T<n> "<words>"` there is
 recorded here and forwarded to the owner too, unless the owner already reported the task done or dropped.
 
+The delegator's `task drop T<n>` gives the work up everywhere: each delegation of the task still open on its owner
+(not reported done or dropped, not handed back) gets a drop, an `answer` item whose words start with `[toli drop]`,
+so it travels as an answer does and is applied once by its id. The owner drops its task, held or not (its hold
+leaves the Needs-you queue and nothing raises it again), cancels its queued runs and wakes its lead with `T<n>
+dropped by <machine>` (a jawan already running is never signalled). A replayed drop, or one for a task already done
+or dropped there, changes nothing, and one from a machine that may not answer the task is refused. A forwarder
+dropping its own copy sends none: the work lives on with the owner it forwarded it to, which the originator's drop
+reaches directly. An owner on a toli from before T899 records the drop's words as an ordinary answer for its lead.
+
 ### Questions for the user
 
 Every `talk` says what it is for in a `- kind:` line. By default it is `- kind: sardar`: a status ask, a chase, an
