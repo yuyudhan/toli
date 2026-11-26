@@ -56,6 +56,8 @@ export type FleetCheck = {
     blind: boolean;
     /** Stale active tasks per machine whose backlog holds them. */
     stale: { machine: string; line: string; command: string }[];
+    /** Buried work per machine (src/records/buried.ts): resume now, re-home, child closed, orphans. */
+    buried: { machine: string; line: string; command: string }[];
     idle: IdleMachine[];
     /** Machines whose configured peer listener is down or stuck on a replaced runtime. */
     listeners: { machine: string; problem: string }[];
@@ -95,6 +97,7 @@ export function checkFleet(
         machines: entries.length,
         blind: false,
         stale: [],
+        buried: [],
         idle: [],
         listeners: [],
         battery: [],
@@ -111,6 +114,7 @@ export function checkFleet(
         if (typeof report === "string") check.unchecked.push({ machine: entry.machine, reason: report });
         const mine = typeof report === "object" ? report : undefined;
         for (const stale of mine?.stale ?? []) check.stale.push({ machine: entry.machine, ...stale });
+        for (const buried of mine?.buried ?? []) check.buried.push({ machine: entry.machine, ...buried });
         if (mine?.listener) check.listeners.push({ machine: entry.machine, problem: mine.listener });
         if (mine?.battery) check.battery.push({ machine: entry.machine, line: mine.battery });
         // Busy when any jawan runs: spawn runs and the native subagents a lead starts in its session (the queue's
@@ -135,6 +139,7 @@ export function needsAction(check: FleetCheck): boolean {
     return (
         check.blind ||
         check.stale.length > 0 ||
+        check.buried.length > 0 ||
         check.idle.length > 0 ||
         check.listeners.length > 0 ||
         check.battery.length > 0
@@ -143,7 +148,7 @@ export function needsAction(check: FleetCheck): boolean {
 
 /** Whether the check found work to dispatch or a listener down (not counting blindness or a low battery). */
 function foundWork(check: FleetCheck): boolean {
-    return check.stale.length > 0 || check.idle.length > 0 || check.listeners.length > 0;
+    return check.stale.length > 0 || check.buried.length > 0 || check.idle.length > 0 || check.listeners.length > 0;
 }
 
 function listenersDown(check: FleetCheck): string {
@@ -154,6 +159,11 @@ function listenersDown(check: FleetCheck): string {
 function onBattery(check: FleetCheck): string {
     const count = check.battery.length;
     return `${count} machine${count === 1 ? "" : "s"} on battery`;
+}
+
+function buriedCount(check: FleetCheck): string {
+    const count = check.buried.length;
+    return count === 0 ? "" : `, ${count} buried-work line${count === 1 ? "" : "s"}`;
 }
 
 /**
@@ -176,7 +186,7 @@ export function fleetCheckText(check: FleetCheck): string {
     const found = foundWork(check);
     const lines = found
         ? [
-              `fleet check at ${check.at}: ${blind}${check.stale.length} active task${check.stale.length === 1 ? "" : "s"} with no live run, ${check.idle.length} idle machine${check.idle.length === 1 ? "" : "s"} with waiting work${listenersDown(check)}${check.battery.length > 0 ? `, ${onBattery(check)}` : ""}`,
+              `fleet check at ${check.at}: ${blind}${check.stale.length} active task${check.stale.length === 1 ? "" : "s"} with no live run${buriedCount(check)}, ${check.idle.length} idle machine${check.idle.length === 1 ? "" : "s"} with waiting work${listenersDown(check)}${check.battery.length > 0 ? `, ${onBattery(check)}` : ""}`,
               "Lead: dispatch now (toli-dispatch skill), spreading the waiting work over the idle machines; away mode changes nothing here.",
           ]
         : check.blind
@@ -193,6 +203,10 @@ export function fleetCheckText(check: FleetCheck): string {
     if (check.stale.length > 0) {
         lines.push("", "Active tasks with no live run:");
         for (const entry of check.stale) lines.push(`- [${entry.machine}] ${entry.line}`, `  ${entry.command}`);
+    }
+    if (check.buried.length > 0) {
+        lines.push("", "Buried work (resume now, re-home, child closed, orphans):");
+        for (const entry of check.buried) lines.push(`- [${entry.machine}] ${entry.line}`, `  ${entry.command}`);
     }
     if (check.idle.length > 0) {
         lines.push("", "Idle machines (no running jawan) with waiting work for their clones:");
@@ -260,7 +274,7 @@ export async function runFleetCheck(at: Date = now()): Promise<FleetCheck> {
 /** Post the findings as one inbox item when the lead must act; returns the item's path, else null. */
 export function postFleetCheck(check: FleetCheck): string | null {
     if (!needsAction(check)) return null;
-    const findings = `${check.stale.length} stale task${check.stale.length === 1 ? "" : "s"}, ${check.idle.length} idle machine${check.idle.length === 1 ? "" : "s"} with waiting work${listenersDown(check)}`;
+    const findings = `${check.stale.length} stale task${check.stale.length === 1 ? "" : "s"}${buriedCount(check)}, ${check.idle.length} idle machine${check.idle.length === 1 ? "" : "s"} with waiting work${listenersDown(check)}`;
     const missing = check.unreachable.length + check.unchecked.length;
     const blind = check.blind ? `BLIND, ${missing} of ${check.machines} machines not checked` : "";
     const battery = check.battery.length > 0 ? onBattery(check) : "";

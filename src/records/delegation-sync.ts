@@ -123,7 +123,8 @@ function mirror(local: Task, id: string, update: DelegationUpdate): boolean {
         if (status === "held" && seen?.status === "held" && seen.question === question && seen.answered)
             state.answered = seen.answered;
         if (commit !== undefined) state.commit = commit;
-        if (handedBack !== undefined) state.handedBack = handedBack;
+        const back = handedBack ?? seen?.handedBack; // re-homed here (src/records/rehome.ts): stays off its owner
+        if (back !== undefined) state.handedBack = back;
         if (onward.length > 0 || seen?.forwarded === true) state.forwarded = true;
         task.delegates = { ...task.delegates, [id]: state };
         // Work `id` forwarded on and got back: the handback went only to `id`'s owner, so it is recorded here from
@@ -159,7 +160,7 @@ function mirror(local: Task, id: string, update: DelegationUpdate): boolean {
  * forwarding the work on counts only through the delegations it forwarded to, so when those are handed back the task
  * is queued again, never dropped. A slice only releases the hold it escalated; the task's own jawan decides the rest.
  */
-function settle(
+export function settle(
     task: Task,
     id: string,
     status: DelegateState["status"],

@@ -1,0 +1,218 @@
+// Buried work (data/reports/T3104-buried-work.md "The 5 causes"; src/records/buried.ts): answered holds resume, dead
+// owners are re-homed, orphans are counted, deferred tasks come back on their date, and a parent whose delegations all
+// closed says so.
+import { describe, expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { brief, delegated, parent, tasks } from "./delegate-fixture.ts";
+import { editBacklog } from "./fleet-fixture.ts";
+import { type Sandbox, sandbox, withProject } from "./helpers.ts";
+
+const START = "2026-03-04T08:00:00.000Z";
+
+function coordinator(): Sandbox {
+    const box = sandbox();
+    box.ok(["init", "--name", "m1", "--role", "coordinator"]);
+    withProject(box, "alpha");
+    return box;
+}
+
+/** The Next block's lines after its `Next (n):` header. */
+function next(text: string): string[] {
+    const lines = text.split("\n");
+    return lines.slice(lines.findIndex((line) => line.startsWith("Next (")) + 1);
+}
+
+/** A finished `bin/toli remote` run of `task` on m2, as its record names it. */
+function remoteRun(box: Sandbox, task: string, finished: string, lastLine: string): void {
+    const dir = join(box.root, "data", "projects", "alpha", "runs");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+        join(dir, `${task}-${finished.replace(/[:.]/g, "-")}-m2.md`),
+        [
+            "# remote m2",
+            "",
+            "- from: m1",
+            "- project: alpha",
+            `- task: ${task}`,
+            `- started: ${START}`,
+            `- finished: ${finished}`,
+            "",
+            "## Output",
+            "",
+            lastLine,
+            "",
+        ].join("\n"),
+    );
+}
+
+type Buried = { line: string; command: string };
+
+function localBuried(box: Sandbox, now: string): Buried[] {
+    return (JSON.parse(box.ok(["fleet", "check", "--local", "--json"], { now })) as { buried: Buried[] }).buried;
+}
+
+describe("answered work resumes (cause 1)", () => {
+    test("an answered task no run took up since, and a hold whose answer is recorded, each get one resume-now line", () => {
+        const box = coordinator();
+        box.ok(["task", "add", "alpha", "ship it"]);
+        box.ok(["task", "add", "alpha", "asked long ago"]);
+        box.ok(["task", "start", "T1", "--agent", "remote:m2:bg_7"], { now: START });
+        const hold = ["--question", "ok to push?", "--option", "yes => push", "--option", "no => stop"];
+        box.ok(["task", "hold", "T1", ...hold], { now: "2026-03-04T08:05:00.000Z" });
+        remoteRun(box, "T1", "2026-03-04T08:06:00.000Z", "held: waiting on the push question");
+        const answered = box.ok(["task", "answer", "T1", "yes"], { now: "2026-03-04T08:10:00.000Z" });
+        expect(answered).toContain("unblocked: dispatch T1 now");
+        expect(tasks(box).find((task) => task.id === "T1")?.status).toBe("active");
+
+        // T2's answer landed but it is still held (recorded outside `task answer`, or by an older toli).
+        box.ok(["task", "hold", "T2", ...hold], { now: START });
+        editBacklog(box, (all) => {
+            const task = all.find((entry) => entry.id === "T2");
+            if (task !== undefined) Object.assign(task, { answer: "no", answeredAt: "2026-03-04T08:01:00.000Z" });
+        });
+
+        const lines = next(box.ok(["digest"], { now: "2026-03-04T09:00:00.000Z" }));
+        expect(lines).toContain(
+            '  - resume now: T2 (alpha) is still held, but its answer "no" was recorded 59m ago: bin/toli task answer T2 "no" releases it; then dispatch it with the answer in its brief (toli-dispatch skill)',
+        );
+        expect(lines).toContain(
+            '  - resume now: T1 (alpha) was answered 50m ago ("yes") and no run took it up since: re-dispatch it now (bin/toli spawn --task T1 --brief <file>, or bin/toli task start T1 --agent <id>), or hold/drop/done it',
+        );
+        // One line each: the generic stale line for T1 is left out.
+        expect(lines.some((line) => line.includes("T1 (alpha) is active but"))).toBe(false);
+        expect(localBuried(box, "2026-03-04T09:00:00.000Z").map((entry) => entry.line)).toEqual([
+            'resume now: T2 (alpha) is still held, but its answer "no" was recorded 59m ago',
+            'resume now: T1 (alpha) was answered 50m ago ("yes") and no run took it up since',
+        ]);
+
+        // A new run recorded after the answer takes it up: no resume line.
+        box.ok(["task", "start", "T1", "--agent", "remote:m2:bg_8"], { now: "2026-03-04T09:01:00.000Z" });
+        expect(box.ok(["digest"], { now: "2026-03-04T09:05:00.000Z" })).not.toContain("resume now: T1");
+    });
+});
+
+describe("delegations on a dead owner are re-homed (cause 2)", () => {
+    test("an owner unheard for 2 h, or removed as a peer, puts a re-home line up; rehome queues the task again", () => {
+        const { m1, m2 } = delegated();
+        const later = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString();
+        writeFileSync(
+            join(m1.root, "state", "fleet-seen.json"),
+            JSON.stringify({ m2: { at: new Date().toISOString() } }),
+        );
+        expect(m1.ok(["digest"], { now: later(1) })).not.toContain("re-home");
+        const silent = next(m1.ok(["digest"], { now: later(3) })).find((line) => line.includes("re-home"));
+        expect(silent).toStartWith("  - re-home: T1 (app) is delegated to m2/T1, but m2 not heard from for 3h: ");
+        expect(silent).toContain("bin/toli task rehome m2/T1");
+
+        writeFileSync(
+            join(m1.root, "config", "peers.json"),
+            JSON.stringify({
+                peers: [
+                    {
+                        name: "m2",
+                        key: "",
+                        fingerprint: "fp-m2",
+                        cert: "",
+                        certSig: "",
+                        addrs: [],
+                        allow: ["talk"],
+                        pairedAt: START,
+                        pairedBy: "owner",
+                        status: "active",
+                    },
+                ],
+            }),
+        );
+        const removed = m1.ok(["peer", "remove", "m2"]).split("\n");
+        expect(removed).toContain("1 open delegation on m2, which no longer reports here:");
+        expect(removed.find((line) => line.startsWith("- T1 (app) via m2/T1: "))).toContain(
+            "bin/toli task rehome m2/T1",
+        );
+        expect(m1.ok(["digest"])).toContain("re-home: T1 (app) is delegated to m2/T1, but m2 was removed as a peer");
+
+        expect(m1.ok(["task", "rehome", "m2/T1", "--reason", "m2 removed"])).toContain("T1\tqueued\tm2/T1 re-homed");
+        expect(parent(m1)).toMatchObject({ status: "queued" });
+        expect(m1.ok(["digest"])).not.toContain("re-home:");
+        // A late report from the old owner never puts the work back there.
+        m2.ok(["task", "done", "T1", "--commit", "late"]);
+        expect(parent(m1).status).toBe("queued");
+        expect(m1.toli(["task", "rehome", "m2/T1"]).stderr).toContain("m2/T1 is already handed back");
+    });
+});
+
+describe("orphans (cause 3)", () => {
+    test("actives whose last run ended with no task update since are counted with their ids", () => {
+        const box = coordinator();
+        box.ok(["task", "add", "alpha", "first"]);
+        box.ok(["task", "add", "alpha", "second"]);
+        box.ok(["task", "start", "T1", "--agent", "remote:m2:bg_1"], { now: START });
+        box.ok(["task", "start", "T2", "--agent", "remote:m2:bg_2"], { now: START });
+        remoteRun(box, "T1", "2026-03-04T08:20:00.000Z", "context full");
+        remoteRun(box, "T2", "2026-03-04T08:20:00.000Z", "context full");
+        // T2 changed after its run ended: stale, but not an orphan.
+        box.ok(["task", "pin", "T2"], { now: "2026-03-04T08:30:00.000Z" });
+
+        const lines = next(box.ok(["digest"], { now: "2026-03-04T09:00:00.000Z" }));
+        expect(lines).toContain(
+            "  - 1 orphan (T1): active, the last run ended and nothing updated the task since: re-dispatch each (its stale line says how), or close it with proof (bin/toli task done --report/--commit) or drop it",
+        );
+        expect(localBuried(box, "2026-03-04T09:00:00.000Z").map((entry) => entry.line)).toEqual([
+            "1 orphan (T1): active, the last run ended and nothing updated the task since",
+        ]);
+    });
+});
+
+describe("task defer (cause 4)", () => {
+    test("the task leaves active and comes back to Needs-you on its date", () => {
+        const box = coordinator();
+        box.ok(["task", "add", "alpha", "remind the user about repos"]);
+        box.ok(["task", "start", "T1"], { now: START });
+        expect(box.toli(["task", "defer", "T1"]).stderr).toContain("task defer needs --until");
+        const out = box.ok(["task", "defer", "T1", "--until", "2026-03-10", "--reason", "next week"], { now: START });
+        expect(out).toContain("T1 deferred: off the active list, back in Needs-you on 2026-03-10T00:00:00.000Z");
+        expect(tasks(box).find((task) => task.id === "T1")?.status).toBe("held");
+
+        const needs = (now: string) => (JSON.parse(box.ok(["needs", "--json"], { now })) as { total: number }).total;
+        expect(needs("2026-03-09T23:00:00.000Z")).toBe(0);
+        expect(box.ok(["digest"], { now: "2026-03-09T23:00:00.000Z" })).not.toContain("T1");
+        expect(needs("2026-03-10T00:00:01.000Z")).toBe(1);
+        expect(box.ok(["needs"], { now: "2026-03-10T00:00:01.000Z" })).toContain(
+            "Deferred until 2026-03-10T00:00:00.000Z (next week): take it up now?",
+        );
+
+        // A new hold on a deferred task asks at once.
+        box.ok(["task", "defer", "T1", "--until", "2026-03-20"], { now: "2026-03-10T01:00:00.000Z" });
+        box.ok(["task", "hold", "T1", "--question", "which repo?", "--option", "a => A", "--option", "b => B"], {
+            now: "2026-03-10T02:00:00.000Z",
+        });
+        expect(needs("2026-03-10T02:00:00.000Z")).toBe(1);
+        box.ok(["task", "answer", "T1", "a"], { now: "2026-03-10T03:00:00.000Z" });
+        box.ok(["task", "done", "T1", "--note", "reminded"]);
+        const closed = box.toli(["task", "defer", "T1", "--until", "2026-03-30"], { now: "2026-03-10T04:00:00.000Z" });
+        expect(closed.stderr).toContain("T1 is done: nothing to defer");
+    });
+});
+
+describe("parent links (cause 5)", () => {
+    test("a parent whose delegations all closed without closing it says child closed; handback re-queues it", () => {
+        const { m1, m2 } = delegated();
+        m1.ok(["delegate", "m2", "more work", "--brief", brief(m1), "--for", "T1"]);
+        m2.ok(["task", "done", "T1", "--commit", "a1"]);
+        // One delegation still open: the parent waits on it, nothing is buried.
+        expect(m1.ok(["digest"])).not.toContain("child closed");
+        m2.ok(["task", "drop", "T2"]);
+        expect(parent(m1).status).toBe("active");
+        expect(next(m1.ok(["digest"]))).toContain(
+            "  - child closed: T1 (app) is active, but every delegation of it closed (m2/T1 done; m2/T2 dropped) and nothing else works on it: close or continue: bin/toli task done T1 --report <the child's report> when they did the work, bin/toli task drop T1, or dispatch the rest (toli-dispatch skill)",
+        );
+        m1.ok(["task", "done", "T1", "--commit", "a1"]);
+        expect(m1.ok(["digest"])).not.toContain("child closed");
+
+        // The only child done closes the parent; one handed back queues it again for the fleet.
+        const other = delegated();
+        other.m2.ok(["task", "handback", "T1", "--reason", "not cloned here"]);
+        expect(parent(other.m1)).toMatchObject({ status: "queued" });
+        expect(other.m1.ok(["digest"])).not.toContain("child closed");
+    });
+});

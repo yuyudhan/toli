@@ -780,6 +780,13 @@ rate/usage limit`).
   VPN, a machine asleep, a swapping or overloaded coordinator) before it trusts any fleet answer. `fleet status`
   starts with `BLIND: N of M machines not measured (<names>)` in the same case. One or a few machines down is not
   blind: the check's all clear then names them as `not checked`.
+- **Buried work.** Each machine's part of the check (and the digest's Next block, from the same
+  src/records/buried.ts) adds what nobody moves, one line each: `resume now:` for an active task answered after its
+  last dispatch with no run since, and for a held task whose answer is recorded; `re-home:` for a delegation whose
+  owner is removed or unheard for 2 hours ([sardars.md](sardars.md#delegation)); `child closed:` for an active
+  `--for` task whose delegations all closed; and one `N orphans (T<a>, T<b>)` line for the active tasks whose last
+  run ended with no task update since. The check lists them under `Buried work` (`--json`: `buried`), and a task a
+  resume, re-home or child-closed line names gets no stale line too.
 
 Both intervals live in `config/machine.json` (defaults shown):
 

@@ -330,6 +330,19 @@ dropped task reopens it (`reopened (was dropped)` in its notes), but `delegate -
 machine dropped or handed back: its delegator alone places that again ("One owner per task" below). A dropped
 delegation never keeps the `--for` task from being done by the others.
 
+**Dead owners.** A delegation whose owner was removed as a peer, left the fleet, or has not been heard from for 2
+hours (no fleet probe snapshot, pull or report from it) shows in the digest's Next block and the hourly `fleet check`
+as `re-home: T<n> (<project>) is delegated to <owner>/T<m>, but <why>`, while the machine was heard from at least
+once (a machine never heard from says nothing). `bin/toli task rehome <owner>/T<m> [--reason "<why>"]` takes it back
+as if the owner had handed it back: the `--for` task is queued again once no other delegation of it is open, and a
+late report from the old owner never puts the work back there.
+
+**Child closed.** Every delegation of an active `--for` task closed (some dropped, some done, or handed back) while
+the task stayed open and nothing else works on it (its agent is one of those delegations): the digest's Next block and
+`fleet check` show `child closed: T<n> (<project>) is active, but every delegation of it closed (...)`, so its lead
+closes it (`task done` with the children's report, `task drop`) or dispatches the rest. All of them done closes it
+by itself, as above; one still open means it waits on that one, and no line shows.
+
 **Forwarding work on.** A lead that hands delegated work on to a third Sardar, rather than giving it back, delegates
 it with `--for` its own task (or links it with `task link`): `bin/toli delegate <machine> "<title>" --brief <file>
 --for T<n>`. The delegation then carries the chain above it (`upstream`, origin first), and the new task reports to

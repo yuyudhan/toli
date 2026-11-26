@@ -2,6 +2,7 @@
 // kept apart from digest.ts so tests can call it in-process without loading every record and job module.
 import type { Harness } from "../harness/harness.ts";
 import { SPECS } from "../harness/harness.ts";
+import { type Buried, namedByBuried } from "./buried.ts";
 import type { Digest, ProjectDigest } from "./digest.ts";
 import type { Needs } from "./needs.ts";
 import { redispatchCommand, type StaleTask, staleLine } from "./stale.ts";
@@ -29,21 +30,27 @@ export type NextInput = {
     missingHarnesses: Harness[];
     /** Active tasks no live run works on (src/records/stale.ts): listed first, nothing else re-dispatches them. */
     stale: StaleTask[];
+    /**
+     * Work nobody moves (src/records/buried.ts): resume now, re-home, child closed, orphans. Listed before the stale
+     * tasks; a task one of the first three names gets no stale line too.
+     */
+    buried: Buried[];
 };
 
 const NEXT_LIST_LIMIT = 5;
 
 /** Concrete recommended actions for the lead, most urgent first, each naming the exact skill or command. */
 export function nextActions(input: NextInput): NextAction[] {
-    // Tasks nothing works on come first; tasks that wait on something (`task wait`) follow, saying what they wait on.
+    const actions: NextAction[] = input.buried.map(({ line, command }) => ({ action: line, command }));
+    // Tasks nothing works on come next; tasks that wait on something (`task wait`) follow, saying what they wait on.
+    const named = namedByBuried(input.buried);
+    const stale = input.stale.filter((task) => !named.has(task.id));
     const ordered = [
-        ...input.stale.filter((task) => task.reason !== "waiting"),
-        ...input.stale.filter((task) => task.reason === "waiting"),
+        ...stale.filter((task) => task.reason !== "waiting"),
+        ...stale.filter((task) => task.reason === "waiting"),
     ];
-    const actions: NextAction[] = ordered.slice(0, NEXT_LIST_LIMIT).map((task) => ({
-        action: staleLine(task),
-        command: redispatchCommand(task),
-    }));
+    for (const task of ordered.slice(0, NEXT_LIST_LIMIT))
+        actions.push({ action: staleLine(task), command: redispatchCommand(task) });
     const items = input.needs.groups.flatMap((group) => group.items);
     const asked = items.filter((item) => item.question !== null);
     const to = input.needs.forwardedTo;

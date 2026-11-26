@@ -4,6 +4,8 @@ import { Args } from "../core/args.ts";
 import { loadMachine } from "../core/config.ts";
 import { out, readStdin, ToliError } from "../core/util.ts";
 import { cancelItems, itemsFor } from "../jobs/outbox-admin.ts";
+import { loadBacklog } from "../records/backlog.ts";
+import { openDelegationsTo, rehomeCommand } from "../records/buried.ts";
 import { addInboxItem } from "../records/inbox.ts";
 import { applyIntroduction } from "./introduce.ts";
 import {
@@ -80,9 +82,23 @@ function revokePins(pick: (peer: Peer) => boolean): Array<{ name: string; cancel
 }
 
 /**
+ * The open delegations this machine's tasks have on the removed peers, each with the command that re-homes it
+ * (src/records/buried.ts): a removed peer never reports again, so its work would sit there unseen.
+ */
+function rehomeOffer(names: string[]): void {
+    const tasks = loadBacklog().tasks;
+    for (const name of names) {
+        const open = openDelegationsTo(tasks, name);
+        if (open.length === 0) continue;
+        out(`${open.length} open delegation${open.length === 1 ? "" : "s"} on ${name}, which no longer reports here:`);
+        for (const [task, fid] of open) out(`- ${task.id} (${task.project}) via ${fid}: ${rehomeCommand(fid)}`);
+    }
+}
+
+/**
  * `peer remove <peer> [--fleet]`: revoke it; its key is refused from now on (kept as `revoked`, not forgotten).
  * `--fleet` also revokes it on every box this machine introduced it to; `--introduced-by <peer>` removes every pin
- * that introducer made here.
+ * that introducer made here. Either way, open delegations to the removed peers are listed with how to re-home each.
  */
 export function removeCommand(argv: string[]): void {
     const args = new Args(argv, { booleans: ["fleet"], values: ["introduced-by", "by", "why"] });
@@ -98,6 +114,7 @@ export function removeCommand(argv: string[]): void {
         }
         peerLog(`removed ${removed.join(", ")} (introduced by ${introducer}) by the ${actor.by}: ${actor.why}`);
         out(`removed ${removed.join(", ")}: their keys are refused here from now on`);
+        rehomeOffer(removed);
         return;
     }
     args.maxPositional(1);
@@ -111,6 +128,7 @@ export function removeCommand(argv: string[]): void {
     const fleet =
         told === null ? "" : `; revoke queued for ${told.join(", ") || "no box (it was never introduced from here)"}`;
     out(`removed ${name}: its key is refused here from now on${cancelled}${fleet}`);
+    rehomeOffer([name]);
 }
 
 /**

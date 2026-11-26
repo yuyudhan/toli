@@ -189,6 +189,7 @@ describe("digest", () => {
             setupSnoozed: false,
             missingHarnesses: [],
             stale: [],
+            buried: [],
         };
         expect(nextActions(empty)).toEqual([
             { action: "Nothing pending", command: "greet the user and wait for a request" },

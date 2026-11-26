@@ -7,6 +7,7 @@ import { findProject } from "../projects/projects.ts";
 import type { Workspace } from "../projects/strategy.ts";
 import { answerWake } from "./answer-wake.ts";
 import { recordDecision } from "./decisions.ts";
+import { deferTaskCommand } from "./defer.ts";
 import { forwardEscalatedAnswer, noteLateAnswer, requireDelegator } from "./delegated-answer.ts";
 import { type DelegationFields, reportDue, reportToDelegator } from "./delegation-report.ts";
 import { delegationTaskCommand } from "./delegation-sync.ts";
@@ -21,6 +22,7 @@ import {
 } from "./hold-options.ts";
 import { pinTaskCommand } from "./pin.ts";
 import { raiseHoldsNowIfUnattended } from "./raise-holds.ts";
+import { rehomeTaskCommand } from "./rehome.ts";
 import { briefPath } from "./stale.ts";
 import { isClosed, runTaskEnd } from "./task-end.ts";
 import { holderName, ownTask, requireOwnReport } from "./task-guard.ts";
@@ -63,6 +65,8 @@ export type Task = {
     blocks?: string;
     /** When the task was last held; the Needs-you queue's age. */
     heldAt?: string;
+    /** `task defer --until`: out of the Needs-you queue until then (src/records/defer.ts); a new hold clears it. */
+    deferredUntil?: string;
     /**
      * `task hold --reversible`: the recommended option is safe to undo, so an installation may apply it to a hold left
      * unanswered past its own timeout (with `task answer`); toli only records the mark. Never set for push, merge,
@@ -286,6 +290,7 @@ function hold(argv: string[]): void {
         delete entry.heldFrom;
         delete entry.waitingOn;
         delete entry.answer;
+        delete entry.deferredUntil;
     });
     out(describeTask(task));
     if (reopened !== undefined) out(`${task.id}: ${reopened}; the question is in bin/toli needs`);
@@ -365,8 +370,8 @@ function drop(argv: string[]): void {
 /** Run one `task` subcommand; only `list --fleet` returns a promise (callers await it), so the rest throw synchronously. */
 export function taskCommand(argv: string[]): Promise<void> | undefined {
     const [sub, ...rest] = argv;
-    const delegated = [routeToOwner, delegationTaskCommand, pinTaskCommand, startTaskCommand];
-    if (sub !== undefined && delegated.some((fn) => fn(sub, rest))) return;
+    const delegated = [routeToOwner, delegationTaskCommand, rehomeTaskCommand, deferTaskCommand];
+    if (sub !== undefined && [...delegated, pinTaskCommand, startTaskCommand].some((fn) => fn(sub, rest))) return;
     switch (sub) {
         case "add":
             add(rest);

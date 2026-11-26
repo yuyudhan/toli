@@ -11,18 +11,23 @@ import { paths } from "../core/paths.ts";
 import { now, readJson, stamp, withLock, writeJsonAtomic } from "../core/util.ts";
 import { queuedText, sendNow } from "../jobs/outbox.ts";
 import { loadBacklog, type Task } from "./backlog.ts";
+import { deferredUntilLater } from "./defer.ts";
 import { type DelegationUpdate, delegationUpdate, fleetId, splitFleetId } from "./delegation-report.ts";
 import { fitUpdate } from "./update-fit.ts";
 
 /** state/raised-holds.json: per task id here, the question raised to the coordinator and when. */
 type Raised = Record<string, { question: string; at: string }>;
 
-/** Whether `task` is a hold the coordinator's user should see: held here, for no delegator, not his own question. */
+/**
+ * Whether `task` is a hold the coordinator's user should see: held here, for no delegator, not his own question, and
+ * not deferred to a later date (src/records/defer.ts).
+ */
 function raisable(task: Task, coordinator: string): boolean {
     return (
         task.status === "held" &&
         task.question !== undefined &&
         task.delegatedBy === undefined &&
+        !deferredUntilLater(task, now()) &&
         (task.heldFrom === undefined || splitFleetId(task.heldFrom).machine !== coordinator)
     );
 }

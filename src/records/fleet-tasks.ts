@@ -206,6 +206,7 @@ const TASK_WRITES: Record<string, true> = {
     answer: true,
     drop: true,
     handback: true,
+    defer: true,
 };
 
 /**

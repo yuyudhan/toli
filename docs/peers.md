@@ -148,7 +148,10 @@ run gives a guesser one online try at 1 in 10,000; a recorded exchange gives an 
 **Who may act.** The owner, at a terminal, or the Sardar in its own turn (`--by sardar`, which needs `--why`). `peer
 accept`, `decline`, `allow`, `deny` and `remove` are logged to `logs/peer.log` with who and why; the code never is.
 `peer deny <peer> <permission>` revokes one permission and `peer allow` restores it; `peer remove <peer>` revokes
-the peer, whose key is then refused (it stays in `config/peers.json` as `revoked`).
+the peer, whose key is then refused (it stays in `config/peers.json` as `revoked`). A removed peer never reports
+again, so `peer remove` lists every open delegation this machine's tasks have on it, each with the
+`bin/toli task rehome <peer>/T<n> --reason "<why>"` that takes the work back ([sardars.md](sardars.md#delegation));
+the digest's Next block keeps a `re-home:` line for each until it is done.
 
 ## Delivery
 
@@ -216,7 +219,9 @@ machine's lead decides.
 
 **Status.** `bin/toli peer ask <peer> status` asks a peer for its `resources --json` (load, memory, disk, queue,
 running jawans) over HTTPS; `fleet status`, `pick` and the queue balancing ask paired peers this way first and fall
-back to ssh.
+back to ssh. A peer that cannot be asked gives one line and exit 1: it is offline (every address refused), timed out
+(every address ran out of time), answered with a refusal (`beta answered 403: ...`), or gave a bad answer (an error
+status without a reason, or a body that is not a status report).
 
 **Timings.** Every delivery is logged with its transport and time in `state/peer/stats.jsonl`; `bin/toli peer
 stats` shows the count, median and 90th percentile per transport and peer, to compare HTTPS with ssh.

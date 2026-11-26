@@ -32,8 +32,8 @@ export function setFull(reason: string, minutes: number | null): Full {
     return full;
 }
 
-/** `30m`, `2h`, or an ISO time: when the mark ends. Returns minutes from now. */
-function parseUntil(value: string): number {
+/** `30m`, `2h`, or an ISO date or time: when a mark ends (`lead full`, `task defer`). Returns minutes from now. */
+export function parseUntil(value: string): number {
     const relative = /^(\d+)([mh])$/.exec(value.trim());
     if (relative) {
         const amount = Number(relative[1]);

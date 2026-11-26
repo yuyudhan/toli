@@ -102,10 +102,10 @@ the reason on stderr, 2 an unknown command or, for `pick`, no machine reachable 
     task list [--json] [--status queued|active|held|done|dropped] [--project <p>] [--fleet [--cached]]
     task start <id> [--agent <id>] [--reopen] | done <id> [--report <path>] [--commit <sha>] [--note "..."]
     task wait <id> --on "<what it waits on>"   ("slot ..." when only a free slot here: it is queue)
-    task pin <id> [--reason "..."] | unpin <id>
+    task pin <id> [--reason "..."] | unpin <id> | defer <id> --until <date|30m|2h> [--reason "..."]
     task hold <id> --question "..." --option "<choice> => <what happens then>" (2-4 times) [--recommend <n|choice>] [--blocks "..."] [--reversible]
     task answer <id|machine/T<n>> "<answer>" [--from <machine>] | drop <id>
-    task link <id> <machine>/T<n> | escalate <machine>/T<n> | handback <id> --reason "..." [--full]
+    task link <id> <machine>/T<n> | escalate <machine>/T<n> | handback <id> --reason "..." [--full] | rehome <machine>/T<n> [--reason "..."]
     delegate <machine> "<title>" --brief <file> [--project <p>] [--note "..."] [--for T<n>] [--shape ship|scout] [--verify] [--tier <t>] [--force] [--rail-ok]
     delegation receive|update|link [--from <machine>] (JSON on stdin)
     talk <machine> [--run <id>] ["<words>"]
@@ -134,7 +134,15 @@ MR/PR, tag, release, a destructive step, security or money. `hold` on a done or 
 a note on the task saying it was reopened and by whom (its jawan, the lead, or a command outside any jawan run), so a
 question from a job still running after its task closed lands in `needs` instead of being lost; a jawan still holds
 only its own task. `done` and `drop` cancel the task's queued `spawn` runs, naming each, so they never start; a run
-already started is left to finish ([harnesses.md](harnesses.md)).
+already started is left to finish ([harnesses.md](harnesses.md)). `defer --until <date>` takes a task off the active
+list until that date (an ISO date or time, or `30m`/`2h`): it is held with a "take it up now?" question that stays out
+of `needs`, the digest and a worker's raised holds until the date, then joins the Needs-you queue aged from it;
+answering or re-holding it ends the deferral. Work nobody moves heads the digest's Next block, one line each, as the
+hourly `fleet check` lists it ([fleet.md](fleet.md#oversight)): `resume now:` (an answered task no run took up since,
+or a hold whose answer is recorded), `re-home:` (a delegation whose owner was removed or is unheard for 2 hours;
+`rehome <machine>/T<n>` takes the work back and queues its task again), `child closed:` (an active `--for` task
+whose delegations all closed: close or continue it), and `N orphans (T<a>, ...)` (actives whose last run ended with no
+task update since).
 
 Task ids are unique across the fleet as `<machine>/T<n>`; a bare `T<n>` is this machine's. `task list --fleet` shows
 every machine's open tasks (refreshed over ssh, `--cached` reads the last copies). `task answer <machine>/T<n>` is

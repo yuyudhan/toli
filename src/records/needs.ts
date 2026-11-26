@@ -6,6 +6,7 @@ import { Args } from "../core/args.ts";
 import { machineSettings, questionsGoTo } from "../core/config.ts";
 import { now, out, printJson } from "../core/util.ts";
 import { loadBacklog, type Task, updateBacklog } from "./backlog.ts";
+import { deferredUntilLater } from "./defer.ts";
 import { type HoldOption, matchOption } from "./hold-options.ts";
 
 export const DEFAULT_STALE_DAYS = 7;
@@ -83,10 +84,13 @@ function urgency(a: NeedItem, b: NeedItem): number {
     return Number(a.id.slice(1)) - Number(b.id.slice(1));
 }
 
-/** The held tasks as the Needs-you queue: grouped by project, most urgent group and item first. */
+/**
+ * The held tasks as the Needs-you queue: grouped by project, most urgent group and item first. A task deferred to a
+ * later date (`task defer`, src/records/defer.ts) joins it on that date.
+ */
 export function needsQueue(tasks: Task[], at: Date = now(), days: number = staleDays()): Needs {
     const items = tasks
-        .filter((task) => task.status === "held")
+        .filter((task) => task.status === "held" && !deferredUntilLater(task, at))
         .map((task) => needItem(task, at, days))
         .sort(urgency);
     const groups: NeedsGroup[] = [];

@@ -1,9 +1,11 @@
-// One machine's own part of `bin/toli fleet check` (src/fleet/oversight.ts): its stale active tasks, waiting work,
-// peer listener and low battery, as `fleet check --local --json` reports them for the coordinator to read over ssh.
+// One machine's own part of `bin/toli fleet check` (src/fleet/oversight.ts): its stale active tasks, buried work,
+// waiting work, peer listener and low battery, as `fleet check --local --json` reports them for the coordinator to read
+// over ssh.
 import { hasMachine, loadMachine } from "../core/config.ts";
 import { isJsonObject, now } from "../core/util.ts";
 import { listenerProblem } from "../peer/supervise.ts";
 import type { Task } from "../records/backlog.ts";
+import { buriedWork, namedByBuried, ownerSeen } from "../records/buried.ts";
 import { findStaleTasks, redispatchCommand, staleLine } from "../records/stale.ts";
 import { lowBatteryText } from "./battery.ts";
 import { waitingTasks } from "./queue.ts";
@@ -16,6 +18,11 @@ export type LocalOversight = {
     machine: string;
     /** One line per stale active task (src/records/stale.ts staleLine), with what to do about it. */
     stale: { line: string; command: string }[];
+    /**
+     * Work nobody moves (src/records/buried.ts): resume now, re-home, child closed, and one orphans line. A task one of
+     * these names has no `stale` line too. Empty in an older toli's report.
+     */
+    buried: { line: string; command: string }[];
     waiting: WaitingWork[];
     /** Why its configured peer listener does not serve, or null (absent from an older toli's report). */
     listener: string | null;
@@ -31,7 +38,10 @@ export function localOversight(tasks: Task[], at: Date = now()): LocalOversight 
     // A task waiting on something (`task wait`) needs no dispatch, so it is neither stale nor waiting work here, unless
     // it is a slot wait the queue counts (src/fleet/queue.ts waitingTasks: not run here, not delegated away): an idle
     // machine can take that.
-    const stale = findStaleTasks(tasks, at).filter((task) => task.reason !== "waiting");
+    const all = findStaleTasks(tasks, at);
+    const buried = buriedWork(tasks, all, ownerSeen(), at);
+    const named = namedByBuried(buried);
+    const stale = all.filter((task) => task.reason !== "waiting");
     const staleIds = new Set(stale.map((task) => task.id));
     const slotWaits = new Set(
         waitingTasks(tasks)
@@ -40,7 +50,10 @@ export function localOversight(tasks: Task[], at: Date = now()): LocalOversight 
     );
     return {
         machine: hasMachine() ? loadMachine().name : "(unnamed)",
-        stale: stale.map((task) => ({ line: staleLine(task, at), command: redispatchCommand(task) })),
+        stale: stale
+            .filter((task) => !named.has(task.id))
+            .map((task) => ({ line: staleLine(task, at), command: redispatchCommand(task) })),
+        buried: buried.map(({ line, command }) => ({ line, command })),
         waiting: tasks
             .filter(
                 (task) =>
@@ -73,6 +86,10 @@ export function parseLocalOversight(text: string): LocalOversight {
     return {
         machine: value.machine,
         stale: list("stale").map((entry) => ({ line: str(entry, "line"), command: str(entry, "command") })),
+        buried: (Array.isArray(value.buried) ? list("buried") : []).map((entry) => ({
+            line: str(entry, "line"),
+            command: str(entry, "command"),
+        })),
         waiting: list("waiting").map((entry) => ({
             id: str(entry, "id"),
             project: str(entry, "project"),

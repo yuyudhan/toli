@@ -34,6 +34,7 @@ import { type SetupItem, setupChecklist } from "../setup/checklist.ts";
 import { setupSnoozed, takeSetupNotice } from "../setup/setup.ts";
 import { ackCommand } from "./acks.ts";
 import { loadBacklog, type Task } from "./backlog.ts";
+import { buriedWork, ownerSeen } from "./buried.ts";
 import { fleetDigests } from "./fleet-digest.ts";
 import { type InboxItem, listInbox } from "./inbox.ts";
 import { type Needs, needsQueue, renderNeeds, takeStaleHolds, withForwarding } from "./needs.ts";
@@ -161,6 +162,7 @@ export function buildDigest(setupItems: SetupItem[] = setupChecklist()): Digest 
     const subagents = subagentJawans(tasks, allRuns);
     const needs = withForwarding(needsQueue(tasks));
     const stale = findStaleTasks(tasks);
+    const buried = buriedWork(tasks, stale, ownerSeen(), now());
     const idleSession = sessionPresence()?.idle ?? null;
     return {
         machine: machine.name,
@@ -201,6 +203,7 @@ export function buildDigest(setupItems: SetupItem[] = setupChecklist()): Digest 
             setupSnoozed: setupSnoozed(setupItems),
             missingHarnesses,
             stale,
+            buried,
         }),
         ...(idleSession === null ? {} : { idleSession }),
     };
