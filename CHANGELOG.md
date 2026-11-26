@@ -8,6 +8,22 @@ one. See docs/releasing.md.
 
 ### Added
 
+- Jawan output is redacted before it is written (docs/redaction.md, T3476): secret-shaped values in what a jawan prints
+  become `<redacted:rule>` (private key blocks, `Authorization` and bearer tokens, cookies, AWS, GitHub, GitLab, Slack,
+  Stripe, Google, npm, Atlassian, SendGrid, Hugging Face and `sk-` keys, JWTs, `scheme://user:password@host`
+  passwords, `--password <value>` flags, and the value of any JSON, YAML or env field named password, secret, token,
+  api key, access key, private key, credential, authorization or cookie; the key stays). `bin/toli spawn` runs its
+  harness under `src/jawans/redact-run.ts`, which masks stdout and stderr on the way into `output.log` and keeps the
+  harness's exit code or signal, and a run still outlives a dead supervisor; `bin/toli exec` masks the log and what
+  its caller receives; the report tail, inbox items (`addInboxItem`, `inbox add`, peer deliveries), `talk` words and
+  delegation reports are masked when written. A secret split across two writes, or a private key block spanning
+  several, is caught: an incomplete trailing line is held until it ends. Ordinary output stays byte for byte, and
+  several MB of log text take well under a second. The optional machine-local `config/redact.json` adds named regex
+  rules and names the secrets dirs (default `~/.config/toli-secrets/`) whose file values, like the credential values of
+  toli's own `.env*` files, are masked wherever they appear (`file-value`, `env-value`). omp's own session log gets a
+  command's output (`bash`, `eval`, `debug`, `ssh`) masked through omp's supported `tool_result` hook in
+  `.omp/extensions/toli.ts`; a file `read`, and a jawan that does not load the extension, are not covered. A secret a
+  jawan wrote to a file, or one in a shape no rule knows, is not covered either.
 - `bin/toli push <p> --task T<n> --head <branch>` and `bin/toli pr create <p> --task T<n> --head <branch>` use one named
   branch when the project names branches its own way (`idx/<slug>`) instead of the task worktree's recorded one: the
   branch must carry the worktree's commits (push: be exactly its HEAD; pr create: contain it), else it is refused with

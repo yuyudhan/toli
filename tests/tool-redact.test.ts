@@ -1,0 +1,32 @@
+import { describe, expect, test } from "bun:test";
+import { maskedToolContent } from "../src/harness/tool-redact.ts";
+import { mask } from "../src/jawans/redact.ts";
+import { FAKE } from "./redact-fixture.ts";
+
+describe("omp tool_result masking", () => {
+    const listing = JSON.stringify({ user: "ana", password: FAKE.password });
+
+    test("a command's output is masked, other blocks and fields kept", () => {
+        const image = { type: "image", data: "AAAA" };
+        const content = maskedToolContent({
+            toolName: "bash",
+            content: [{ type: "text", text: listing, extra: 1 }, image],
+        });
+        expect(content).toEqual([
+            { type: "text", text: `{"user":"ana","password":"${mask("secret-field")}"}`, extra: 1 },
+            image,
+        ]);
+    });
+
+    test("a result with nothing to mask is left alone (undefined: no patch)", () => {
+        expect(
+            maskedToolContent({ toolName: "bash", content: [{ type: "text", text: "12 pass, 0 fail" }] }),
+        ).toBeUndefined();
+        expect(maskedToolContent({ toolName: "bash", content: "not a list" })).toBeUndefined();
+        expect(maskedToolContent({ toolName: "bash" })).toBeUndefined();
+    });
+
+    test("a file read keeps its content: an edit built on a masked read would write the mask", () => {
+        expect(maskedToolContent({ toolName: "read", content: [{ type: "text", text: listing }] })).toBeUndefined();
+    });
+});

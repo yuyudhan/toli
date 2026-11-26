@@ -5,6 +5,7 @@
 import { spawn as spawnChild } from "node:child_process";
 import { existsSync, fstatSync, readFileSync, rmSync, writeSync } from "node:fs";
 import { join } from "node:path";
+import { bunArgv } from "../core/bun-argv.ts";
 import { paths } from "../core/paths.ts";
 import { now, ToliError, warn } from "../core/util.ts";
 import { DEFAULT_STALL_MINUTES } from "../fleet/resources.ts";
@@ -14,6 +15,9 @@ import { stallText, watchStall } from "./progress.ts";
 import { loadRun, updateRun } from "./runs.ts";
 import { type Argv, inJawanScope, type MarkedScoped } from "./scope.ts";
 import { HARNESS_STOP_GRACE_MS, stopTree } from "./stop.ts";
+
+/** Runs the harness with its output redacted into the log (src/jawans/redact-run.ts). */
+const REDACT_RUN = join(import.meta.dir, "redact-run.ts");
 
 /** Grace after the harness's own time limit before the supervisor kills the process group. */
 export const KILL_GRACE_MINUTES = 10;
@@ -71,19 +75,28 @@ async function harnessOnce(
     const [program, ...programArgs] = command.argv;
     if (program === undefined) throw new ToliError("empty harness command");
     const scoped = wrap([program, ...programArgs]);
-    const [spawned, ...spawnedArgs] = scoped?.argv ?? [program, ...programArgs];
     const offset = fstatSync(logFd).size;
     const launchedAt = Date.now();
-    const child = spawnChild(spawned, spawnedArgs, {
-        cwd: run.cwd,
+    // The harness runs under src/jawans/redact-run.ts, which masks its output on the way into the log (docs/redaction.md).
+    const [runner, ...runnerArgs] = bunArgv([REDACT_RUN, run.cwd, ...(scoped?.argv ?? [program, ...programArgs])]);
+    const child = spawnChild(runner, runnerArgs, {
+        cwd: "/",
         detached: true,
         env: { ...env, ...scoped?.env },
-        stdio: [command.stdin === null ? "ignore" : "pipe", logFd, logFd],
+        stdio: [command.stdin === null ? "ignore" : "pipe", logFd, "pipe"],
     });
     const spawnedAtMs = Date.now();
     const { promise: exited, resolve: done } = Promise.withResolvers<ChildExit>();
+    let runnerStderr = "";
+    child.stderr?.on("data", (chunk: Buffer) => {
+        runnerStderr += chunk.toString();
+    });
     child.once("error", (error) => done({ code: null, signal: null, error: error.message }));
-    child.once("exit", (code, signal) => done({ code, signal, error: null }));
+    // `close`, not `exit`: the runner's own stderr (a harness it could not start) is read to its end first.
+    child.once("close", (code, signal) => {
+        const failure = /^toli-redact-run: (.+)$/m.exec(runnerStderr)?.[1];
+        done(failure === undefined ? { code, signal, error: null } : { code: null, signal: null, error: failure });
+    });
     if (command.stdin !== null) {
         // A harness that exits before reading all of its brief closes the pipe: note it rather than crash on EPIPE.
         child.stdin?.once("error", (error) => {

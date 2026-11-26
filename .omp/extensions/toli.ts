@@ -49,6 +49,7 @@ import { fileURLToPath } from "node:url";
 import { CliHealth } from "../../src/harness/cli-health.ts";
 import { LeadActivityTracker } from "../../src/harness/lead-activity.ts";
 import { guardDecision, isBrief, jawanEnv, ompAction } from "../../src/harness/lead-guard.ts";
+import { maskedToolContent, type ToolResultEvent } from "../../src/harness/tool-redact.ts";
 import { wakeDelivery } from "../../src/harness/wake-delivery.ts";
 import {
     AGENT_REPORT_EVERY_MS,
@@ -82,6 +83,7 @@ type ExtensionAPI = {
         event: "tool_call",
         handler: (event: ToolCallEvent, ctx: Context) => { block: true; reason: string } | undefined,
     ): void;
+    on(event: "tool_result", handler: (event: ToolResultEvent) => { content: unknown[] } | undefined): void;
     on(
         event: "tool_execution_start" | "tool_execution_end",
         handler: (event: ToolExecutionEvent, ctx: Context) => void,
@@ -273,6 +275,12 @@ export default function toliExtension(pi: ExtensionAPI): void {
     });
     pi.on("agent_end", (_event, ctx) => {
         if (isLead(ctx)) activity.idle(new Date());
+    });
+
+    // A command's output is masked before omp records it (src/harness/tool-redact.ts; omp's supported tool_result hook).
+    pi.on("tool_result", (event) => {
+        const content = maskedToolContent(event);
+        return content === undefined ? undefined : { content };
     });
 
     pi.on("session_shutdown", async () => {

@@ -42,6 +42,7 @@ import {
     recordNetworkFault,
 } from "./network.ts";
 import { stallText } from "./progress.ts";
+import { redactText } from "./redact-config.ts";
 import { type JawanRun, loadRun, modelText, runMinuteMs, updateRun } from "./runs.ts";
 
 const OUTPUT_TAIL = 4000;
@@ -78,7 +79,7 @@ export function killedExit(exit: ChildExit): ChildExit {
 
 /** The inbox title and body for a finished run; its output without omp's MCP connection warnings. */
 export function outcomeMessage(run: JawanRun, output: string): { title: string; body: string } {
-    const answer = withoutMcpConnectWarnings(output);
+    const answer = redactText(withoutMcpConnectWarnings(output));
     const where = [run.task, run.project === null ? null : `(${run.project})`].filter(Boolean).join(" ");
     const title = `jawan ${run.id} ${run.status}: ${run.harness}${where === "" ? "" : ` ${where}`}`;
     const exit =

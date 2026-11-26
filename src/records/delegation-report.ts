@@ -9,6 +9,7 @@ import { isAbsolute, join } from "node:path";
 import { coordinatorName, type FleetMachine, fleetMachine, loadMachine } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
 import { now, requireName, stamp, ToliError, warn } from "../core/util.ts";
+import { redactText } from "../jawans/redact-config.ts";
 import { type OutboxItem, sendNow } from "../jobs/outbox.ts";
 import { queuedItems } from "../jobs/outbox-queue.ts";
 import { fitTitle } from "../peer/envelope.ts";
@@ -219,7 +220,7 @@ function reportText(task: Task): string | null {
     if (task.report === undefined) return null;
     const path = isAbsolute(task.report) ? task.report : join(paths.root(), task.report);
     if (!existsSync(path)) return null;
-    const text = readFileSync(path, "utf8").trimEnd();
+    const text = redactText(readFileSync(path, "utf8")).trimEnd();
     return text.length <= REPORT_LIMIT
         ? text
         : `${text.slice(0, REPORT_LIMIT)}\n[... truncated; full report on the owner]`;

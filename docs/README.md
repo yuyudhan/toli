@@ -18,6 +18,7 @@ New here? Read the [README](../README.md) first, then [install](install.md) and 
 | [memory.md](memory.md)             | Preferences, learnings, notes; the memory budget; pruning                       |
 | [helpers.md](helpers.md)           | Private per-machine scripts on launchd, systemd, or crontab                     |
 | [harnesses.md](harnesses.md)       | omp, Claude Code, Codex, Cursor, Grok, pi; `bin/toli spawn`; the lead guard     |
+| [redaction.md](redaction.md)       | Secret redaction of jawan output: where, what it masks, what it does not        |
 | [cli.md](cli.md)                   | Every slash command and every `bin/toli` command                                |
 
 ## Templates the lead fills in

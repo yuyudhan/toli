@@ -11,6 +11,7 @@ import {
     writeSync,
 } from "node:fs";
 import { dirname } from "node:path";
+import { pumpRedacted } from "../jawans/redact-pump.ts";
 
 /** A user-facing failure: printed as `toli: <message>` and exits non-zero. */
 export class ToliError extends Error {
@@ -341,12 +342,12 @@ export async function runTee(
                       if (options.onTimeout === undefined) proc.kill("SIGTERM");
                       else options.onTimeout(proc.pid);
                   }, options.timeoutMs);
-        const pump = async (stream: ReadableStream<Uint8Array>, sink: NodeJS.WriteStream): Promise<void> => {
-            for await (const chunk of stream) {
-                writeSync(logFd, chunk);
-                sink.write(chunk);
-            }
-        };
+        // Both the log and the caller get the masked bytes (src/jawans/redact.ts); a secret never reaches either.
+        const pump = (stream: ReadableStream<Uint8Array>, sink: NodeJS.WriteStream): Promise<void> =>
+            pumpRedacted(stream, (bytes) => {
+                writeSync(logFd, bytes);
+                sink.write(bytes);
+            });
         try {
             const [, , code] = await Promise.all([
                 pump(proc.stdout, process.stdout),

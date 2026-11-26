@@ -16,6 +16,7 @@ import { Args } from "../core/args.ts";
 import { fleetMachine, inboundOff, inboundOffText, loadFleet, loadMachine, remoteToliCommand } from "../core/config.ts";
 import { persona } from "../core/persona.ts";
 import { isValidName, out, stamp, ToliError, warn } from "../core/util.ts";
+import { redactText } from "../jawans/redact-config.ts";
 import { deliverRunReply, forRunLine, ownRun, runIdArg, runTalkLines } from "../jawans/replies.ts";
 import { queuedText, sendToMachine } from "../jobs/outbox.ts";
 import { bodyLimit } from "../peer/envelope.ts";
@@ -108,7 +109,7 @@ export function talkMessage(
     return {
         title: `message from ${from}`,
         body: [
-            words.trim(),
+            redactText(words.trim()),
             "",
             `- from: ${from} (its lead, or the user there)`,
             kindLine(kind, from),

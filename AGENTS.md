@@ -32,6 +32,11 @@ instead. Never ask the user anything directly. A decision only the user can make
 format, then you report: `bin/toli task hold T<n> --question "<one crisp question>" --option "<choice> => <what
 happens then>"` (2-4 options) `--recommend <n> --blocks "<what waits on it>"`.
 
+A jawan's output is redacted where toli captures it (docs/redaction.md): secret-shaped values (API keys, bearer tokens,
+passwords in JSON or env lines, private keys, URL credentials) reach the run log, the report tail and the inbox as
+`<redacted:rule>`. It does not cover a secret you write to a file yourself or one in a shape no rule knows: never print
+a credential file or an account listing in full (select the non-secret fields), and never copy a secret into a report.
+
 Working on toli itself (this repository): edit in place, in this checkout, on `develop`, alongside other jawans; no
 worktrees. The live session (Sardar's omp, the minute tick, the OS ticker) runs an installed runtime, a snapshot of
 committed code (`bin/toli self status`), so half-edited files never break it. Run `just check` (format check, lint,
