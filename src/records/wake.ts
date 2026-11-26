@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { relative } from "node:path";
 import { Args } from "../core/args.ts";
 import { machineSettings, questionsGoTo } from "../core/config.ts";
+import { headLines } from "../core/line-cut.ts";
 import { paths } from "../core/paths.ts";
 import { persona, userNames } from "../core/persona.ts";
 import { out, printJson, ToliError, withLock } from "../core/util.ts";
@@ -44,9 +45,13 @@ function floor(stream: "inbox" | "jobs", reader: WakeReader): string {
     return [ackedThrough(stream), deliveredAndShown, own].sort().at(-1) ?? "";
 }
 
+/** The item's text within BODY_LIMIT, in whole lines; when cut, a last line names its file relative to toli's root. */
 function readBody(path: string): string {
     const text = readFileSync(path, "utf8").trimEnd();
-    return text.length <= BODY_LIMIT ? text : `${text.slice(0, BODY_LIMIT)}\n[... truncated; full text in ${path}]`;
+    const kept = headLines(text, BODY_LIMIT);
+    if (kept === null) return text;
+    const marker = `[... truncated; the full text is in ${relative(paths.root(), path)}]`;
+    return kept === "" ? marker : `${kept}\n${marker}`;
 }
 
 /**

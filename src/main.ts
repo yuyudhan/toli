@@ -69,17 +69,17 @@ const USAGE = `usage: bin/toli <command> [args]
   project set --all --workspace <strategy> [--keep]
   project drop <name> [--delete-clone] [--delete-data] | import [--dir projects]
   project setup <name> [--json] | setup --all [--json]
-  task add <project> "<title>" [--shape ship|scout] [--tier light|standard|deep] [--note "..."] [--brief <file>|- (saved as its brief)]
-  task list [--json] [--status queued|active|held|done|dropped] [--project <p>] [--fleet [--cached]]
+  task add <project> "<title>" [--shape ship|scout|verify] [--tier light|standard|deep] [--note "..."] [--brief <file>|- (saved as its brief)]
+  task list [--json] [--status queued|active|held|done|dropped] [--project <p>] [--fleet [--cached]] | show <id> [--json]
   task start <id> [--agent <id>] [--reopen] | done <id> [--report <path>] [--commit <sha>] [--note "..."]
-  task wait <id> --on "<what it waits on>"   ("slot ..." when only a free slot here: it is queue)
+  task wait <id> --on "<what it waits on>"   (a held task stays held; "slot ..." when only a free slot here: it is queue)
   task pin <id> [--reason "..."] | unpin <id> | defer <id> --until <date|30m|2h> [--reason "..."]
   task hold <id> --question "..." --option "<choice> => <what happens then>" (2-4 times) [--recommend <n|choice>] [--blocks "..."] [--reversible] [--owner-only]
   task answer <id|machine/T<n>|Q<n>> "<answer>" [--from <machine>] | drop <id>
   task link <id> <machine>/T<n> | escalate <machine>/T<n> | handback <id> --reason "..." [--full] | rehome <machine>/T<n> [--reason "..."]
   delegate <machine> "<title>" --brief <file>|- [--project <p>] [--note "..."] [--for T<n>] [--shape ship|scout] [--verify] [--tier <t>] [--force] [--rail-ok]
   delegation receive|update|link [--from <machine>] (JSON on stdin)
-  talk <machine> [--run <id>] [--for-user] ["<words>"]
+  talk <machine> [--run <id>] [--for-user] ["<words>"] | talk --all "<words>"
   share "<learning>" [--to <machine>]... [--all] [--project <p>] [--source "..."] [--from-user] | share --list [--json]
   share answer <id> adopt|adapt|decline [--into learnings|preferences|notes] [--text "..."] [--note "..."]
   share receive (JSON on stdin)

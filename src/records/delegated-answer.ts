@@ -41,7 +41,10 @@ export function requireDelegator(task: Task, from: string): void {
  */
 export function noteLateAnswer(task: Task, from: string | undefined, reply: string): boolean {
     if (task.status === "held") return false;
-    if (from === undefined) throw new ToliError(`${task.id} is ${task.status}, not waiting on an answer`);
+    if (from === undefined)
+        throw new ToliError(
+            `${task.id} is ${task.status}, not waiting on an answer: only a held task takes one (a question first: bin/toli task hold ${task.id} --question "...")`,
+        );
     requireDelegator(task, from);
     const chosen = matchOption(task.options ?? [], reply);
     const answer = `Q: ${task.question ?? ""}\nA: ${reply}${chosen ? ` (= ${chosen.choice})` : ""}`;

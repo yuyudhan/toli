@@ -53,18 +53,26 @@ function start(argv: string[]): void {
     if (reopened !== undefined) out(`${task.id}: ${reopened}`);
 }
 
-/** `task wait <id> --on "<what>"`: the active task waits on `<what>` (no re-dispatch); see Task.waitingOn. */
+/**
+ * `task wait <id> --on "<what>"`: the task waits on `<what>` (no re-dispatch); see Task.waitingOn. A queued or active
+ * task becomes active; a held one stays held (its question is still the user's) and carries the wait beside it, so a
+ * sweep that records a wait on every open task never trips on one. A done or dropped task is refused, naming the
+ * reopen that makes it open again.
+ */
 function wait(argv: string[]): void {
     const args = new Args(argv, { values: ["on"] });
     args.maxPositional(1);
     const on = args.str("on")?.trim();
     if (!on) throw new ToliError('wait needs --on "<what it waits on>"');
     const task = updateTask(args.pos(0, "id"), (entry) => {
-        if (entry.status === "done" || entry.status === "dropped" || entry.status === "held")
-            throw new ToliError(`${entry.id} is ${entry.status}; only a queued or active task can wait`);
+        if (isClosed(entry.status))
+            throw new ToliError(
+                `${entry.id} is ${entry.status}; only a queued, active or held task can wait: reopen it first with bin/toli task start ${entry.id} --reopen`,
+            );
+        entry.waitingOn = on;
+        if (entry.status === "held") return;
         entry.status = "active";
         entry.startedAt ??= now().toISOString();
-        entry.waitingOn = on;
     });
     out(describeTask(task));
 }

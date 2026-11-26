@@ -102,7 +102,7 @@ export function planSpawn(options: SpawnOptions): SpawnPlan {
         if (project !== null && project !== task.project)
             throw new ToliError(`${taskId} belongs to project ${task.project}, not ${project}`);
         project = task.project;
-        work ??= task.shape;
+        work ??= task.verify === true ? "verify" : task.shape;
         taskTier = task.tier ?? null;
     }
     let cwd: string;

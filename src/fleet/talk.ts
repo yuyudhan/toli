@@ -1,4 +1,5 @@
-// `bin/toli talk <machine|person> [--run <id>] [--for-user] ["<words>"]`: talk to a machine's lead (docs/sardars.md).
+// `bin/toli talk <machine|person> [--run <id>] [--for-user] ["<words>"]` and `talk --all "<words>"` (every active paired
+// peer, each once): talk to a machine's lead (docs/sardars.md).
 // With words, they go to that machine's inbox, which wakes its lead; this is also how leads message each other. Without,
 // this terminal opens that machine's lead conversation (`bin/toli lead attach`, over `ssh -t` for another machine). A
 // person is named by their first name, alone or with this installation's title ("Sam", "Sam <user>"), as their machine
@@ -18,7 +19,7 @@ import { isValidName, out, stamp, ToliError, warn } from "../core/util.ts";
 import { deliverRunReply, forRunLine, ownRun, runIdArg, runTalkLines } from "../jawans/replies.ts";
 import { queuedText, sendToMachine } from "../jobs/outbox.ts";
 import { bodyLimit } from "../peer/envelope.ts";
-import { activePeer, loadPeers } from "../peer/store.ts";
+import { activePeer, expired, loadPeers } from "../peer/store.ts";
 import { addInboxItem } from "../records/inbox.ts";
 import { kindLine, type TalkKind } from "../records/talk-kind.ts";
 import { asksForWord, isBriefText, noteTalkSent } from "../records/word-holds.ts";
@@ -117,10 +118,61 @@ export function talkMessage(
     };
 }
 
+/** Send `title`/`body` to another machine's lead now (or queue it), recording the talk; returns the one result line. */
+function sendTalk(self: string, machineName: string, words: string, title: string, body: string): string {
+    const sent = sendToMachine(self, fleetMachine(machineName), title, body, `talk-${self}-${stamp()}-${machineName}`);
+    noteTalkSent(machineName, words);
+    if (sent.delivered) return `sent to ${machineName}'s lead; its reply arrives here as a wake`;
+    if (!sent.pulled) warn(sent.error);
+    return queuedText(machineName, sent);
+}
+
+/**
+ * `talk --all "<words>"`: one message to every active paired peer's lead, each once (a peer listed twice, or this
+ * machine, is not sent twice or to itself; a revoked peer gets none), with one `<peer>: <result>` line each. A peer
+ * whose introduced pin expired is named as not sent. A send that fails is named on its line and the rest still go,
+ * none is retried; the exit is 1 when any was not sent.
+ */
+function talkAll(args: Args, self: string): number {
+    if (args.positional.length > 1 || args.bool("for-user"))
+        throw new ToliError('talk --all takes only the words: bin/toli talk --all "<words>"');
+    if (args.str("run") !== undefined)
+        throw new ToliError("talk --all goes to every peer's lead; --run names one machine's run");
+    const words = args.positional[0];
+    if (words === undefined) throw new ToliError('talk --all needs the words: bin/toli talk --all "<words>"');
+    if (words.trim() === "") throw new ToliError("talk: the message is empty");
+    const peers = new Map<string, boolean>();
+    for (const peer of loadPeers())
+        if (peer.status === "active" && peer.name !== self && !peers.has(peer.name))
+            peers.set(peer.name, !expired(peer));
+    if (peers.size === 0) throw new ToliError("talk --all: no active paired peer (bin/toli peer list)");
+    const run = ownRun();
+    const { title, body } = talkMessage(self, words, run === null ? [] : runTalkLines(self, run));
+    checkPeerSize("<machine>", body);
+    const warning = talkBriefWarning("<machine>", words, true);
+    if (warning !== null) warn(warning);
+    let failed = 0;
+    for (const [peer, valid] of [...peers].sort(([a], [b]) => a.localeCompare(b))) {
+        try {
+            if (!valid)
+                throw new ToliError("its introduced pin expired; its introducer renews it (bin/toli peer list)");
+            out(`${peer}: ${sendTalk(self, peer, words, title, body)}`);
+        } catch (error) {
+            failed += 1;
+            out(`${peer}: not sent: ${error instanceof Error ? error.message : String(error)}`);
+        }
+    }
+    out(
+        `${peers.size - failed} of ${peers.size} paired peers sent or queued${failed === 0 ? "" : `; ${failed} not sent (named above)`}`,
+    );
+    return failed === 0 ? 0 : 1;
+}
+
 export async function talkCommand(argv: string[]): Promise<number> {
-    const args = new Args(argv, { values: ["run"], booleans: ["for-user"] });
-    args.maxPositional(2);
+    const args = new Args(argv, { values: ["run"], booleans: ["for-user", "all"] });
     const self = loadMachine().name;
+    if (args.bool("all")) return talkAll(args, self);
+    args.maxPositional(2);
     const machineName = talkTarget(args.pos(0, "machine"), self);
     const words = args.positional[1];
     const forRun = args.str("run");
@@ -158,13 +210,7 @@ export async function talkCommand(argv: string[]): Promise<number> {
             for (const line of replies) out(line);
             return 0;
         }
-        const sent = sendToMachine(self, fleetMachine(machineName), title, body, `talk-${self}-${stamp()}`);
-        noteTalkSent(machineName, words);
-        if (sent.delivered) out(`sent to ${machineName}'s lead; its reply arrives here as a wake`);
-        else {
-            if (!sent.pulled) warn(sent.error);
-            out(queuedText(machineName, sent));
-        }
+        out(sendTalk(self, machineName, words, title, body));
         for (const line of replies) out(line);
         return 0;
     }

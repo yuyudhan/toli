@@ -106,7 +106,7 @@ describe("task lifecycle", () => {
         box.ok(["task", "add", "alpha", "a"]);
         expect(box.toli(["task", "hold", "T1"]).stderr).toContain("--question");
         expect(box.toli(["task", "start", "T9"]).stderr).toContain('unknown task "T9"');
-        expect(box.toli(["task", "add", "alpha", "b", "--shape", "build"]).stderr).toContain("ship or scout");
+        expect(box.toli(["task", "add", "alpha", "b", "--shape", "build"]).stderr).toContain("ship, scout or verify");
         expect(box.toli(["task", "add", "nope", "b"]).code).toBe(1);
     });
 
@@ -221,7 +221,7 @@ describe("task commands in process", () => {
             [["answer", "T1", "yes"], "T1 is queued, not waiting on an answer"],
             [["start", "T7"], 'unknown task "T7"'],
             [["list", "--status", "waiting"], "--status must be one of"],
-            [["add", "alpha", "Two", "--shape", "build"], "--shape must be ship or scout"],
+            [["add", "alpha", "Two", "--shape", "build"], "--shape must be ship, scout or verify"],
             [["rename", "T1"], "usage: toli task add|list|start|wait|done|hold|answer|drop"],
         ];
         for (const [argv, message] of refusals) expect(() => task(argv)).toThrow(message);

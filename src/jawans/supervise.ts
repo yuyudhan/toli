@@ -13,6 +13,7 @@ import { appendFileSync, closeSync, existsSync, openSync, readFileSync, writeFil
 import { availableParallelism, constants } from "node:os";
 import { relative } from "node:path";
 import { loadMachine, type Machine } from "../core/config.ts";
+import { tailLines } from "../core/line-cut.ts";
 import { adoptLoginEnv } from "../core/login-env.ts";
 import { paths } from "../core/paths.ts";
 import { now, warn } from "../core/util.ts";
@@ -45,10 +46,17 @@ import { type JawanRun, loadRun, modelText, runMinuteMs, updateRun } from "./run
 
 const OUTPUT_TAIL = 4000;
 
+/**
+ * The end of the run's log within `limit` characters, in whole lines; when cut, it opens with a marker naming the full
+ * log relative to toli's root, so the lead reads the rest there.
+ */
 function tail(path: string, limit: number): string {
     if (!existsSync(path)) return "";
     const text = readFileSync(path, "utf8").trimEnd();
-    return text.length <= limit ? text : `[... earlier output in ${path}]\n${text.slice(-limit)}`;
+    const kept = tailLines(text, limit);
+    if (kept === null) return text;
+    const marker = `[... earlier output cut; the full output is in ${relative(paths.root(), path)}]`;
+    return kept === "" ? marker : `${marker}\n${kept}`;
 }
 
 function durationText(run: JawanRun): string {

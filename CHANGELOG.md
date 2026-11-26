@@ -15,6 +15,13 @@ one. See docs/releasing.md.
   pull request the forge returns, after lookup and after create, to be in the project's repository and from the
   asked-for head, and refuse one that is not (a lookup that matched another repository's number was shown as this
   branch's open PR, and could have been re-titled by `--update`) (docs/delivery.md).
+- `bin/toli task show <id> [--json]` prints one task whole: its line, hold (question, options, recommendation,
+  blocks), answer, wait, brief, report, commit, times and every note.
+- `bin/toli task add --shape verify` records verify work (ship shape marked verify, as `delegate --verify` does);
+  `task list` shows `verify` in the shape column and `spawn --task` runs it as `--work verify`.
+- `bin/toli talk --all "<words>"` sends one message to every active paired peer's lead, each once and never to this
+  machine, with one `<peer>: <result>` line each; a revoked or expired peer is skipped or named, and a failed send
+  does not stop the others and is never retried in a loop (docs/sardars.md).
 - Every project declares a build check, the one command that proves it builds (`bin/toli project set <p> --check
 "<command>"`, e.g. `go build ./... && go vet ./... && go test ./...`, plus `docker build .` for a repo that ships an
   image), and no jawan's work lands or leaves without it passing on exactly those files. `bin/toli project check <p>`
@@ -302,6 +309,11 @@ status` print the same checks as warnings; a machine with no lead service or tic
   (`state/outbox-retries.json`). After 3 days the waiting alert escalates once, asking for the user's decision, and
   the daily reminders stop; `outbox list` (`stale` in `--json`), `peer list` and the "waiting to send" lines flag
   those items stale (docs/peers.md "The queue").
+- `bin/toli task wait` takes a held task: it records the wait and the task stays held, its question still in Needs
+  you. A done or dropped task is refused naming `task start --reopen`, and `task answer` on a task that is not held
+  names that only a held task takes an answer.
+- A jawan's final output in its inbox item and an item body in a full wake are shortened on line boundaries, never
+  inside a line, and the shortened text names the file holding the whole of it, relative to toli's root.
 
 ## v0.7.5 - 2026-11-25
 

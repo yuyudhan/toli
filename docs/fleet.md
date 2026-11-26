@@ -766,8 +766,9 @@ rate/usage limit`).
   deferred spawn, a push, another task). Next names it as `waiting on <what>` after the stale tasks, never as a
   re-dispatch; the tick and `fleet check` leave it out (unless it waits on a free slot here, below), and `task list`
   (`--fleet` too) shows `(waiting on: <what>)`
-  on its line. Recording a new jawan or holding the task ends the wait. A machine's own helpers that defer or trigger
-  work call it for the tasks they hold back.
+  on its line. A held task takes a wait too and stays held, its question still in Needs you; a done or dropped one is
+  refused, naming `task start --reopen`. Recording a new jawan or holding the task ends the wait. A machine's own
+  helpers that defer or trigger work call it for the tasks they hold back.
 - **Waits on a free slot are queue.** A task parked only until a jawan slot frees here waits on capacity, not on
   something else. Its `--on` text says so when, trimmed and in any case, it (1) starts with `slot`, or with
   `free slot` optionally after one `a`, `the` or `next`, with at most one word of letters and digits between `free`

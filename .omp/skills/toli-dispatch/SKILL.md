@@ -83,7 +83,7 @@ delegated hold with `bin/toli task answer <machine>/T<n> "<their words>"`, which
 
 ## 4. Record and brief
 
-    bin/toli task add <project> "<short title>" --shape ship|scout --note "<the user's words>"
+    bin/toli task add <project> "<short title>" --shape ship|scout|verify --note "<the user's words>"
 
 This prints the task id `T<n>`. Fill in `docs/brief-template.md` for the task: the user's intent verbatim, the goal
 (below), project path (`bin/toli project path <project>`), the notes file, the vision (the repo-root `VISION.md`, any
