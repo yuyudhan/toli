@@ -1,5 +1,6 @@
 // `bin/toli workspace prepare|list|prune`: the CLI over src/projects/workspace.ts. `prune` removes finished task
-// worktrees and never one that holds unlanded work (uncommitted or untracked files, or commits on no base ref).
+// worktrees and never one that holds unlanded work (uncommitted or untracked files, or commits on no base ref and not
+// on the task's origin branch as fetched by that same prune).
 import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { Args } from "../core/args.ts";
@@ -11,6 +12,7 @@ import { findProject, loadProjects } from "./projects.ts";
 import { gitWorktrees, prepareWorkspace, unmergedCount } from "./workspace.ts";
 import { rebuildWorkspace } from "./workspace-rebase.ts";
 
+/** Total bound on one prune's fetches from origin, across all refspecs. */
 const FETCH_TIMEOUT_MS = 60_000;
 
 export type WorktreeEntry = {
@@ -74,6 +76,17 @@ function taskWorktrees(projectFilter: string | undefined): TaskWorktree[] {
     return found;
 }
 
+/**
+ * Whether the task's origin branch holds `sha`, as fetched by this same prune: `fetched` names only the branches whose
+ * fetch succeeded, so an unreachable origin, a timeout, or a branch deleted on origin leaves no stale tracking ref to
+ * trust.
+ */
+function pushedToOrigin(worktree: TaskWorktree, sha: string, fetched: ReadonlySet<string>): boolean {
+    if (worktree.branch === null || !fetched.has(fetchKey(worktree.clone, worktree.branch))) return false;
+    const tracking = `refs/remotes/origin/${worktree.branch}`;
+    return git(worktree.clone, ["merge-base", "--is-ancestor", sha, tracking]).code === 0;
+}
+
 function worktreeEntry(worktree: TaskWorktree): WorktreeEntry {
     const base = worktree.task?.workspace?.base ?? null;
     const head = existsSync(worktree.gitPath) ? git(worktree.gitPath, ["rev-parse", "--verify", "HEAD"]) : null;
@@ -110,11 +123,12 @@ function plural(count: number, noun: string): string {
 }
 
 /**
- * The unlanded work in a worktree, or null when it has none: uncommitted or untracked files, or commits no base ref
- * (local or origin) contains. Unknown counts (no base ref, unreadable status) count as unlanded, never as clean.
+ * The unlanded work in a worktree, or null when it has none: uncommitted or untracked files, or commits that neither a
+ * base ref (local or origin) nor, when `pushed`, the task's freshly fetched origin branch contains. Unknown counts (no
+ * base ref, unreadable status) count as unlanded, never as clean, unless the commits are `pushed`.
  */
-function unlandedWork(entry: WorktreeEntry): string | null {
-    if (entry.unmerged === 0 && entry.dirtyFiles === 0) return null;
+function unlandedWork(entry: WorktreeEntry, pushed: boolean): string | null {
+    if ((entry.unmerged === 0 || pushed) && entry.dirtyFiles === 0) return null;
     const commits =
         entry.unmerged === null
             ? `unknown unlanded commits (${entry.base === null ? "no recorded base branch" : `no ${entry.base} ref`})`
@@ -150,8 +164,11 @@ function removeWorktree(entry: WorktreeEntry, head: string): PruneResult {
     );
 }
 
-/** Prune one worktree: only a done/dropped task's, and never one holding unlanded work (no flag skips this). */
-function pruneOne(entry: WorktreeEntry): PruneResult {
+/**
+ * Prune one worktree: only a done/dropped task's, and never one holding unlanded work (no flag skips this). `pushed`:
+ * this prune's fetch of the task's origin branch succeeded and that branch holds HEAD.
+ */
+function pruneOne(entry: WorktreeEntry, pushed: boolean): PruneResult {
     const id = `${entry.project}/${entry.task}`;
     if (entry.status !== "done" && entry.status !== "dropped")
         return pruneResult(
@@ -160,23 +177,44 @@ function pruneOne(entry: WorktreeEntry): PruneResult {
             entry.status === "unknown" ? "no task with this id in the backlog" : `task is ${entry.status}`,
         );
     if (entry.head === null) return pruneResult("kept", id, "no checked-out commit to check");
-    const unlanded = unlandedWork(entry);
+    const unlanded = unlandedWork(entry, pushed);
     if (unlanded !== null) return { fields: ["kept", id, unlanded], text: `kept: ${unlanded}` };
     return removeWorktree(entry, entry.head);
 }
 
+function fetchKey(clone: string, branch: string): string {
+    return `${clone}\0${branch}`;
+}
+
 /**
- * Refresh origin's view of each base branch (best effort, bounded) so merges done on the forge count. Reads only the
- * backlog's recorded bases: each worktree's own git state is read after the fetch.
+ * Refresh origin's view (best effort) of each base branch, so merges done on the forge count, and of each finished
+ * task's branch, so a task branch pushed from anywhere counts. All fetches together stay within `FETCH_TIMEOUT_MS`;
+ * those the bound cuts off count as failed. Returns the task branches (`fetchKey`) whose fetch succeeded: only those
+ * may count as pushed. Reads only the backlog's records and git's worktree list: each worktree's own git state is read
+ * after the fetch.
  */
-function fetchBases(worktrees: TaskWorktree[]): void {
-    const seen = new Set<string>();
+function fetchOrigin(worktrees: TaskWorktree[]): Set<string> {
+    // Keyed by clone and refspec; `branch` is the task branch a refspec fetches, null for a base.
+    const wanted = new Map<string, { clone: string; refspec: string; branch: string | null }>();
     for (const worktree of worktrees) {
         const base = worktree.task?.workspace?.base ?? null;
-        if (base === null || seen.has(`${worktree.project}\0${base}`)) continue;
-        seen.add(`${worktree.project}\0${base}`);
-        run(["git", "-C", worktree.clone, "fetch", "--quiet", "origin", base], { timeoutMs: FETCH_TIMEOUT_MS });
+        if (base !== null)
+            wanted.set(fetchKey(worktree.clone, base), { clone: worktree.clone, refspec: base, branch: null });
+        const finished = worktree.task?.status === "done" || worktree.task?.status === "dropped";
+        if (!finished || worktree.branch === null) continue;
+        const refspec = `+refs/heads/${worktree.branch}:refs/remotes/origin/${worktree.branch}`;
+        wanted.set(fetchKey(worktree.clone, refspec), { clone: worktree.clone, refspec, branch: worktree.branch });
     }
+    const fetched = new Set<string>();
+    const deadline = Date.now() + FETCH_TIMEOUT_MS;
+    // One refspec per fetch: a branch origin lacks fails its own fetch only.
+    for (const { clone, refspec, branch } of wanted.values()) {
+        const left = deadline - Date.now();
+        if (left <= 0) break;
+        const result = run(["git", "-C", clone, "fetch", "--quiet", "origin", refspec], { timeoutMs: left });
+        if (branch !== null && result.code === 0 && !result.timedOut) fetched.add(fetchKey(clone, branch));
+    }
+    return fetched;
 }
 
 function listCommand(argv: string[]): void {
@@ -191,8 +229,12 @@ function pruneCommand(argv: string[]): void {
     const args = new Args(argv, { booleans: ["json"], values: ["project"] });
     args.maxPositional(0);
     const project = args.str("project");
-    fetchBases(taskWorktrees(project));
-    const results = taskWorktrees(project).map(worktreeEntry).map(pruneOne);
+    const fetched = fetchOrigin(taskWorktrees(project));
+    const results = taskWorktrees(project).map((worktree) => {
+        const entry = worktreeEntry(worktree);
+        const pushed = entry.head !== null && entry.unmerged !== 0 && pushedToOrigin(worktree, entry.head, fetched);
+        return pruneOne(entry, pushed);
+    });
     if (args.bool("json")) printJson(results.map((result) => result.fields));
     else out(results.length === 0 ? "no task worktrees" : results.map((result) => result.text).join("\n"));
 }

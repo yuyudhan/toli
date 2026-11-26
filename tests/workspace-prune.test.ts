@@ -53,4 +53,79 @@ describe("workspace prune", () => {
             "projects/.worktrees/app/T1: 1 unlanded commit / 0 dirty files",
         ]);
     }, 60_000);
+
+    test("removes a finished, clean worktree whose commits are on an origin branch; unpushed or dirty ones stay", () => {
+        const box = coordinator();
+        const clone = project(box, "Pushed", "Local only", "Pushed then edited");
+        for (const id of ["T1", "T2", "T3"]) box.ok(["workspace", "prepare", id]);
+        const holder = join(box.root, "projects", ".worktrees", "app");
+        for (const id of ["T1", "T2", "T3"]) {
+            writeFileSync(join(holder, id, `${id}.txt`), `${id}\n`);
+            box.ok(["commit", "app", "--task", id, "-m", id, "--", `${id}.txt`]);
+        }
+        box.git(join(holder, "T1"), ["push", "--quiet", "origin", "toli/m1/T1-pushed"]);
+        box.git(join(holder, "T3"), ["push", "--quiet", "origin", "toli/m1/T3-pushed-then-edited"]);
+        // Pushed from elsewhere: this clone has no tracking ref yet, so prune must look at origin itself.
+        box.git(clone, ["update-ref", "-d", "refs/remotes/origin/toli/m1/T1-pushed"]);
+        writeFileSync(join(holder, "T3", "wip.txt"), "wip\n");
+        for (const id of ["T1", "T2", "T3"]) box.ok(["task", "done", id]);
+
+        const pruned = box.ok(["workspace", "prune"]);
+        expect(pruned).toMatch(/removed\tapp\/T1\tbranch toli\/m1\/T1-pushed deleted \(was [0-9a-f]{12}\)/);
+        expect(pruned).toContain("kept: projects/.worktrees/app/T2: 1 unlanded commit / 0 dirty files");
+        expect(pruned).toContain("kept: projects/.worktrees/app/T3: 1 unlanded commit / 1 dirty file");
+        expect(existsSync(join(holder, "T1"))).toBe(false);
+        expect(existsSync(join(holder, "T2", "T2.txt"))).toBe(true);
+        expect(existsSync(join(holder, "T3", "wip.txt"))).toBe(true);
+        expect(box.git(clone, ["ls-remote", "origin", "toli/m1/T1-pushed"])).toContain("refs/heads/toli/m1/T1-pushed");
+    }, 60_000);
+
+    /** One task whose worktree has one commit pushed to its origin branch; returns the clone and worktree paths. */
+    function pushedTask(box: Sandbox): { clone: string; worktree: string } {
+        const clone = project(box, "Pushed");
+        box.ok(["workspace", "prepare", "T1"]);
+        const worktree = join(box.root, "projects", ".worktrees", "app", "T1");
+        writeFileSync(join(worktree, "T1.txt"), "T1\n");
+        box.ok(["commit", "app", "--task", "T1", "-m", "T1", "--", "T1.txt"]);
+        box.git(worktree, ["push", "--quiet", "origin", "toli/m1/T1-pushed"]);
+        return { clone, worktree };
+    }
+
+    test("keeps a pushed worktree when origin cannot be reached: a stale tracking ref is no proof", () => {
+        const box = coordinator();
+        const { clone, worktree } = pushedTask(box);
+        box.ok(["task", "done", "T1"]);
+        box.git(clone, ["remote", "set-url", "origin", join(box.root, "nonexistent")]);
+
+        const pruned = box.ok(["workspace", "prune"]);
+        expect(pruned).toContain("kept: projects/.worktrees/app/T1: 1 unlanded commit / 0 dirty files");
+        expect(existsSync(join(worktree, "T1.txt"))).toBe(true);
+        expect(box.git(clone, ["branch", "--list", "toli/m1/T1-pushed"])).toContain("toli/m1/T1-pushed");
+    }, 60_000);
+
+    test("keeps a pushed worktree whose branch was since deleted on origin", () => {
+        const box = coordinator();
+        const { clone, worktree } = pushedTask(box);
+        box.ok(["task", "done", "T1"]);
+        // Deleted on the forge by someone else: this clone's tracking ref still names the old tip.
+        const origin = box.git(clone, ["remote", "get-url", "origin"]).trim();
+        box.git(origin, ["update-ref", "-d", "refs/heads/toli/m1/T1-pushed"]);
+        expect(box.git(clone, ["rev-parse", "--verify", "refs/remotes/origin/toli/m1/T1-pushed"])).not.toBe("");
+
+        const pruned = box.ok(["workspace", "prune"]);
+        expect(pruned).toContain("kept: projects/.worktrees/app/T1: 1 unlanded commit / 0 dirty files");
+        expect(existsSync(join(worktree, "T1.txt"))).toBe(true);
+        expect(box.git(clone, ["branch", "--list", "toli/m1/T1-pushed"])).toContain("toli/m1/T1-pushed");
+    }, 60_000);
+
+    test("keeps an active task's worktree even when its branch is pushed", () => {
+        const box = coordinator();
+        const { clone, worktree } = pushedTask(box);
+        box.ok(["task", "start", "T1"]);
+
+        const pruned = box.ok(["workspace", "prune"]);
+        expect(pruned).toContain("kept\tapp/T1\ttask is active");
+        expect(existsSync(join(worktree, "T1.txt"))).toBe(true);
+        expect(box.git(clone, ["branch", "--list", "toli/m1/T1-pushed"])).toContain("toli/m1/T1-pushed");
+    }, 60_000);
 });

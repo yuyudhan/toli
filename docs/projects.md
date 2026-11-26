@@ -134,11 +134,14 @@ toli itself never uses worktrees.
   the task with the question.
 - `bin/toli workspace list [--project p]` shows each task worktree with its task status, branch, merged state and
   cleanliness. `bin/toli workspace prune [--project p]` removes worktrees of done/dropped tasks whose HEAD is
-  reachable from the base (local or origin, fetched first) and that have no uncommitted or untracked (non-ignored)
-  files, then deletes the task branch at that tip. It keeps live worktrees and never removes unlanded work, with no
-  flag to override it: such a worktree prints `kept: <path>: N unlanded commits / M dirty files` and goes at a later
-  prune once it is landed and clean. Squash-merged branches count as unlanded; land or remove them by hand, on the
-  user's word.
+  reachable from the base (local or origin) or from the task's own branch on origin, and that have no uncommitted or
+  untracked (non-ignored) files, then deletes the local task branch at that tip. It first fetches the base and each
+  finished task's branch from origin, one refspec at a time, all within 60 s in total; a task branch counts as pushed
+  only when that prune's fetch of it succeeded, so an unreachable origin, a timeout, or a branch deleted on origin
+  keeps the worktree (a tracking ref left from an earlier fetch is never trusted). It keeps live worktrees and never
+  removes unlanded work, with no flag to override it: such a worktree prints
+  `kept: <path>: N unlanded commits / M dirty files` and goes at a later prune once it is landed or pushed, and clean.
+  Squash-merged branches that are not on origin count as unlanded; land or remove them by hand, on the user's word.
 - `bin/toli project set --all --workspace <s>` applies one strategy to every project; each keeps its mode.
 - Pre-strategy projects keep their behaviour: `bin/toli migrate` records `branch-per-task` for `pr` and branchless
   `no-mistakes` projects, `same-branch` for the rest.
