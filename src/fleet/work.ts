@@ -154,7 +154,8 @@ function parseAgentReports(text: string): Map<string, AgentReport> {
 /**
  * Whether a native subagent recorded on `task` runs, by the rule of src/records/agents.ts read from afar (no pid
  * check): its report says running and is fresh (a beat within 3 minutes, a hook report within the grace minutes),
- * or it never reported and was recorded within the grace minutes.
+ * or it never reported and was recorded within the grace minutes. A task that waits (`task wait`) runs only on such
+ * a report: a jawan noting what it waits on while it works still runs.
  */
 export function subagentRunning(task: Task, report: AgentReport | undefined, at: number): boolean {
     const recorded = Date.parse(task.dispatchedAt ?? task.startedAt ?? task.createdAt);
@@ -163,7 +164,7 @@ export function subagentRunning(task: Task, report: AgentReport | undefined, at:
         if (report.endedAt !== undefined) return false;
         return at - Date.parse(report.at) <= (report.pid === undefined ? grace : AGENT_REPORT_TIMEOUT_MS);
     }
-    return at - recorded < grace;
+    return task.waitingOn === undefined && at - recorded < grace;
 }
 
 /** The jawans running now: spawn runs holding or waiting for a slot, then live native subagents. */
@@ -186,8 +187,7 @@ export function runningJawans(tasks: Task[], runs: unknown[], reports: Map<strin
     );
     const subagents = tasks.flatMap((task): Jawan[] => {
         const agent = task.agent;
-        if (task.status !== "active" || agent === undefined || worked.has(task.id) || task.waitingOn !== undefined)
-            return [];
+        if (task.status !== "active" || agent === undefined || worked.has(task.id)) return [];
         // Not a subagent: a spawn run id, a remote run, a label (`<machine> coordinates ...`) or work delegated away.
         if (agent.startsWith("j-") || agent.startsWith("remote:") || /\s/.test(agent)) return [];
         if (liveDelegations(task).length > 0 || !subagentRunning(task, reports.get(agent), at)) return [];

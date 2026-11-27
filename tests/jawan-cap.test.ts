@@ -346,3 +346,54 @@ describe("a native subagent its harness reports is not flagged while it works, a
         }
     });
 });
+
+describe("a native subagent whose task waits (`task wait`) counts while its harness reports it running", () => {
+    // A native jawan noting what it waits on with `task wait` while it works dropped out of the jawan count, so the
+    // fleet's idle check took its machine for idle. A wait no running report backs still frees the slot.
+    const START = "2026-03-04T08:00:00.000Z";
+    const LAPSED = "2026-03-04T08:40:00.000Z";
+    const NOW = "2026-03-04T09:00:00.000Z";
+
+    /** T1 dispatched to T11Sub from live lead session `pid` at START, then waiting on a pipeline from 08:05. */
+    function waitingDispatch(box: Sandbox, pid: number): void {
+        reportingSession(box, pid);
+        box.ok(["task", "start", "T1", "--agent", "T11Sub"], { now: START });
+        editBacklog(box, (tasks) => {
+            for (const task of tasks) if (task.id === "T1") task.agentSession = { agent: "T11Sub", pid };
+        });
+        box.ok(["task", "wait", "T1", "--on", "pipeline #7133 running"], { now: "2026-03-04T08:05:00.000Z" });
+    }
+
+    test("a waiting task whose subagent still reports running an hour after dispatch is a running jawan", async () => {
+        const box = twoSlots(1);
+        const session = Bun.spawn(["sleep", "60"]);
+        try {
+            waitingDispatch(box, session.pid);
+            agentReport(box, "T11Sub", { pid: session.pid, at: "2026-03-04T08:59:19.000Z" });
+            expect(queueAt(box, NOW)).toMatchObject({ jawansRunning: 1, subagents: 1 });
+            expect(box.ok(["resources"], { env: ENV, now: NOW })).toContain("jawans 1/2 (1 native subagent)");
+        } finally {
+            session.kill();
+            await session.exited;
+        }
+    });
+
+    test("a waiting task whose subagent reported its end, or stopped reporting, takes no jawan slot", async () => {
+        const box = twoSlots(1);
+        const session = Bun.spawn(["sleep", "60"]);
+        try {
+            waitingDispatch(box, session.pid);
+            agentReport(box, "T11Sub", { pid: session.pid, at: LAPSED, endedAt: LAPSED });
+            expect(queueAt(box, NOW)).toMatchObject({ jawansRunning: 0, subagents: 0 });
+            // No end, but its last beat is 20 minutes old: the wait is the lead's, nothing shows the subagent running.
+            agentReport(box, "T11Sub", { pid: session.pid, at: LAPSED });
+            expect(queueAt(box, NOW)).toMatchObject({ jawansRunning: 0, subagents: 0 });
+        } finally {
+            session.kill();
+            await session.exited;
+        }
+        // Its session died: whatever its last report says, it no longer runs.
+        agentReport(box, "T11Sub", { pid: session.pid, at: "2026-03-04T08:59:19.000Z" });
+        expect(queueAt(box, NOW)).toMatchObject({ jawansRunning: 0, subagents: 0 });
+    });
+});

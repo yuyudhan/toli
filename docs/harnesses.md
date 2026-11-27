@@ -75,7 +75,10 @@ coordinator's inbox. Run records live in `state/jawans/<id>.json`.
 
 **Jawan slots.** A machine runs at most `capacity.maxRuns` jawans at once (config/machine.json, default a quarter of
 the cores): running spawn runs plus the lead's native subagents that are running now, one per distinct agent id
-recorded with `task start --agent <id>` on an active task no spawn run works on. A subagent recorded on no open task
+recorded with `task start --agent <id>` on an active task no spawn run works on. A task that waits (`task wait`)
+counts its subagent only while that subagent's own report says it runs (no end, fresh): a jawan that notes what it
+waits on while it keeps working holds its slot, and a wait no running report backs (a lead parking a task) frees it.
+A subagent recorded on no open task
 (a lead's scout, reviewer or verifier) takes no jawan slot (T2259): its builds and test suites, if any, wait for a
 heavy-build slot through the shims and the Node preload it inherits ([fleet.md](fleet.md#heavy-build-slots)), and
 counting it would put a one-slot lead at cap with one scout, or deadlock a helper waiting on a run it spawned. A live

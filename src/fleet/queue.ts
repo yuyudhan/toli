@@ -2,7 +2,7 @@
 import { otherFleetMachines } from "../core/config.ts";
 import { now } from "../core/util.ts";
 import { type JawanRun, listRuns, RUNNING } from "../jawans/runs.ts";
-import { agentState, delegatedAway, nativeAgent } from "../records/agents.ts";
+import { delegatedAway, workingSubagent } from "../records/agents.ts";
 import { loadBacklog, type Task } from "../records/backlog.ts";
 import { waitsForSlot } from "../records/slot-wait.ts";
 import { staleTaskMinutes } from "../records/stale.ts";
@@ -67,14 +67,16 @@ export function waitingTasks(tasks: Task[] = loadBacklog().tasks, runs: JawanRun
 
 /**
  * The native harness subagents working on this machine's tasks, one per distinct agent id: active tasks whose jawan
- * was recorded with `task start --agent <id>` (a native agent, src/records/agents.ts) and that is running now: the
- * live lead session that recorded it has not seen it end, or, recorded outside a session, it reports running or was
- * recorded less than the grace minutes ago. Left out: a task a live run works on (counted as that run), one waiting
- * on something (`task wait`), and one whose subagent ended, died with its session or, outside a session, stopped
- * reporting (oversight lists it for a re-dispatch, src/records/stale.ts). This is the same agentState the stale-task
- * check reads, so the two never disagree. A subagent recorded on no open task (a lead's scout, reviewer or verifier)
- * takes no jawan slot: its heavy work, if any, waits for a heavy-build slot (the cargo shim, the Node preload, the bun
- * shim), and counting it would put a lead at cap with one helper, or deadlock a helper that waits on a run it spawned.
+ * was recorded with `task start --agent <id>` (a native agent, src/records/agents.ts) and that is running now
+ * (`workingSubagent`): the live lead session that recorded it has not seen it end, or, recorded outside a session, it
+ * reports running or was recorded less than the grace minutes ago. A task waiting on something (`task wait`) counts
+ * only while its subagent's own report says it runs: a jawan noting what it waits on while it works still holds its
+ * slot. Left out: a task a live run works on (counted as that run), and one whose subagent ended, died with its session
+ * or, outside a session, stopped reporting (oversight lists it for a re-dispatch, src/records/stale.ts). This is the
+ * same agentState the stale-task check reads, so the two never disagree. A subagent recorded on no open task (a lead's
+ * scout, reviewer or verifier) takes no jawan slot: its heavy work, if any, waits for a heavy-build slot (the cargo
+ * shim, the Node preload, the bun shim), and counting it would put a lead at cap with one helper, or deadlock a helper
+ * that waits on a run it spawned.
  */
 export function subagentJawans(
     tasks: Task[],
@@ -84,15 +86,7 @@ export function subagentJawans(
 ): number {
     const working = workedByRuns(runs);
     const agents = new Set(
-        tasks.flatMap((task) =>
-            task.status === "active" &&
-            nativeAgent(task) &&
-            task.waitingOn === undefined &&
-            !working.has(task.id) &&
-            agentState(task, at, graceMinutes).state === "live"
-                ? [task.agent]
-                : [],
-        ),
+        tasks.flatMap((task) => (!working.has(task.id) && workingSubagent(task, at, graceMinutes) ? [task.agent] : [])),
     );
     return agents.size;
 }

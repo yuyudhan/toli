@@ -520,7 +520,8 @@ jawan plus tasks parked with `task wait` for a free slot here (`slotWaits`: the 
 running jawans plus queued jawan runs. Running jawans are `bin/toli spawn` runs holding a slot and native harness
 subagents (omp `task`, Claude Code `Agent`) recorded with `bin/toli task start T<n> --agent <id>` that are running now
 (they report running, docs/harnesses.md "Jawan slots"): one per distinct agent id on an active task, unless a live
-spawn run works on that task (then only the run counts). A queued task a
+spawn run works on that task (then only the run counts); a task waiting with `task wait` counts its subagent only
+while the subagent reports running. A queued task a
 run already works on, or one delegated to another machine and still open there, is not counted again; active tasks
 with no jawan here (a lead's bookkeeping, work delegated elsewhere, a task waiting with `task wait` on anything but a
 free slot here) and held tasks are not queue. A machine on an older toli publishes no `slotWaits`; its depth stands as

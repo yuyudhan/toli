@@ -170,6 +170,38 @@ describe("fleet work", () => {
         ]);
     });
 
+    test("a waiting task's native subagent runs only while its report says so (task wait is no end)", () => {
+        const at = Date.parse(AT);
+        const ago = (minutes: number): string => new Date(at - minutes * 60_000).toISOString();
+        const waiting = (id: string, agent: string): Record<string, unknown> => ({
+            id,
+            project: "alpha",
+            title: `rail ${id}`,
+            status: "active",
+            createdAt: ago(120),
+            dispatchedAt: ago(60),
+            agent,
+            waitingOn: "pipeline #7133 running",
+        });
+        const tasks =
+            parseTasks(
+                JSON.stringify([
+                    waiting("T1", "RailSub"),
+                    waiting("T2", "DoneSub"),
+                    waiting("T3", "SilentSub"),
+                    waiting("T4", "UnreportedSub"),
+                ]),
+            ) ?? [];
+        const reports = new Map([
+            ["RailSub", { pid: 1, at: ago(0.5) }],
+            ["DoneSub", { pid: 1, at: ago(20), endedAt: ago(20) }],
+            ["SilentSub", { pid: 1, at: ago(20) }],
+        ]);
+        expect(runningJawans(tasks, [], reports, at).map((jawan) => [jawan.id, jawan.task])).toEqual([
+            ["RailSub", "T1"],
+        ]);
+    });
+
     test("reads every machine over ssh: lead, jawans with task and title, open tasks and unpushed commits", () => {
         const box = fleet(remoteSnapshot("m2"));
         stubFleetScripts(box);

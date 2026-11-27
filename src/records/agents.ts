@@ -192,23 +192,33 @@ export function agentRecordedAt(task: Pick<Task, "dispatchedAt" | "startedAt" | 
     return task.dispatchedAt ?? task.startedAt ?? task.createdAt;
 }
 
+/** Whether a report naming no end is fresh at `at`: see AgentState `live`. */
+function freshReport(report: AgentReport, at: Date, graceMinutes: number): boolean {
+    const age = at.getTime() - Date.parse(report.at);
+    return report.pid === undefined
+        ? age < graceMinutes * 60_000
+        : pidAlive(report.pid) && age <= AGENT_REPORT_TIMEOUT_MS;
+}
+
+/** Agent `agent`'s report under the toli root; null when it has none or its id cannot name a file. */
+function readReport(agent: string): AgentReport | null {
+    const file = agentReportFile(agent);
+    return file === null ? null : readJson<AgentReport | null>(join(paths.root(), file), null);
+}
+
 export function agentState(task: Task & { agent: string }, at: Date, graceMinutes: number): AgentState {
     const session = task.agentSession;
     if (session !== undefined && agentSessionGone(task)) return { state: "session", pid: session.pid };
     const recorded = agentRecordedAt(task);
     const file = agentReportFile(task.agent);
-    const report = file === null ? null : readJson<AgentReport | null>(join(paths.root(), file), null);
+    const report = readReport(task.agent);
     // A report from before the task was recorded is an earlier run of the same agent id: it says nothing here.
     if (file !== null && report?.endedAt !== undefined && Date.parse(report.endedAt) >= Date.parse(recorded))
         return { state: "ended", at: report.endedAt, evidence: file };
     // The lead session that recorded it is alive and no end was reported: it runs while that session does.
     if (session !== undefined && session.agent === task.agent) return { state: "live" };
     if (file !== null && report !== null && report.endedAt === undefined) {
-        const fresh =
-            report.pid === undefined
-                ? at.getTime() - Date.parse(report.at) < graceMinutes * 60_000
-                : pidAlive(report.pid) && at.getTime() - Date.parse(report.at) <= AGENT_REPORT_TIMEOUT_MS;
-        if (fresh) return { state: "live" };
+        if (freshReport(report, at, graceMinutes)) return { state: "live" };
         if (Date.parse(report.at) >= Date.parse(recorded)) return { state: "silent", since: report.at, evidence: file };
     }
     if (at.getTime() - Date.parse(recorded) < graceMinutes * 60_000) return { state: "live" };
@@ -224,10 +234,17 @@ export function liveSubagent(task: Task, at: Date, graceMinutes: number): task i
 }
 
 /**
- * Whether a native harness subagent works on `task` now: the task is active and its jawan a `liveSubagent`. The
- * signal capacity.maxRuns counts native subagents by (src/fleet/queue.ts subagentJawans); the release catch-up stands
- * down for one on its project (src/projects/catch-up.ts).
+ * Whether a native harness subagent works on `task` now: the task is active, its jawan a native agent (`nativeAgent`)
+ * whose `agentState` is live, and it waits on nothing (`task wait`) or its own report says it runs (no end, fresh). A
+ * jawan that notes what it waits on with `task wait` while it keeps working still runs; a wait no running report backs
+ * (a lead parking a task whose subagent is done or silent) frees its slot. The signal capacity.maxRuns counts native
+ * subagents by (src/fleet/queue.ts subagentJawans); the release catch-up stands down for one on its project
+ * (src/projects/catch-up.ts).
  */
 export function workingSubagent(task: Task, at: Date, graceMinutes: number): task is Task & { agent: string } {
-    return task.status === "active" && liveSubagent(task, at, graceMinutes);
+    if (task.status !== "active" || !nativeAgent(task) || agentState(task, at, graceMinutes).state !== "live")
+        return false;
+    if (task.waitingOn === undefined) return true;
+    const report = readReport(task.agent);
+    return report !== null && report.endedAt === undefined && freshReport(report, at, graceMinutes);
 }
