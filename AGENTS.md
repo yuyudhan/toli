@@ -26,6 +26,11 @@ its brief names (its report in `data/projects/<project>/reports/`, notes or memo
 task (`TOLI_TASK`) is refused `done`, `hold` and `drop` of any other id, and `task done --report` refuses another
 task's `reports/T<n>.md`; a delegated brief already names this machine's ids (docs/sardars.md).
 
+A bug found in toli itself goes into the brief's report. Anyone, peers and colleagues included, may report it as a
+GitHub issue at https://github.com/yuyudhan/toli/issues: `bin/toli issue "<title>" --body "<text>"` redacts secrets,
+hosts, addresses, paths, emails and names first and falls back to a local task on the built-in `toli` project without
+an authenticated `gh` (a jawan runs it only when its brief says so; rules: `docs/reporting-bugs.md`).
+
 Work to the brief's `## Goal`: plan, act, run its Validate command, and repeat until its Stop when holds or you are
 blocked; the report says which. Never delete, skip, or weaken a test or check to make Validate pass; stop and report
 instead. Never ask the user anything directly. A decision only the user can make becomes a hold in the Needs-you

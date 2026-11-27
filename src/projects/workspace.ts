@@ -21,6 +21,7 @@ import { addressName } from "../core/persona.ts";
 import { ToliError, warn, withLock } from "../core/util.ts";
 import { loadBacklog, type Task, type TaskWorkspace, updateTask } from "../records/backlog.ts";
 import { baseBranch, baseRef, refExists } from "./base-branch.ts";
+import { isBuiltinProject } from "./builtin.ts";
 import { excludeFromIndexing } from "./indexing.ts";
 import { findProject, type Project, projectCloneDir } from "./projects.ts";
 import { perTask } from "./strategy.ts";
@@ -293,6 +294,10 @@ export function prepareWorkspace(
     const id = taskId.toUpperCase();
     const found = loadBacklog().tasks.find((entry) => entry.id === id);
     if (!found) throw new ToliError(`unknown task "${taskId}" (see \`bin/toli task list\`)`);
+    if (isBuiltinProject(found.project))
+        throw new ToliError(
+            `${found.id} belongs to the built-in toli project: its jawans work in place in toli's checkout, with no workspace to prepare`,
+        );
     if (options.reset === true && options.sameBranch === true)
         throw new ToliError("--same-branch and --reset go separately: --reset drops a pin, --same-branch sets one");
     const clone = projectCloneDir(found.project);

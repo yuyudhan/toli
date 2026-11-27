@@ -18,6 +18,7 @@ import { shareCommand } from "./fleet/share.ts";
 import { talkCommand } from "./fleet/talk.ts";
 import { forgeCommand, pushCommand } from "./forge/forge.ts";
 import { gateCommand } from "./forge/gate-cli.ts";
+import { issueCommand } from "./forge/issue.ts";
 import { prCommand } from "./forge/pr.ts";
 import { guidanceCommand } from "./harness/guidance.ts";
 import { hookCommand } from "./harness/hooks.ts";
@@ -86,6 +87,7 @@ const USAGE = `usage: bin/toli <command> [args]
   share receive (JSON on stdin)
   lead install|uninstall | status [--json] | run [--once] | attach | full [--reason "..."] [--until 30m|2h|<time>] | full --clear|--status | decline [<project> [--clear]] [--json] | rail [on|off] [--project <p>]... [--json]
   needs [--json] | needs --table [--batch <n>] [--size <n>]
+  issue "<title>" (--body <text> | --body-file <file>) [--dry-run]
   commit <project> [--task T<n>] [--branch <b>] -m "<message>"... [--merge <ref> [--resolved]] [--patch <file>]... [--allow-revert <sha>]... [--patch-out <file>] [-- <path>...]
     (--resolved -- [<conflicted paths>] [<merged paths you fix>]: fixes land in the merge, as Merge-amended: trailers; a clean merge too)
   catch-up scan [<project>] [--no-fetch] | merge <project> --tag <vX.Y.Z> [--task T<n>] [--json] | undo <project> --branch <b> --merge <sha>
@@ -202,6 +204,7 @@ const COMMANDS: Record<string, (argv: string[]) => number | Promise<number>> = {
         needsCommand(argv);
         return 0;
     },
+    issue: issueCommand,
     commit: (argv) => {
         commitCommand(argv);
         return 0;

@@ -1,8 +1,11 @@
 // Release-version logic shared by `bin/toli upgrade|version` and `just release` (scripts/publish.ts):
 // semver tags `vX.Y.Z`, bumps, and CHANGELOG.md sections. Pure functions; git and file I/O live in the callers.
 
+/** toli's public GitHub repository, `owner/name`: releases are published there and `bin/toli issue` files there. */
+export const TOLI_GITHUB_REPO = "yuyudhan/toli";
+
 /** Where toli releases are published (the same default as install.sh); `TOLI_REPO_URL` overrides it at runtime. */
-export const TOLI_REPO_URL = "https://github.com/yuyudhan/toli";
+export const TOLI_REPO_URL = `https://github.com/${TOLI_GITHUB_REPO}`;
 
 /** The release repository URL: the `TOLI_REPO_URL` environment variable, else the public repository. */
 export function toliRepoUrl(): string {

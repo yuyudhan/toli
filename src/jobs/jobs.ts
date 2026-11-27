@@ -18,7 +18,7 @@ import {
     writeTextAtomic,
 } from "../core/util.ts";
 import { parseOptionalTier, type Tier } from "../harness/models.ts";
-import { findProject } from "../projects/projects.ts";
+import { projectCheckout, requireKnownProject } from "../projects/builtin.ts";
 import { deliverOutbox, queueOutbox } from "./outbox.ts";
 import { resultSubcommands } from "./results.ts";
 
@@ -132,7 +132,7 @@ export function buildPrompt(job: JobConfig, runId: string, via: Via, machine: Ma
             ? "- This is a scout job: read and report only; do not edit files."
             : '- If the work needs a commit, use `bin/toli commit <project> -m "..." -- <paths>` on the current branch only.',
     ];
-    if (job.project) lines.push("", `Project: ${job.project} at ${paths.projectDir(job.project)}`);
+    if (job.project) lines.push("", `Project: ${job.project} at ${projectCheckout(job.project)}`);
     lines.push(
         "",
         "Job:",
@@ -226,7 +226,7 @@ function add(argv: string[]): void {
     if (shape !== "scout" && shape !== "ship") throw new ToliError("--shape must be scout or ship");
     const tier = parseOptionalTier(args.str("tier"));
     const project = args.str("project");
-    if (project !== undefined) findProject(project);
+    if (project !== undefined) requireKnownProject(project);
     const machineName = args.str("machine");
     if (machineName !== undefined) requireName("machine", machineName);
     const maxValue = args.str("max-minutes");

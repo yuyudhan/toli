@@ -21,6 +21,10 @@ New here? Read the [README](../README.md) first, then [install](install.md) and 
 | [redaction.md](redaction.md)       | Secret redaction of jawan output: where, what it masks, what it does not        |
 | [cli.md](cli.md)                   | Every slash command and every `bin/toli` command                                |
 
+Found a bug in toli? Peers and colleagues may report it as a GitHub issue at <https://github.com/yuyudhan/toli/issues>:
+see [reporting-bugs.md](reporting-bugs.md) for `bin/toli issue`, the built-in `toli` project and what the redactor
+removes.
+
 ## Templates the lead fills in
 
 | Page                                                 | Used for                              |

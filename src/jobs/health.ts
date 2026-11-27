@@ -5,6 +5,7 @@ import { fleetMachine, loadMachine } from "../core/config.ts";
 import { localTime, parseCron } from "../core/cron.ts";
 import { now } from "../core/util.ts";
 import { jobsPause } from "../fleet/dispatch-pause.ts";
+import { BUILTIN_PROJECT } from "../projects/builtin.ts";
 import { loadProjects } from "../projects/projects.ts";
 import { type JobConfig, loadJobState, loadJobs, nextRunAt, OVERDUE_GRACE_MS } from "./jobs.ts";
 import { limitPauseFor } from "./limit-pause.ts";
@@ -70,7 +71,7 @@ export function jobHealth(at: Date = now()): JobHealth {
     const here = loadMachine().name;
     const jobs = loadJobs();
     const state = loadJobState();
-    const projects = new Set(loadProjects().map((project) => project.name));
+    const projects = new Set([BUILTIN_PROJECT, ...loadProjects().map((project) => project.name)]);
     const health: JobHealth = { overdue: [], paused: [], missing: [] };
     for (const job of jobs) {
         const reason = missingReason(job, here, projects);

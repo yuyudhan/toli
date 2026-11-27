@@ -43,6 +43,18 @@ one. See docs/releasing.md.
   which it skipped, and a file it cannot read or write is reported as `failed` (exit 1) without stopping the rest.
   `bin/toli doctor` has a `redaction` line that warns, newest logs first and within its time limit, with paths and
   counts, when the last week's logs hold unredacted secret-shaped values (docs/redaction.md, T3476).
+- `toli` is a built-in project on every machine: `bin/toli task add toli "<title>"`, `job add --project toli`,
+  `spawn --project toli` and `project path toli` work with no `project add`, and a toli task's jawan works in place in
+  the toli checkout. Nothing is written to the registry, so a project registered as `toli` takes the name's place and a
+  checkout registered under another name keeps working (docs/reporting-bugs.md).
+- `bin/toli issue "<title>" (--body <text> | --body-file <file>) [--dry-run]` reports a toli bug as a GitHub issue on
+  yuyudhan/toli through `gh` and prints its URL; without a working `gh` it files a local `toli` task instead and says
+  so. The title and body are redacted first (secrets, with the jawan-output rules above and stricter ones; URLs,
+  credentialed ones included, whole; emails, paths, addresses, hosts, AWS account ids, serial numbers, and the names
+  toli knows on the machine: peers and the pieces of their names, other machines' projects from `fleet status`,
+  repository owners and forge hosts, `-svc` / `-api` style names; toli's own command words are never names),
+  `--dry-run` prints the redacted text and files nothing, a secrets folder it cannot read does not stop it, and a report
+  with nothing useful left is refused. People and their peers may report toli bugs there too (docs/reporting-bugs.md).
 - `bin/toli push <p> --task T<n> --head <branch>` and `bin/toli pr create <p> --task T<n> --head <branch>` use one named
   branch when the project names branches its own way (`idx/<slug>`) instead of the task worktree's recorded one: the
   branch must carry the worktree's commits (push: be exactly its HEAD; pr create: contain it), else it is refused with

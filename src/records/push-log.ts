@@ -9,7 +9,8 @@ import { hasMachine, loadMachine } from "../core/config.ts";
 import { currentBranch, git, gitOk } from "../core/git.ts";
 import { paths } from "../core/paths.ts";
 import { now, out, printJson, requireName, ToliError, writeTextAtomic } from "../core/util.ts";
-import { projectCloneDir, toliSelfCheckout } from "../projects/projects.ts";
+import { toliSelfCheckout } from "../projects/builtin.ts";
+import { projectCloneDir } from "../projects/projects.ts";
 
 /**
  * Set by `bin/toli exec` for the headless run it starts: the machine that issued the run and its task there, so a

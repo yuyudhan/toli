@@ -5,7 +5,7 @@ import { Args } from "../core/args.ts";
 import { headSha, treeSha } from "../core/git.ts";
 import { paths } from "../core/paths.ts";
 import { out, printJson, ToliError, warn } from "../core/util.ts";
-import { toliSelfCheckout } from "../projects/projects.ts";
+import { toliSelfCheckout } from "../projects/builtin.ts";
 import { workDir } from "../projects/workspace.ts";
 import { changesText, checkoutChanges, runGate } from "./gate.ts";
 import { gateId, gateStop } from "./gate-owner.ts";

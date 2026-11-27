@@ -4,6 +4,7 @@ import { git, isGitRepo } from "../core/git.ts";
 import { paths } from "../core/paths.ts";
 import { now, out, readJson, requireName, run, ToliError, withLock, writeJsonAtomic } from "../core/util.ts";
 import { bitbucketCloneAuth } from "../forge/bitbucket.ts";
+import { projectCheckout, requireKnownProject } from "./builtin.ts";
 import { projectDropCommand } from "./drop.ts";
 import { ensureHooks } from "./hooks.ts";
 import { importClonesCommand } from "./import-clones.ts";
@@ -207,17 +208,6 @@ export function parseMode(value: string | undefined): Mode | undefined {
     return value as Mode;
 }
 
-/**
- * `toli` names toli's own checkout when no registered project has that name: its git root, else null (a registered
- * project). Throws when the toli root is not a git checkout.
- */
-export function toliSelfCheckout(name: string): string | null {
-    if (name !== "toli" || loadProjects().some((project) => project.name === "toli")) return null;
-    const root = paths.root();
-    if (!isGitRepo(root)) throw new ToliError(`${root} is not a git checkout`);
-    return root;
-}
-
 /** The local clone of a registered project. */
 export function projectCloneDir(name: string): string {
     findProject(name);
@@ -322,8 +312,7 @@ function ensure(argv: string[]): void {
 function path(argv: string[]): void {
     const args = new Args(argv);
     args.maxPositional(1);
-    const project = findProject(args.pos(0, "name"));
-    out(paths.projectDir(project.name));
+    out(projectCheckout(requireKnownProject(args.pos(0, "name"))));
 }
 
 const PROJECT_SUBCOMMANDS: Record<string, (argv: string[]) => void> = {

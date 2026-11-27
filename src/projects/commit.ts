@@ -30,13 +30,14 @@ import { currentBranch, git, gitOk, gitPaths, headSha } from "../core/git.ts";
 import { paths } from "../core/paths.ts";
 import { out, ToliError, warn } from "../core/util.ts";
 import { activeRuntime, syncRuntime } from "../release/runtime.ts";
+import { toliSelfCheckout } from "./builtin.ts";
 import { commitTarget } from "./commit-branch.ts";
 import { buildCommit } from "./commit-build.ts";
 import { type HookLimit, hookLimit } from "./commit-hooks.ts";
 import { adoptsMerge } from "./commit-merge.ts";
 import { syncCommittedWorktree } from "./commit-worktree.ts";
 import { type CheckCover, type CommitCheck, commitCheck, coverText } from "./project-check.ts";
-import { projectCloneDir, toliSelfCheckout } from "./projects.ts";
+import { projectCloneDir } from "./projects.ts";
 import { samePath } from "./workspace.ts";
 
 // Word boundaries keep human sign-offs such as "<dev@gmail.com>" (contains "ai") intact.

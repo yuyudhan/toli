@@ -132,6 +132,8 @@ workers in `config/persona.json`, and the lead uses them everywhere ([persona na
   [the disk keeper](docs/disk.md)
 - [Harnesses](docs/harnesses.md) and the [command reference](docs/cli.md)
 - [All docs](docs/README.md), including [working on toli itself](docs/development.md)
+- Found a bug in toli? Report it as a [GitHub issue](https://github.com/yuyudhan/toli/issues), or with
+  `bin/toli issue`, which redacts secrets, hosts and names first ([reporting bugs](docs/reporting-bugs.md))
 
 ## License and credits
 

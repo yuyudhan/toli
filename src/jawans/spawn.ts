@@ -29,7 +29,8 @@ import {
     type Tier,
     type WorkType,
 } from "../harness/models.ts";
-import { findProject, isLiveStack } from "../projects/projects.ts";
+import { isBuiltinProject, projectCheckout, requireKnownProject } from "../projects/builtin.ts";
+import { isLiveStack } from "../projects/projects.ts";
 import { plannedWorkspacePath, prepareWorkspace } from "../projects/workspace.ts";
 import { workspaceBrief } from "../projects/workspace-brief.ts";
 import { loadBacklog } from "../records/backlog.ts";
@@ -109,8 +110,8 @@ export function planSpawn(options: SpawnOptions): SpawnPlan {
     if (project !== null) {
         if (options.cwd !== undefined)
             throw new ToliError("--cwd cannot be combined with a project (the jawan runs in its clone)");
-        findProject(project);
-        cwd = paths.projectDir(project);
+        requireKnownProject(project);
+        cwd = projectCheckout(project);
         if (!existsSync(cwd))
             throw new ToliError(`projects/${project} is not cloned on this machine (bin/toli project ensure)`);
     } else {
@@ -159,8 +160,9 @@ export function spawnJawan(options: SpawnOptions): JawanRun {
     const resolved = planSpawn(options);
     loadMachine();
     const superseded = resolved.task === null ? [] : liveRunsToReplace(resolved.task, options.replace === true);
-    // A non-scout task run works in its task's workspace, prepared below.
-    const own = resolved.project !== null && resolved.work !== "scout" ? resolved.task : null;
+    // A non-scout task run works in its task's workspace, prepared below; toli's own tasks work in place in its checkout.
+    const inWorkspace = resolved.project !== null && resolved.work !== "scout" && !isBuiltinProject(resolved.project);
+    const own = inWorkspace ? resolved.task : null;
     // One merge run per release tag and clone (src/jawans/tag-owner.ts): asked where the run will work before its
     // workspace is prepared (a refused spawn never switched the shared clone), and again under the slots lock.
     const where = own === null ? resolved.cwd : plannedWorkspacePath(own);

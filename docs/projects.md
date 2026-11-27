@@ -38,6 +38,11 @@ removes only that symlink, never the checkout, and `project setup`/digest flag a
 `bin/toli project ensure <name> <git-url>` is the idempotent form used when work is sent to another machine;
 `bin/toli project import` registers clones copied into `projects/` by hand.
 
+`toli` itself needs no registering: it is a built-in project on every machine, its checkout the toli root, so
+`bin/toli task add toli "<title>"` works anywhere and its jawans work in place there
+([reporting-bugs.md](reporting-bugs.md#tolis-own-work-has-a-project-everywhere)). A project registered as `toli`
+takes the name's place; one registered under another name keeps its own.
+
 ## Workspace strategy
 
 Each project records where its jawans work (`workspace` in `bin/toli project list`; asked at registration and by

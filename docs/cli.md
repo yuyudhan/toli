@@ -127,6 +127,7 @@ the reason on stderr, 2 an unknown command or, for `pick`, no machine reachable 
     share receive (JSON on stdin)
     lead install|uninstall | status [--json] | run [--once] | attach | full [--reason "..."] [--until 30m|2h|<time>] | full --clear|--status | decline [<project> [--clear]] [--json] | rail [on|off] [--project <p>]... [--json]
     needs [--json] | needs --table [--batch <n>] [--size <n>]
+    issue "<title>" (--body <text> | --body-file <file>) [--dry-run]
 
 Every request becomes a task (`data/backlog.json`). `start` records which jawan carries it; it refuses a done or
 dropped task unless `--reopen` is given, which makes it active again for a follow-up on its landed work (its worktree
@@ -193,6 +194,13 @@ the interactive Sardar's subagents. `lead rail on [--project <p>]...` marks this
 project, or the named ones; `off` ends it): `pick` and the other leads' balancing offers give it no builds or
 verifies of them, and `delegate` to it warns, naming the next machine by queue, unless `--rail-ok`
 ([fleet.md](fleet.md#release-rails)).
+
+`issue` reports a toli bug as a GitHub issue on toli's repository through `gh` and prints its URL, after redacting
+secrets, URLs, emails, paths, addresses, hosts and the names toli knows on the machine (`--dry-run` prints the redacted
+text and files nothing). Without a working `gh` it files a local task under the built-in `toli` project instead, and
+says so; a title or body with nothing useful left after redaction is refused ([reporting-bugs.md](reporting-bugs.md)).
+`toli` is a project on every machine without `project add`: `task add toli`, `job add --project toli`,
+`spawn --project toli` and `project path toli` work, and its jawans work in the toli checkout itself.
 
 ### Landing work
 
