@@ -87,9 +87,9 @@ export function blindText(machines: number, missing: readonly { machine: string 
 }
 
 /**
- * The findings: idle machines (reachable, no running jawan) with waiting work for a project cloned there, from this
- * machine's backlog and the machine's own, every stale active task, and every configured peer listener that is down.
- * `reports` maps a machine to its own backlog's report, or the reason it could not be read.
+ * The findings: idle machines (reachable, no running jawan and no live agent) with waiting work for a project cloned
+ * there, from this machine's backlog and the machine's own, every stale active task, and every configured peer
+ * listener that is down. `reports` maps a machine to its own backlog's report, or the reason it could not be read.
  */
 export function checkFleet(
     entries: FleetEntry[],
@@ -125,9 +125,11 @@ export function checkFleet(
         for (const buried of mine?.buried ?? []) check.buried.push({ machine: entry.machine, ...buried });
         if (mine?.listener) check.listeners.push({ machine: entry.machine, problem: mine.listener });
         if (mine?.battery) check.battery.push({ machine: entry.machine, line: mine.battery });
-        // Busy when any jawan runs: spawn runs and the native subagents a lead starts in its session (the queue's
-        // jawansRunning, as `fleet queues` shows it); `activeRuns` alone misses the subagents.
-        if (entry.resources.activeRuns > 0 || (entry.resources.queue?.jawansRunning ?? 0) > 0) continue;
+        // Busy when any jawan runs (spawn runs and the native subagents a lead starts in its session: the queue's
+        // jawansRunning, as `fleet queues` shows it; `activeRuns` alone misses the subagents) or any agent reports it
+        // runs, tied to a task or not (`agentsLive`): a box with free slots is not idle (T3743).
+        const queue = entry.resources.queue;
+        if (entry.resources.activeRuns > 0 || (queue?.jawansRunning ?? 0) > 0 || (queue?.agentsLive ?? 0) > 0) continue;
         const clones = new Set(entry.resources.projects);
         const seen = new Set<string>();
         const waiting = [...shared, ...(entry.machine === self ? [] : (mine?.waiting ?? []))].filter((work) => {

@@ -2,7 +2,7 @@
 import { otherFleetMachines } from "../core/config.ts";
 import { now } from "../core/util.ts";
 import { type JawanRun, listRuns, RUNNING } from "../jawans/runs.ts";
-import { delegatedAway, workingSubagent } from "../records/agents.ts";
+import { delegatedAway, liveAgents, workingSubagent } from "../records/agents.ts";
 import { loadBacklog, type Task } from "../records/backlog.ts";
 import { waitsForSlot } from "../records/slot-wait.ts";
 import { staleTaskMinutes } from "../records/stale.ts";
@@ -18,7 +18,8 @@ import { type Rail, railSetting, railText } from "./rail.ts";
  * src/records/slot-wait.ts) + running jawans + queued runs. `jawansRunning` counts the `bin/toli spawn` runs holding
  * a slot and the native harness subagents working on its tasks (`subagentJawans`), and `subagents` is that second
  * part. Other active tasks are not counted (a lead's bookkeeping tasks, work delegated elsewhere, a task waiting on
- * anything but a slot here).
+ * anything but a slot here). `agentsLive` counts every agent reporting it runs (`liveAgents`), tied to a task or not:
+ * a machine with a running jawan or a live agent is working, never idle (src/fleet/oversight.ts).
  * Machines rank by `depth` per jawan slot (src/fleet/pick.ts). `full`: its lead takes no more work. `declines`: the
  * projects its lead takes no work of at all (`lead decline`, src/fleet/declines.ts), present only when there are any.
  * `rail`: it is a release rail (`lead rail`, src/fleet/rail.ts) and takes no builds or verifies, of every project
@@ -34,6 +35,8 @@ export type Queue = {
     jawansRunning: number;
     /** The native subagent jawans among `jawansRunning`; absent from machines on an older toli. */
     subagents?: number;
+    /** Agents reporting they run now, tied to a task or not; absent from machines on an older toli. */
+    agentsLive?: number;
     jawansQueued: number;
     depth: number;
     full?: Full;
@@ -112,6 +115,7 @@ export function localQueue(): Queue {
         held: count("held"),
         jawansRunning,
         subagents,
+        agentsLive: liveAgents(now(), staleTaskMinutes()),
         jawansQueued,
         depth: waiting.length + jawansRunning + jawansQueued,
         ...(full === null ? {} : { full }),

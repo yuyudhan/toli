@@ -195,6 +195,8 @@ export function parseResources(text: string): Resources {
             active: count("active"),
             held: count("held"),
             jawansRunning: count("jawansRunning"),
+            // A peer on an older toli publishes no agentsLive: only its jawans say whether it works.
+            ...(parts.get("agentsLive") === undefined ? {} : { agentsLive: count("agentsLive") }),
             jawansQueued: count("jawansQueued"),
             depth: count("depth"),
             ...(full === undefined ? {} : { full }),

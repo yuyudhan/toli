@@ -80,6 +80,44 @@ describe("oversight never pauses in away mode", () => {
         expect(idleMachines()).toEqual(["m2"]);
     });
 
+    // T3743: in-session subagents with no task record (or 5 of them on a 10-slot box) still mean a working machine.
+    test("a machine with any running jawan or any live agent report is never idle, whatever its free slots", () => {
+        const at = "2026-03-04T09:00:00.000Z";
+        const queue = (jawansRunning: number, agentsLive: number): Record<string, unknown> => ({
+            queued: 1,
+            active: jawansRunning,
+            held: 0,
+            jawansRunning,
+            subagents: jawansRunning,
+            agentsLive,
+            jawansQueued: 0,
+            depth: 1 + jawansRunning,
+        });
+        const box = fleet(remoteSnapshot("m2", { projects: ["alpha"], maxRuns: 10, queue: queue(5, 5) }));
+        withProject(box, "alpha");
+        box.ok(["task", "add", "alpha", "queued slice"]);
+        box.ok(["task", "add", "alpha", "subagent slice"]);
+        box.ok(["task", "start", "T2", "--agent", "T12Sub"], { now: at });
+        stubFleetCheck(box, { stale: [], waiting: [{ id: "T5", project: "alpha", status: "queued", title: "own" }] });
+        const idleMachines = (): string[] => {
+            const check: { idle: { machine: string }[] } = JSON.parse(
+                box.ok(["fleet", "check", "--json"], { env: ENV, now: at }),
+            );
+            return check.idle.map((machine) => machine.machine);
+        };
+        const m2Queue = (jawansRunning: number, agentsLive: number): void =>
+            writeFileSync(
+                join(box.root, ".m2.json"),
+                remoteSnapshot("m2", { projects: ["alpha"], maxRuns: 10, queue: queue(jawansRunning, agentsLive) }),
+            );
+
+        expect(idleMachines()).toEqual([]);
+        m2Queue(0, 2);
+        expect(idleMachines()).toEqual([]);
+        m2Queue(0, 0);
+        expect(idleMachines()).toEqual(["m2"]);
+    });
+
     test("the coordinator's tick runs the fleet check hourly while away, instead of staying silent", () => {
         const box = sandbox();
         box.ok(["init", "--name", "m1", "--role", "coordinator"]);

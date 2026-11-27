@@ -11,7 +11,7 @@
 // agent recorded outside one, with no report (a label such as `fleet talk`), counts as running only for the grace
 // minutes after it was recorded. A label naming another fleet machine (`<machine> coordinates (talk ...)`) is no agent
 // here: that machine holds the work (T1427).
-import { mkdirSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { hasMachine, loadFleet, loadMachine } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
@@ -204,6 +204,21 @@ function freshReport(report: AgentReport, at: Date, graceMinutes: number): boole
 function readReport(agent: string): AgentReport | null {
     const file = agentReportFile(agent);
     return file === null ? null : readJson<AgentReport | null>(join(paths.root(), file), null);
+}
+
+/**
+ * How many agents run on this machine now: reports under state/agents that name no end and are fresh
+ * (`freshReport`), tied to a task or not. Unlike the jawan slots (src/fleet/queue.ts subagentJawans), a lead's scout,
+ * reviewer or verifier counts here: a machine with any live agent is working, never idle (T3743).
+ */
+export function liveAgents(at: Date, graceMinutes: number): number {
+    const dir = join(paths.root(), AGENTS_DIR);
+    if (!existsSync(dir)) return 0;
+    return readdirSync(dir).filter((file) => {
+        if (!file.endsWith(".json")) return false;
+        const report = readReport(file.slice(0, -".json".length));
+        return report !== null && report.endedAt === undefined && freshReport(report, at, graceMinutes);
+    }).length;
 }
 
 export function agentState(task: Task & { agent: string }, at: Date, graceMinutes: number): AgentState {
