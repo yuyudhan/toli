@@ -421,6 +421,14 @@ delegation to the new task refuses its report (`no delegation of T<n> to <owner>
 such refusal stops that task's reports to it (`refusedBy`, and a note `... no longer reports to <machine>`) with one
 "not sent" inbox item, and later status changes send it nothing.
 
+The brief goes whole. When the `--for` task came here by delegation, the brief it was received with
+(`data/projects/<p>/briefs/T<n>.md`) is what travels, with `--brief`'s text after it under `## Addendum from
+<forwarder> (forwarding its T<n>)` unless `--brief` already carries it; so the next machine gets the sender's checks
+and acceptance, never only a local note. On any `delegate`, a `--brief` file whose whole text only points at another
+brief file (`Your brief is the file <path>`, `Read and execute the brief at <path>`) sends that file's text instead,
+with a warning, and one pointing at a file not on this machine is refused: `... only points at <path>, which is not a
+file on this machine: pass the brief's own text instead (...)`.
+
 **One owner per task.** Delegated work has exactly one live copy across the fleet, so it has one placer at a time:
 the machine that holds it. While a box holds the work (its copy is open, or a copy it forwarded on is), that box
 places it; once it gives the work up (`task handback`, or `task drop` after forwarding it), its delegator alone places

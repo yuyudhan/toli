@@ -193,3 +193,62 @@ describe("a machine above that records no delegation of the task (T2045)", () =>
         expect(tasks(m2)[0]?.notes).toContain("m3/T1 is held");
     });
 });
+
+describe("the brief of work forwarded on (T3662)", () => {
+    const ORIGINAL = [
+        "TOLI_BRIEF v1",
+        "# verify the fixes",
+        "## Checks",
+        "1. `just test dashboard rule-delete` red on main, green on the branch.",
+        "Expected tips: 1427 fbebbc5989f6.",
+        "",
+    ].join("\n");
+
+    /** m1's T1 delegated to m2 as m2/T1 with the ORIGINAL brief. */
+    function received(): Trio {
+        const machines = trio();
+        withProject(machines.m1, "app");
+        machines.m1.ok(["task", "add", "app", "parent work"]);
+        machines.m1.ok(["delegate", "m2", "the work", "--brief", brief(machines.m1, ORIGINAL), "--for", "T1"]);
+        return machines;
+    }
+
+    function m3Brief(m3: Sandbox): string {
+        return readFileSync(join(m3.root, "data", "projects", "toli", "briefs", "T1.md"), "utf8");
+    }
+
+    test("forwarding a received task carries the original brief body, with the forwarder's note as an addendum", () => {
+        const { m2, m3 } = received();
+        const note = brief(m2, "TOLI_BRIEF v1\nAlso run it on the staging stack.\n");
+        m2.ok(["delegate", "m3", "forwarded work", "--brief", note, "--for", "T1"]);
+        const text = m3Brief(m3);
+        expect(text).toContain("1. `just test dashboard rule-delete` red on main, green on the branch.");
+        expect(text).toContain("Expected tips: 1427 fbebbc5989f6.");
+        expect(text).toContain("## Addendum from m2 (forwarding its T1)\n\nAlso run it on the staging stack.");
+    });
+
+    test("a brief that only points at a local brief file goes as that file's text", () => {
+        const { m2, m3 } = received();
+        const local = join(m2.root, "data", "projects", "toli", "briefs", "T1.md");
+        const pointer = brief(m2, `TOLI_BRIEF v1\nRead and execute the brief at ${local} (task T1).\n`);
+        const run = m2.toli(["delegate", "m3", "forwarded work", "--brief", pointer]);
+        expect(run.code).toBe(0);
+        expect(run.stderr).toContain(`the brief only points at ${local}: its text goes instead`);
+        expect(m3Brief(m3)).toContain("Expected tips: 1427 fbebbc5989f6.");
+    });
+
+    test("a brief that only points at a file not on this machine is refused, naming the fix", () => {
+        const { m2, m3 } = received();
+        const pointer = brief(
+            m2,
+            "TOLI_BRIEF v1\nYour brief is the file /home/elsewhere/briefs/T9.md. Read all of it.\n",
+        );
+        const run = m2.toli(["delegate", "m3", "forwarded work", "--brief", pointer]);
+        expect(run.code).not.toBe(0);
+        expect(run.stderr).toContain(
+            "only points at /home/elsewhere/briefs/T9.md, which is not a file on this machine",
+        );
+        expect(run.stderr).toContain("pass the brief's own text instead");
+        expect(tasks(m3)).toEqual([]);
+    });
+});

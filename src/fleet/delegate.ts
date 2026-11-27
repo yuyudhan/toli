@@ -3,20 +3,20 @@
 // `delegatedBy` naming this machine), saves the brief, and posts it to that machine's inbox, which wakes its lead; that
 // lead dispatches its own jawans. The task's results and questions come back by themselves
 // (src/records/delegation-report.ts).
-import { rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Args } from "../core/args.ts";
 import { type FleetMachine, fleetMachine, loadMachine, otherFleetMachines } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
 import { out, requireName, stamp, ToliError, warn } from "../core/util.ts";
 import { parseOptionalTier } from "../harness/models.ts";
-import { readBriefText } from "../jawans/brief-input.ts";
+import { BRIEF_HEADER, followBriefPointer, readBriefText } from "../jawans/brief-input.ts";
 import { type Delivered, queuedText, sendNow } from "../jobs/outbox.ts";
 import { queuedItems, sendingItems } from "../jobs/outbox-queue.ts";
 import { QUICK_MS } from "../peer/client.ts";
 import { bodyLimit, TITLE_MAX } from "../peer/envelope.ts";
 import { loadProjects } from "../projects/projects.ts";
-import { loadBacklog, updateTask } from "../records/backlog.ts";
+import { loadBacklog, type Task, updateTask } from "../records/backlog.ts";
 import { splitFleetId } from "../records/delegation-report.ts";
 import {
     delegatesSlice,
@@ -196,6 +196,26 @@ function queuedCopy(target: string, key: string): { delegation: Delegation; send
 }
 
 /**
+ * The brief that goes for `--for` `forEntry` when this machine received that task by delegation: the brief it was
+ * received with (data/projects/<p>/briefs/<id>.md, saved by src/fleet/delegation-receive.ts), with `brief` after it as
+ * this machine's addendum unless `brief` already carries it whole. So work forwarded on reaches the next machine with
+ * the original sender's checks and acceptance, never only a local note or a header pointing at a file here.
+ */
+function forwardedBrief(brief: string, forEntry: Task | undefined, self: string): string {
+    if (forEntry?.delegatedBy === undefined) return brief;
+    const file = join(paths.projectBriefsDir(forEntry.project), `${forEntry.id}.md`);
+    if (!existsSync(file)) return brief;
+    const received = followBriefPointer(readFileSync(file, "utf8"), file).brief.trimEnd();
+    if (received === "" || brief.includes(received)) return brief;
+    const lines = brief.trim().split("\n");
+    const addendum = (lines[0]?.trim() === BRIEF_HEADER ? lines.slice(1) : lines).join("\n").trim();
+    warn(`forwarding ${forEntry.id}: the brief goes as received (${file}), with --brief's text as an addendum`);
+    return addendum === ""
+        ? `${received}\n`
+        : `${received}\n\n## Addendum from ${self} (forwarding its ${forEntry.id})\n\n${addendum}\n`;
+}
+
+/**
  * `delegate <machine> "<title>" --brief <file|-> [--project p] [--note "..."] [--for T<n>] [--shape s] [--verify]
  * [--tier t] [--force] [--rail-ok]`. Prints the fleet id, or that the delegation is queued for the tick while the
  * target is unreachable. Unless `--force`, the placement checks run first (placementCheck): work another machine
@@ -226,8 +246,9 @@ export async function delegateCommand(argv: string[]): Promise<number> {
     const briefSource = args.str("brief");
     if (briefSource === undefined)
         throw new ToliError("delegate needs --brief <file> (or --brief - to read it from stdin)");
-    const brief = readBriefText(briefSource);
-    if (brief.trim() === "") throw new ToliError(`${briefSource} is empty`);
+    const pointed = followBriefPointer(readBriefText(briefSource), briefSource);
+    for (const target of pointed.followed) warn(`the brief only points at ${target}: its text goes instead`);
+    if (pointed.brief.trim() === "") throw new ToliError(`${briefSource} is empty`);
     const project = args.str("project");
     if (project !== undefined) requireName("project", project);
     const forTask = args.str("for")?.toUpperCase();
@@ -236,6 +257,7 @@ export async function delegateCommand(argv: string[]): Promise<number> {
         throw new ToliError(`unknown task "${forTask}" (--for names this machine's own task)`);
     const refusal = forEntry === undefined ? null : placementRefusal(forEntry);
     if (refusal !== null) throw new ToliError(`not sent: ${refusal}`);
+    const brief = forwardedBrief(pointed.brief, forEntry, self);
     const upstream = forwardChain(forEntry);
     const slice = delegatesSlice(forEntry);
     const verify = args.bool("verify") || forEntry?.verify === true;
