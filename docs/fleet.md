@@ -371,7 +371,7 @@ waits for one; it never fails for lack of a slot. Waiters are served
 in arrival order: each holds a numbered ticket in `state/build-slots/queue/` and only the oldest live one takes a slot
 that frees, so a later build never passes an earlier one. A new number is past the queue's counter and past every
 ticket in the queue, so a lost counter never puts a newcomer ahead of a waiter; a build that gives way to a
-release-priority run (below) keeps the number it arrived with and rejoins ahead of every build that came after it. A
+release-priority run (below) keeps its ticket, and once the run ends no build that came after it passes it. A
 slot is a lock on `state/build-slots/<n>.lock` held by the
 `build-slot` process, and a ticket is a lock held the same way, so a holder or waiter that is killed or crashes frees
 its slot or its place in line at once. The lock files stay once made, one per slot number ever used (a `2.lock` on a
@@ -682,19 +682,20 @@ it after a killed build.
 
 A release run competing with other projects' builds for the cores slows its gate. A project set
 `--release-priority yes` (on this machine only, in `data/projects.json`) goes first: while one of its `bin/toli spawn
---work release` runs is running, a heavy build for any other project waits for that run to end before it joins the
-line for a slot, and says once whom it waits for:
+--work release` runs is running, a heavy build for any other project waits in line for that run to end, and says once
+whom it waits for:
 
     toli: waiting for <project>'s release run <run id> to end (release priority) before a heavy build
 
 It covers every way into the slots: `bin/toli build-slot`, the cargo shim and toli's rustc wrapper (so a native
 subagent's plain `cargo` too), a gate's runner and `bin/toli push`. The run's own builds (their environment carries
 its `TOLI_RUN_ID`, as its cargo, gate and push inherit it) and every build in the project's clone or task worktrees go
-on as usual, as does a build already holding a slot when the run starts; a waiter still in line when one starts leaves
-the line and waits again. A waiting build holds neither a slot nor a place in line, so the release's builds never
-queue behind it and the wait adds no lock ordering. It ends on its own once the run is done, failed or killed, and a
-run whose supervisor is gone (a crash, a reboot) holds nobody back even before the tick records it as failed. A build
-in a live-stack checkout, which skips the slots, is not held back.
+on as usual, as does a build already holding a slot when the run starts; a waiter whose turn comes while one runs
+gives way again. A waiting build holds no slot, and its ticket names the run it gives way to: the release's builds
+pass it while that run lasts, and once the run ends no build that came after it passes it, however late it notices
+(T2321); a waiter's ticket is a non-blocking check, so the wait adds no lock ordering. It ends on its own once the run
+is done, failed or killed, and a run whose supervisor is gone (a crash, a reboot) holds nobody back even before the
+tick records it as failed. A build in a live-stack checkout, which skips the slots, is not held back.
 
 ## Work on another machine
 
@@ -768,7 +769,10 @@ rate/usage limit`).
   (`--fleet` too) shows `(waiting on: <what>)`
   on its line. A held task takes a wait too and stays held, its question still in Needs you; a done or dropped one is
   refused, naming `task start --reopen`. Recording a new jawan or holding the task ends the wait. A machine's own
-  helpers that defer or trigger work call it for the tasks they hold back.
+  helpers that defer or trigger work call it for the tasks they hold back. Its native subagent still counts as a
+  running jawan (`resources`, `fleet queues`, `fleet work`, and so `fleet check`'s idle test) while the subagent's own
+  report says it runs, so a jawan that records what it waits on while it works is never taken for idle
+  (docs/harnesses.md "Jawan slots").
 - **Waits on a free slot are queue.** A task parked only until a jawan slot frees here waits on capacity, not on
   something else. Its `--on` text says so when, trimmed and in any case, it (1) starts with `slot`, or with
   `free slot` optionally after one `a`, `the` or `next`, with at most one word of letters and digits between `free`

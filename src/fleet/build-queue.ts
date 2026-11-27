@@ -14,7 +14,7 @@ import { closeSync, ftruncateSync, mkdirSync, openSync, readdirSync, readFileSyn
 import { join, resolve } from "node:path";
 import { paths } from "../core/paths.ts";
 import { warn, writeTextAtomic } from "../core/util.ts";
-import { firstInLine, leaveLine, placeInLine, type Ticket, takeTicket } from "./build-line.ts";
+import { firstInLine, giveWayInLine, leaveLine, placeInLine, type Ticket, takeTicket } from "./build-line.ts";
 import { type Flock, flock, LOCK_EX, LOCK_NB, LOCK_UN } from "./cargo-lock.ts";
 import { besideIdleText, type IdleWatch, idleSlots, idleWatch } from "./idle-slots.ts";
 import {
@@ -25,7 +25,7 @@ import {
     type ProcessTable,
     processTable,
 } from "./outside-builds.ts";
-import { giveWayToPriorityRelease, priorityReleaseAhead } from "./release-priority.ts";
+import { giveWayToPriorityRelease, priorityReleaseAhead, priorityReleaseRunning } from "./release-priority.ts";
 import type { Capacity } from "./resources.ts";
 
 /** How often a waiter looks again for a free slot, and a cargo's slot holder whether its cargo still runs. */
@@ -72,9 +72,9 @@ export type BusySlot = SlotHolder & { slot: number; pid: number; beside: LentMar
  * waited for). Gives up (null) once `wanted` says the slot is no longer needed. The slot taken gets one slot's share
  * of compile jobs (`capacity.cargoJobs`) in its job pool (`jobPoolDir`). A slot whose command has run nothing for the
  * idle window (`idleSlots`) does not count, so a build it waits on never waits for it; the waiter says so, naming it.
- * A build that gives way to a release-priority run (src/fleet/release-priority.ts) waits for it outside the line, and
- * leaves the line to wait again when one starts before its turn comes, so it never holds up the release's own builds
- * behind its ticket; it keeps the number it arrived with, so it rejoins the line ahead of every build that came later.
+ * A build that gives way to a release-priority run (src/fleet/release-priority.ts) keeps its ticket while it waits,
+ * marked with the run it gives way to (`giveWayInLine`), and gives way again when one starts before its turn comes:
+ * the release's own builds pass it while that run lasts, and once it ends no build that came later passes it (T2321).
  * `arrival` is the number a waiter that asked on the build's behalf took as it arrived (`placeInLine`), so a detached
  * holder that starts late still takes its place in line by when its build asked (T982).
  */
@@ -87,18 +87,31 @@ export async function takeInTurn(
     arrival: number | null = null,
 ): Promise<{ index: number; fd: number } | null> {
     const watch = idleWatch();
-    let place = arrival ?? placeInLine(lock);
-    for (;;) {
-        if (!(await giveWayToPriorityRelease(holder.cwd, wanted))) return null;
-        const ticket = takeTicket(lock, place);
-        place = ticket.seq;
-        try {
+    const ticket = takeTicket(lock, arrival ?? placeInLine(lock));
+    try {
+        for (;;) {
+            if (!(await giveWayInTurn(holder.cwd, wanted, ticket, lock))) return null;
             const taken = await waitForTurn(capacity, lock, holder, waiter, wanted, ticket, watch);
             if (taken !== "give way") return taken;
-        } finally {
-            leaveLine(ticket, lock);
         }
+    } finally {
+        leaveLine(ticket, lock);
     }
+}
+
+/**
+ * Wait in line, `ticket` marked with each release-priority run the build started in `cwd` gives way to, until none is
+ * ahead (true) or `wanted` says the build is no longer needed (false); the mark is taken off once it waits for its
+ * turn again.
+ */
+async function giveWayInTurn(cwd: string, wanted: () => boolean, ticket: Ticket, lock: Flock): Promise<boolean> {
+    let marked = false;
+    const given = await giveWayToPriorityRelease(cwd, wanted, (run) => {
+        giveWayInLine(ticket, lock, run.id);
+        marked = true;
+    });
+    if (marked) giveWayInLine(ticket, lock, null);
+    return given;
 }
 
 /**
@@ -119,7 +132,7 @@ async function waitForTurn(
     for (;;) {
         if (!wanted()) return null;
         const { buildSlots, cargoJobs } = capacity();
-        const first = firstInLine(ticket, lock);
+        const first = firstInLine(ticket, lock, priorityReleaseRunning);
         if (first && priorityReleaseAhead(holder.cwd) !== null) return "give way";
         const taken = first
             ? tryTake(buildSlots, lock, holder, waiter, (table) => idleSlots(watch, busySlots(), table))

@@ -183,6 +183,11 @@ one. See docs/releasing.md.
   characters with an ellipsis (the task's own title travels whole), and `delegate` trims a title over 191 characters
   with an ellipsis instead of refusing it, sending the whole title as the first line of the task's note
   (docs/sardars.md).
+- Heavy-build slot waiters are served strictly first come first served again when a release-priority run ends. A
+  build that gave way to the run waited outside the line, so whichever waiter noticed the run end first took the free
+  slot, and a later build passed one that looked again a moment later. A build that gives way now keeps its ticket,
+  naming the run: the release's own builds pass it while that run lasts, and once it ends no later build passes it
+  (docs/fleet.md "Release priority", T2321).
 - `bin/toli commit|push|pr --task T<n>` follow a task branch re-cut in its workspace (`git switch -c <name>`, the
   old branch deleted after), as they already followed a rename: they act on the branch the workspace is on, record it
   on the task and say so on stderr. They follow it only when it carries the old branch's commits (merged or

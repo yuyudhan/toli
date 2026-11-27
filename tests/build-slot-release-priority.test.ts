@@ -11,9 +11,9 @@ import { type Sandbox, withProject } from "./helpers.ts";
 
 const WAITING = "waiting for rel's release run r-rel to end (release priority)";
 
-/** A sandbox with two build slots, release-priority project `rel` and project `other`, and their clones. */
-function priorityBox(): { box: Sandbox; log: string; rel: string; other: string } {
-    const { box, log } = slotBox(2, 3);
+/** A sandbox with `slots` build slots, release-priority project `rel` and project `other`, and their clones. */
+function priorityBox(slots = 2): { box: Sandbox; log: string; rel: string; other: string } {
+    const { box, log } = slotBox(slots, 3);
     const rel = withProject(box, "rel");
     const other = withProject(box, "other");
     box.ok(["project", "set", "rel", "--release-priority", "yes"]);
@@ -150,6 +150,34 @@ describe("release priority", () => {
             writeFileSync(`${log}.done-h2`, "");
             for (const waiter of waiters) waiter.proc.kill();
             await Promise.all(holders.map((holder) => holder.done));
+        }
+    }, 60_000);
+
+    // T2321: a build that gave way waited outside the line, so whichever waiter saw the run end first took the free
+    // slot, and a later build passed one that looked again a moment later. A build that gives way keeps its ticket.
+    test("a build that gave way keeps its place however late it sees the release run end (T2321)", async () => {
+        const { box, log, rel, other } = priorityBox(1);
+        const live = supervisor();
+        releaseRun(box, rel, live.pid);
+        const slow = {
+            BUN_OPTIONS: `--preload ${join(import.meta.dir, "slow-give-way-preload.ts")}`,
+            SLOW_GIVE_WAY_MS: "6000",
+        };
+        const waiters: Started[] = [];
+        try {
+            for (const label of ["w1", "w2", "w3"]) {
+                const env = label === "w1" ? { STUB_LABEL: label, ...slow } : { STUB_LABEL: label };
+                const waiter = start(box, [CARGO_SHIM, "build"], env, other);
+                waiters.push(waiter);
+                await until(`${label} giving way`, () => waiter.stderr.join("").includes(WAITING));
+            }
+            live.kill();
+            const results = await Promise.all(waiters.map((waiter) => waiter.done));
+            expect(results.map((result) => result.code)).toEqual([0, 0, 0]);
+            expect(runs(log).map((run) => run.label)).toEqual(["w1", "w2", "w3"]);
+        } finally {
+            live.kill();
+            for (const waiter of waiters) waiter.proc.kill();
         }
     }, 60_000);
 });

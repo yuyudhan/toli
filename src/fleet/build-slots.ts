@@ -40,7 +40,7 @@ import { DEFERRED_SLOT_ENV, deferredSlotRun, slotFromRun } from "./heavy-step-sl
 import { waitForLentBuilds } from "./lent-slots.ts";
 import { resumeAbandonedLiveStacks, whileLiveStacksPaused, whileStackInUse } from "./live-stack-pause.ts";
 import { checkNotLongLived } from "./long-lived-command.ts";
-import { projectAt, realOrNull, within } from "./release-priority.ts";
+import { priorityReleaseRunning, projectAt, realOrNull, within } from "./release-priority.ts";
 import { type Capacity, capacityFor } from "./resources.ts";
 import { capacityWhileWaiting } from "./slot-capacity.ts";
 import { pauseDevStacks, resumeDevStacks } from "./stack-pause.ts";
@@ -64,7 +64,7 @@ export function resumeDevStacksWhenIdle(): void {
     resumeAbandonedLiveStacks();
     const lock = flock();
     if (lock === null) return;
-    resumeDevStacks(() => busyBuildSlots() === 0 && !slotWaiters(lock));
+    resumeDevStacks(() => busyBuildSlots() === 0 && !slotWaiters(lock, priorityReleaseRunning));
 }
 
 /**
