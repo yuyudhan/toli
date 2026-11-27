@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Args } from "../core/args.ts";
 import { hasMachine, loadMachine, type Machine } from "../core/config.ts";
-import { cronFiredBetween, localTime, localTimeZone, nextCronFire, parseCron } from "../core/cron.ts";
+import { cronFiredBetween, localTime, localTimeZone, parseCron } from "../core/cron.ts";
 import { paths } from "../core/paths.ts";
 import {
     now,
@@ -21,6 +21,7 @@ import { parseOptionalTier, type Tier } from "../harness/models.ts";
 import { projectCheckout, requireKnownProject } from "../projects/builtin.ts";
 import { deliverOutbox, queueOutbox } from "./outbox.ts";
 import { resultSubcommands } from "./results.ts";
+import { nextRunAt, noteCron, OVERDUE_GRACE_MS, windowStart } from "./window.ts";
 
 export type JobShape = "scout" | "ship";
 export type Via = "session" | "headless";
@@ -51,6 +52,10 @@ export type JobState = {
     lastStatus?: RunStatus;
     lastFinished?: string;
     lastResult?: string;
+    /** The cron this state's schedule window belongs to; a config edit that changes it is noticed against this. */
+    cron?: string;
+    /** When `cron` was first seen changed (or first recorded on older state): no earlier slot of it counts as missed. */
+    cronSeenAt?: string;
     /** When `job remove` removed the job: its state is kept as this record, so the health sweep can say why it went. */
     removedAt?: string;
 };
@@ -97,19 +102,24 @@ export function findJob(name: string): JobConfig {
 }
 
 /**
- * Jobs whose schedule matched a minute since their last run (or creation): enabled, meant for this
- * machine, and not already running. A window missed while asleep yields a single catch-up run.
+ * Jobs whose schedule matched a minute since their last run (or creation, or their cron's last change): enabled,
+ * meant for this machine, and not already running. A window missed while asleep yields a single catch-up run.
+ * Records each such job's current cron, so an edited cron's earlier slots never fire as a catch-up.
  */
 export function dueJobs(at: Date, machine: Machine): JobConfig[] {
-    const state = loadJobState();
-    return loadJobs().filter((job) => {
-        if (!job.enabled) return false;
-        if (job.machine && job.machine !== machine.name) return false;
-        const jobState = state[job.name];
-        if (jobState?.running) return false;
-        const since = new Date(jobState?.lastRun ?? job.createdAt);
-        return cronFiredBetween(parseCron(job.cron), since, at);
-    });
+    const jobs = loadJobs();
+    return updateJobState((state) =>
+        jobs.filter((job) => {
+            if (!job.enabled) return false;
+            if (job.machine && job.machine !== machine.name) return false;
+            const jobState = state[job.name] ?? {};
+            state[job.name] = jobState;
+            const since = windowStart(job, jobState, at);
+            noteCron(job, jobState, at);
+            if (jobState.running) return false;
+            return cronFiredBetween(parseCron(job.cron), since, at);
+        }),
+    );
 }
 
 function newRunId(at: Date): string {
@@ -163,6 +173,7 @@ export function beginJob(name: string, via: Via): BegunRun {
         const id = newRunId(at);
         jobState.running = { runId: id, via, startedAt: at.toISOString() };
         jobState.lastRun = at.toISOString();
+        noteCron(job, jobState, at);
         return id;
     });
     return { runId, prompt: buildPrompt(job, runId, via, machine) };
@@ -248,23 +259,12 @@ function add(argv: string[]): void {
             createdAt: now().toISOString(),
         });
     });
-    // A job added again under a removed one's name starts afresh: its removal record goes.
+    // A job added again under a removed one's name starts afresh: its removal record goes. Its cron is recorded
+    // as of creation, so the window runs from `createdAt`.
     updateJobState((state) => {
-        delete state[name];
+        state[name] = { cron };
     });
     out(`added job ${name} (${cron})`);
-}
-
-/** How long past its window a job may still wait for the tick before the health sweep calls it overdue. */
-export const OVERDUE_GRACE_MS = 10 * 60 * 1000;
-
-/**
- * When an active job next runs: its schedule's first window after its last run (or its creation), in local time.
- * Null for a paused job and for a schedule with no window within a year; a cron that does not parse throws.
- */
-export function nextRunAt(job: JobConfig, jobState: JobState | undefined): Date | null {
-    if (!job.enabled) return null;
-    return nextCronFire(parseCron(job.cron), new Date(jobState?.lastRun ?? job.createdAt));
 }
 
 /** A job's next run as `job list` shows it: local time and zone, `(overdue)` once past the grace, or why none. */
@@ -272,7 +272,7 @@ function nextRunText(job: JobConfig, jobState: JobState | undefined, here: strin
     if (job.machine && here !== null && job.machine !== here) return `next=on ${job.machine}`;
     let next: Date | null;
     try {
-        next = nextRunAt(job, jobState);
+        next = nextRunAt(job, jobState, at);
     } catch (error) {
         return `next=none (${error instanceof Error ? error.message : String(error)})`;
     }
@@ -297,7 +297,7 @@ function list(argv: string[]): void {
                 let next: Date | null = null;
                 if (!elsewhere)
                     try {
-                        next = nextRunAt(job, jobState);
+                        next = nextRunAt(job, jobState, at);
                     } catch {
                         // A cron that does not parse has no next run; the text listing and the sweep say why.
                     }

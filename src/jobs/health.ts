@@ -7,8 +7,9 @@ import { now } from "../core/util.ts";
 import { jobsPause } from "../fleet/dispatch-pause.ts";
 import { BUILTIN_PROJECT } from "../projects/builtin.ts";
 import { loadProjects } from "../projects/projects.ts";
-import { type JobConfig, loadJobState, loadJobs, nextRunAt, OVERDUE_GRACE_MS } from "./jobs.ts";
+import { type JobConfig, loadJobState, loadJobs } from "./jobs.ts";
 import { limitPauseFor } from "./limit-pause.ts";
+import { nextRunAt, OVERDUE_GRACE_MS } from "./window.ts";
 
 /** A job for this machine whose window passed (beyond the grace) with no run recorded since its last one. */
 export type OverdueJob = {
@@ -85,7 +86,7 @@ export function jobHealth(at: Date = now()): JobHealth {
         }
         const jobState = state[job.name];
         if ((job.machine !== undefined && job.machine !== here) || jobState?.running) continue;
-        const next = nextRunAt(job, jobState);
+        const next = nextRunAt(job, jobState, at);
         if (next === null || next.getTime() + OVERDUE_GRACE_MS > at.getTime()) continue;
         health.overdue.push({
             name: job.name,

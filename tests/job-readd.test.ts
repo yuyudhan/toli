@@ -21,7 +21,7 @@ describe("job remove then add", () => {
 
         const listed = JSON.parse(box.ok(["job", "list", "--json"], { now: "2026-03-04T12:38:00" })) as Listed[];
         expect(listed.map(({ name, cron, state }) => ({ name, cron, state }))).toEqual([
-            { name: "release", cron: "0 */2 * * *", state: {} },
+            { name: "release", cron: "0 */2 * * *", state: { cron: "0 */2 * * *" } },
         ]);
         const due = (now: string): string[] =>
             (JSON.parse(box.ok(["job", "due", "--json"], { now })) as Listed[]).map((job) => job.name);
