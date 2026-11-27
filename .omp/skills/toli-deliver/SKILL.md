@@ -90,8 +90,9 @@ The verifier brief (`docs/verify-brief-template.md`) fills its Workspace section
   `pr create` lines above.
 
 After the PR/MR merges (the user's word, `bin/toli pr merge`, or on the forge), a jawan runs `bin/toli workspace prune`
-to remove finished, merged worktrees and their branches. It never removes live ones or unlanded work (dirty files or
-commits not on the base); it prints `kept: <path>: N unlanded commits / M dirty files`, and no flag overrides that.
+to remove finished worktrees that are merged (their branches go too) or whose every commit is on origin (their branches
+stay). It never removes live ones or unlanded work (dirty files, or commits on neither the base nor origin); it prints
+`kept: <path>: N unlanded commits / M dirty files`, and no flag overrides that.
 
 ## Mode: pr
 

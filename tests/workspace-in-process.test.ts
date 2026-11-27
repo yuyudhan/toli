@@ -150,7 +150,7 @@ describe("workspace in process", () => {
             "app/T2\tqueued\ttoli/m1/T2-draft-docs\tbase main\tmerged\tclean\tprojects/.worktrees/app/T2",
         );
         const pruned = workspace(["prune"]);
-        expect(pruned).toContain("removed\tapp/T1\tbranch toli/m1/T1-build-api deleted");
+        expect(pruned).toContain("removed\tapp/T1\tlanded on main\tbranch toli/m1/T1-build-api deleted");
         expect(pruned).toContain("kept\tapp/T2\ttask is queued");
         expect(existsSync(worktree)).toBe(false);
         expect(() => workspace(["prepare", "T9"])).toThrow('unknown task "T9"');

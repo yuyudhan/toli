@@ -40,7 +40,9 @@ describe("workspace prune", () => {
         const pruned = box.ok(["workspace", "prune"]);
         expect(pruned).toContain("kept: projects/.worktrees/app/T1: 1 unlanded commit / 0 dirty files");
         expect(pruned).toContain("kept: projects/.worktrees/app/T2: 0 unlanded commits / 1 dirty file");
-        expect(pruned).toMatch(/removed\tapp\/T3\tbranch toli\/m1\/T3-landed deleted \(was [0-9a-f]{12}\)/);
+        expect(pruned).toMatch(
+            /removed\tapp\/T3\tlanded on main\tbranch toli\/m1\/T3-landed deleted \(was [0-9a-f]{12}\)/,
+        );
         expect(pruned).toContain("kept\tapp/T4\ttask is active");
         expect(existsSync(join(holder, "T1", "idea.txt"))).toBe(true);
         expect(existsSync(join(holder, "T2", "scratch.txt"))).toBe(true);
@@ -71,13 +73,14 @@ describe("workspace prune", () => {
         for (const id of ["T1", "T2", "T3"]) box.ok(["task", "done", id]);
 
         const pruned = box.ok(["workspace", "prune"]);
-        expect(pruned).toMatch(/removed\tapp\/T1\tbranch toli\/m1\/T1-pushed deleted \(was [0-9a-f]{12}\)/);
+        expect(pruned).toContain("removed\tapp/T1\tpushed to origin\tbranch toli/m1/T1-pushed kept");
         expect(pruned).toContain("kept: projects/.worktrees/app/T2: 1 unlanded commit / 0 dirty files");
         expect(pruned).toContain("kept: projects/.worktrees/app/T3: 1 unlanded commit / 1 dirty file");
         expect(existsSync(join(holder, "T1"))).toBe(false);
         expect(existsSync(join(holder, "T2", "T2.txt"))).toBe(true);
         expect(existsSync(join(holder, "T3", "wip.txt"))).toBe(true);
         expect(box.git(clone, ["ls-remote", "origin", "toli/m1/T1-pushed"])).toContain("refs/heads/toli/m1/T1-pushed");
+        expect(box.git(clone, ["branch", "--list", "toli/m1/T1-pushed"])).toContain("toli/m1/T1-pushed");
     }, 60_000);
 
     /** One task whose worktree has one commit pushed to its origin branch; returns the clone and worktree paths. */

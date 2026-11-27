@@ -194,7 +194,8 @@ it prints into the brief's Project section. Branch-per-task refuses while anothe
 different branch: tell the user, and either wait for that task or offer `same-branch` for the project. The
 verifier reuses the same workspace (`spawn --task T<n> --work verify`, or the path from `bin/toli task list --json`).
 Scouts read the plain clone. Finished worktrees are cleaned with `bin/toli workspace prune` (a jawan runs it);
-it keeps live ones and any holding unlanded work (dirty files or commits not on the base), with no flag to override.
+it keeps live ones and any holding unlanded work (dirty files, or commits on neither the base nor origin), with no
+flag to override.
 
 ### Where the jawan runs
 

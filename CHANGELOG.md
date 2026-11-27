@@ -354,6 +354,13 @@ status` print the same checks as warnings; a machine with no lead service or tic
 
 ### Changed
 
+- `bin/toli workspace prune` names why each worktree went or stayed, and keeps more. A done/dropped task's clean
+  worktree whose commits are on the task's own origin branch (fetched by that prune, so a stale tracking ref is never
+  trusted) is removed and its local branch is now kept; a landed one still loses its branch, but not while another
+  worktree has it checked out. Lines read `removed<TAB><p>/<T><TAB>landed on <base><TAB>branch … deleted` and
+  `removed<TAB><p>/<T><TAB>pushed to origin<TAB>branch … kept`. A worktree with a merge, cherry-pick, revert, rebase or
+  bisect in progress, or whose path is or runs through a symlink (`git worktree remove` deleted what the link pointed
+  at), is kept (docs/projects.md, T1177).
 - A message between paired peers (`bin/toli talk`) may now be 64 KB instead of 16 KB, so a long feedback list goes in
   one message. `talk` to a paired peer warns only past 16 KB, the most a peer on toli v0.7.5 or before takes (it
   refuses a longer one, and it comes back cancelled), where it warned past 4 KB, and refuses a message over 64 KB

@@ -141,15 +141,22 @@ toli itself never uses worktrees.
   explicit standing grant ([delivery.md](delivery.md#standing-grants)). Without one, the verifier commits and holds
   the task with the question.
 - `bin/toli workspace list [--project p]` shows each task worktree with its task status, branch, merged state and
-  cleanliness. `bin/toli workspace prune [--project p]` removes worktrees of done/dropped tasks whose HEAD is
-  reachable from the base (local or origin) or from the task's own branch on origin, and that have no uncommitted or
-  untracked (non-ignored) files, then deletes the local task branch at that tip. It first fetches the base and each
-  finished task's branch from origin, one refspec at a time, all within 60 s in total; a task branch counts as pushed
-  only when that prune's fetch of it succeeded, so an unreachable origin, a timeout, or a branch deleted on origin
-  keeps the worktree (a tracking ref left from an earlier fetch is never trusted). It keeps live worktrees and never
-  removes unlanded work, with no flag to override it: such a worktree prints
-  `kept: <path>: N unlanded commits / M dirty files` and goes at a later prune once it is landed or pushed, and clean.
-  Squash-merged branches that are not on origin count as unlanded; land or remove them by hand, on the user's word.
+  cleanliness. `bin/toli workspace prune [--project p]` removes worktrees of done/dropped tasks that have no
+  uncommitted or untracked (non-ignored) files and whose HEAD is reachable from the base (local or origin; the local
+  task branch is then deleted at that tip, unless another worktree has it checked out) or from the task's own branch on
+  origin (the local task branch is then kept). It first fetches the base and each finished task's branch from origin,
+  one refspec at a time, all within 60 s in total; a task branch counts as pushed only when that prune's fetch of it
+  succeeded, so an unreachable origin, a timeout, or a branch deleted or moved on origin keeps the worktree (a tracking
+  ref left from an earlier fetch is never trusted). It removes with plain `git worktree remove`, never `--force`, so
+  git itself refuses a locked worktree, one with submodules, or one that changed meanwhile. Ignored files (build
+  output) are not work and go with the worktree. It keeps live worktrees (queued, active, held, or no task record),
+  a detached HEAD that is not on the base, a worktree with a merge, cherry-pick, revert, rebase or bisect in progress,
+  and one whose path is or runs through a symlink, and never removes unlanded work, with no flag to override it and no
+  dry run. Each line names why: `removed<TAB><p>/<T><TAB>landed on <base><TAB>branch … deleted`,
+  `removed<TAB><p>/<T><TAB>pushed to origin<TAB>branch … kept`, `kept<TAB><p>/<T><TAB><reason>`, or
+  `kept: <path>: N unlanded commits / M dirty files`, which goes at a later prune once it is landed or pushed, and
+  clean. Squash-merged branches that are not on origin count as unlanded; land or remove them by hand, on the user's
+  word.
 - `bin/toli project set --all --workspace <s>` applies one strategy to every project; each keeps its mode.
 - Pre-strategy projects keep their behaviour: `bin/toli migrate` records `branch-per-task` for `pr` and branchless
   `no-mistakes` projects, `same-branch` for the rest.

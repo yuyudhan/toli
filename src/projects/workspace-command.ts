@@ -1,6 +1,6 @@
 // `bin/toli workspace prepare|list|prune`: the CLI over src/projects/workspace.ts. `prune` removes finished task
 // worktrees and never one that holds unlanded work (uncommitted or untracked files, or commits on no base ref and not
-// on the task's origin branch as fetched by that same prune).
+// on the task's origin branch as fetched by that same prune), nor one `removalHazard` names.
 import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { Args } from "../core/args.ts";
@@ -10,6 +10,7 @@ import { out, printJson, run, ToliError } from "../core/util.ts";
 import { loadBacklog, type Task, type TaskWorkspace } from "../records/backlog.ts";
 import { findProject, loadProjects } from "./projects.ts";
 import { gitWorktrees, prepareWorkspace, unmergedCount } from "./workspace.ts";
+import { removalHazard } from "./workspace-hazard.ts";
 import { rebuildWorkspace } from "./workspace-rebase.ts";
 
 /** Total bound on one prune's fetches from origin, across all refspecs. */
@@ -144,20 +145,32 @@ function pruneResult(...fields: string[]): PruneResult {
     return { fields, text: fields.join("\t") };
 }
 
-/** Remove one worktree that `pruneOne` found finished and free of unlanded work, then its branch at that tip only. */
+/**
+ * Remove one worktree that `pruneOne` found finished and free of unlanded work. Landed on its base: its branch goes
+ * too, at that tip only, unless another worktree has it checked out. Otherwise the commits are on origin and the
+ * branch stays: nothing but the worktree is removed.
+ */
 function removeWorktree(entry: WorktreeEntry, head: string): PruneResult {
     const id = `${entry.project}/${entry.task}`;
     const clone = paths.projectDir(entry.project);
-    // No --force: git itself refuses a worktree that gained changes or untracked files since the check.
+    const landed = entry.unmerged === 0;
+    const reason = landed ? `landed on ${entry.base}` : "pushed to origin";
+    // No --force: git itself refuses a locked worktree, one with submodules, or one that gained changes or untracked
+    // files since the check.
     const removed = git(clone, ["worktree", "remove", entry.path]);
     if (removed.code !== 0)
         return pruneResult("kept", id, `git worktree remove failed: ${(removed.stderr || removed.stdout).trim()}`);
-    if (entry.branch === null) return pruneResult("removed", id);
+    if (entry.branch === null) return pruneResult("removed", id, reason);
+    if (!landed) return pruneResult("removed", id, reason, `branch ${entry.branch} kept`);
+    const holder = gitWorktrees(clone).find((worktree) => worktree.branch === entry.branch);
+    if (holder !== undefined)
+        return pruneResult("removed", id, reason, `branch ${entry.branch} kept: checked out in ${holder.path}`);
     // Only at the checked tip: a commit added to the branch meanwhile keeps it.
     const deleted = git(clone, ["update-ref", "-d", `refs/heads/${entry.branch}`, head]);
     return pruneResult(
         "removed",
         id,
+        reason,
         deleted.code === 0
             ? `branch ${entry.branch} deleted (was ${head.slice(0, 12)})`
             : `branch ${entry.branch} kept: ${(deleted.stderr || deleted.stdout).trim()}`,
@@ -165,10 +178,10 @@ function removeWorktree(entry: WorktreeEntry, head: string): PruneResult {
 }
 
 /**
- * Prune one worktree: only a done/dropped task's, and never one holding unlanded work (no flag skips this). `pushed`:
- * this prune's fetch of the task's origin branch succeeded and that branch holds HEAD.
+ * Prune one worktree: only a done/dropped task's, and never one holding unlanded work or a `hazard` (no flag skips
+ * this). `pushed`: this prune's fetch of the task's origin branch succeeded and that branch holds HEAD.
  */
-function pruneOne(entry: WorktreeEntry, pushed: boolean): PruneResult {
+function pruneOne(entry: WorktreeEntry, pushed: boolean, hazard: string | null): PruneResult {
     const id = `${entry.project}/${entry.task}`;
     if (entry.status !== "done" && entry.status !== "dropped")
         return pruneResult(
@@ -179,6 +192,7 @@ function pruneOne(entry: WorktreeEntry, pushed: boolean): PruneResult {
     if (entry.head === null) return pruneResult("kept", id, "no checked-out commit to check");
     const unlanded = unlandedWork(entry, pushed);
     if (unlanded !== null) return { fields: ["kept", id, unlanded], text: `kept: ${unlanded}` };
+    if (hazard !== null) return pruneResult("kept", id, hazard);
     return removeWorktree(entry, entry.head);
 }
 
@@ -233,7 +247,7 @@ function pruneCommand(argv: string[]): void {
     const results = taskWorktrees(project).map((worktree) => {
         const entry = worktreeEntry(worktree);
         const pushed = entry.head !== null && entry.unmerged !== 0 && pushedToOrigin(worktree, entry.head, fetched);
-        return pruneOne(entry, pushed);
+        return pruneOne(entry, pushed, removalHazard(worktree.gitPath));
     });
     if (args.bool("json")) printJson(results.map((result) => result.fields));
     else out(results.length === 0 ? "no task worktrees" : results.map((result) => result.text).join("\n"));

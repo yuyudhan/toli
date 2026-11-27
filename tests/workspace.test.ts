@@ -266,7 +266,7 @@ describe("worktree-per-task", () => {
 
         box.git(clone, ["merge", "--no-ff", "-m", "merge T1", "toli/m1/T1-build-api"]);
         const second = box.ok(["workspace", "prune", "--project", "app"]);
-        expect(second).toContain("removed\tapp/T1\tbranch toli/m1/T1-build-api deleted");
+        expect(second).toContain("removed\tapp/T1\tlanded on main\tbranch toli/m1/T1-build-api deleted");
         expect(existsSync(worktree)).toBe(false);
         expect(box.git(clone, ["branch", "--list", "toli/m1/T1-build-api"])).toBe("");
         expect(existsSync(join(box.root, "projects", ".worktrees", "app", "T3", "wip.txt"))).toBe(true);
