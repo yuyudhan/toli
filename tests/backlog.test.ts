@@ -180,6 +180,26 @@ describe("task commands in process", () => {
         expect(listed[0]?.notes).toEqual(["from chat", "Q: Which store?\nA: 1 (= Postgres)", "landed"]);
     });
 
+    test("an outer jawan's TOLI_TASK never reaches commands run in process (T1051)", () => {
+        const box = project();
+        const task = commandIn(box.root, taskCommand);
+        const saved = process.env.TOLI_TASK;
+        process.env.TOLI_TASK = "m2/T999";
+        try {
+            expect(task(["add", "alpha", "One"])).toBe("T1");
+            expect(task(["done", "T1", "--report", "data/projects/alpha/reports/T1.md"])).toBe(
+                "T1\tdone\talpha\tship\tOne\t(report: data/projects/alpha/reports/T1.md)",
+            );
+            expect(process.env.TOLI_TASK).toBe("m2/T999");
+            expect(() => commandIn(box.root, taskCommand, { TOLI_TASK: "T7" })(["drop", "T1"])).toThrow(
+                "this jawan runs for T7: only the lead changes T1",
+            );
+        } finally {
+            if (saved === undefined) delete process.env.TOLI_TASK;
+            else process.env.TOLI_TASK = saved;
+        }
+    });
+
     test("refusals leave the backlog unchanged", () => {
         const box = project();
         const task = commandIn(box.root, taskCommand);

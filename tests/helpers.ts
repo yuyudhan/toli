@@ -362,10 +362,11 @@ export function withProject(box: Sandbox, name: string): string {
 /**
  * Run `fn` in this test process with `root` as TOLI_ROOT, the GIT_ENV identity and `extra` (e.g. TOLI_NOW) set;
  * returns what it wrote to stdout. Coverage sees only in-process code, never bin/toli subprocesses, so command
- * functions called this way count. The environment and stdout are restored even when `fn` throws.
+ * functions called this way count. The environment and stdout are restored even when `fn` throws. Like `sandbox`'s
+ * commands, `fn` never sees the host jawan's own task and run (TOLI_TASK, TOLI_RUN_ID) unless `extra` sets them.
  */
 export function inProcess(root: string, fn: () => void, extra: Record<string, string> = {}): string {
-    const env: Record<string, string> = { ...GIT_ENV, TOLI_ROOT: root, ...extra };
+    const env: Record<string, string> = { ...GIT_ENV, TOLI_ROOT: root, TOLI_TASK: "", TOLI_RUN_ID: "", ...extra };
     const saved = Object.keys(env).map((key) => [key, process.env[key]] as const);
     Object.assign(process.env, env);
     const chunks: string[] = [];
