@@ -1,7 +1,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { forgeBox, invocations } from "./forge-box.ts";
+import { forgeBox, invocations, pushFeature } from "./forge-box.ts";
 
 // Each test runs real `bin/toli` processes against a stub gh: one bun start under load can use up Bun's 5 s default.
 setDefaultTimeout(60_000);
@@ -65,8 +65,7 @@ describe("toli pr create, status and list", () => {
 
     test("pr create refuses when an open PR already has that head, naming it; --update edits it instead", () => {
         const fb = forgeBox("https://github.com/acme/app.git");
-        fb.box.git(fb.dir, ["switch", "-c", "feature"]);
-        fb.box.ok(["push", "app"], { env: fb.env });
+        pushFeature(fb);
         writeFileSync(
             join(fb.box.root, "gh-open.json"),
             JSON.stringify([
@@ -113,8 +112,7 @@ describe("toli pr create, status and list", () => {
 
     test("pr create --update with no open PR for the head is refused", () => {
         const fb = forgeBox("https://github.com/acme/app.git");
-        fb.box.git(fb.dir, ["switch", "-c", "feature"]);
-        fb.box.ok(["push", "app"], { env: fb.env });
+        pushFeature(fb);
         const refused = fb.box.toli(["pr", "create", "app", "--title", "T", "--body", "B", "--update"], {
             env: fb.env,
         });
@@ -229,8 +227,7 @@ describe("toli pr create, status and list", () => {
 
     test("glab mr create and view target the mapped host with GITLAB_HOST and --repo", () => {
         const fb = forgeBox("git@gitlab-ssh.corp.example:team/sub/app.git");
-        fb.box.git(fb.dir, ["switch", "-c", "feature"]);
-        fb.box.ok(["push", "app"], { env: fb.env });
+        pushFeature(fb);
         const bodyFile = join(fb.box.root, "body.md");
         writeFileSync(bodyFile, "Body from file\n");
         const url = fb.box.ok(["pr", "create", "app", "--title", "T", "--body-file", bodyFile], { env: fb.env });
@@ -290,8 +287,7 @@ describe("toli pr create, status and list", () => {
 
     test("glab: an open MR for the head is refused; --update runs glab mr update on it", () => {
         const fb = forgeBox("git@gitlab-ssh.corp.example:team/sub/app.git");
-        fb.box.git(fb.dir, ["switch", "-c", "feature"]);
-        fb.box.ok(["push", "app"], { env: fb.env });
+        pushFeature(fb);
         writeFileSync(
             join(fb.box.root, "glab-open.json"),
             JSON.stringify([
@@ -345,8 +341,7 @@ describe("toli pr create, status and list", () => {
     test("glab mr create addresses the forgeHost, never the ssh remote host, for the source project too", () => {
         const fb = forgeBox("git@gitlab-ssh.example.com:team/app.git");
         fb.box.ok(["project", "set", "app", "--forge", "gitlab", "--forge-host", "gitlab.example.com"]);
-        fb.box.git(fb.dir, ["switch", "-c", "feature"]);
-        fb.box.ok(["push", "app"], { env: fb.env });
+        pushFeature(fb);
         fb.box.ok(["pr", "create", "app", "--title", "T", "--body", "B"], { env: fb.env });
         const create = invocations(fb.log).find((argv) => argv[2] === "create") ?? [];
         // Without --head, glab resolves the source project from the git remotes, i.e. the ssh host.

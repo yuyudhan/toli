@@ -102,6 +102,17 @@ export function pointOrigin(fb: Pick<ForgeBox, "box" | "dir">, url: string): voi
     fb.box.git(fb.dir, ["config", `url.${join(fb.box.root, ".origin", "app.git")}.insteadOf`, url]);
 }
 
+/**
+ * Check out branch `feature` with one commit main lacks and push it, so `pr create` has something to merge (it refuses
+ * an empty pull request).
+ */
+export function pushFeature(fb: ForgeBox): void {
+    fb.box.git(fb.dir, ["switch", "-c", "feature"]);
+    writeFileSync(join(fb.dir, "feature.txt"), "feature\n");
+    fb.box.ok(["commit", "app", "-m", "add feature", "--", "feature.txt"]);
+    fb.box.ok(["push", "app"], { env: fb.env });
+}
+
 /** Each logged stub invocation as its argv lines (program first, GITLAB_HOST last). */
 export function invocations(log: string): string[][] {
     if (!existsSync(log)) return [];

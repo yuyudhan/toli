@@ -92,7 +92,9 @@ Toli reads that `.env` itself and never hands it on: every Bun toli starts runs 
 on the machine whose clone pushes (`bin/toli project set <p> --standing-push yes` there); nothing is pushed. It also
 refuses a detached HEAD. `pr create` opens the pull request from `--head <branch>`, else from the current branch (the
 task's branch with `--task`); a named head may be checked out or not, and must exist locally or on origin. It refuses
-until that branch is on origin and contains its local commits (local HEAD for the current branch), then prints the
+until that branch is on origin and contains its local commits (local HEAD for the current branch). It also refuses a
+head that is origin's default branch, one equal to the base (`--base`, else the task's base, else origin's default),
+and one with no commits the base lacks on origin (an empty PR), each before any forge call; otherwise it prints the
 PR/MR URL. When a pull request from that head is already open, `pr create` refuses and names its URL and head, so a
 checkout on the wrong branch never re-titles someone else's PR; `--update` edits that open one's title, body and
 (with `--base`) base instead, and prints `updated pull request #<id>`. `--update` keeps its draft state. `--task` runs

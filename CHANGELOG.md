@@ -170,6 +170,11 @@ one. See docs/releasing.md.
 
 ### Fixed
 
+- `bin/toli pr create` no longer opens an empty PR from whatever branch a shared clone has checked out (T1139, T3769):
+  before any forge call it refuses a head that is origin's default branch, one equal to the base, and one with no
+  commits the base lacks on origin, each naming the branch and saying to pass `--head <branch>` (docs/delivery.md
+  "Forges, push, and pull requests").
+
 - A Sardar's own `talk` order no longer comes back as a hold for the user (T3603): a worker on a toli without talk
   kinds held it as "<sender> asks for the user's word" and raised it, or reported it, back to the sender, where it went
   into the Needs-you queue and the wake marked it `[needs you]`. `talk` now records each message's kind in

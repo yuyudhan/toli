@@ -5,6 +5,7 @@ import { Args } from "../core/args.ts";
 import { git, headSha, resolveSha } from "../core/git.ts";
 import { addressName } from "../core/persona.ts";
 import { out, printJson, ToliError } from "../core/util.ts";
+import { originDefault } from "../projects/base-branch.ts";
 import { checkHint, requireHeadCheck } from "../projects/project-check.ts";
 import { findProject, projectCloneDir } from "../projects/projects.ts";
 import { workDir } from "../projects/workspace.ts";
@@ -37,6 +38,32 @@ function requirePushed(dir: string, pushHint: string, branch: string, tip: { nam
         );
 }
 
+/**
+ * Refuse a pull request that cannot be the one meant (T1139): one from origin's default branch, one from its own base,
+ * and one whose head has no commits the base lacks (an empty PR). `base` undefined: the forge targets origin's default
+ * branch. Both branches are fetched first, so the comparison is origin's, not this clone's last fetch.
+ */
+function requirePrSource(dir: string, head: string, base: string | undefined): void {
+    const fix = "pass --head <branch> naming the branch to merge";
+    const fallback = originDefault(dir);
+    if (head === fallback)
+        throw new ToliError(`refusing: the source ${head} is origin's default branch, not a branch to merge; ${fix}`);
+    const target = base ?? fallback;
+    if (target === null) throw new ToliError(`cannot tell origin's default branch in ${dir}; pass --base <branch>`);
+    if (head === target) throw new ToliError(`refusing: the source ${head} is the base branch itself; ${fix}`);
+    const refs = [head, target].map((branch) => `+refs/heads/${branch}:refs/remotes/origin/${branch}`);
+    const fetched = git(dir, ["fetch", "--quiet", "--no-tags", "origin", ...refs]);
+    if (fetched.code !== 0)
+        throw new ToliError(`git fetch origin ${head} ${target} failed: ${(fetched.stderr || fetched.stdout).trim()}`);
+    const ahead = git(dir, ["rev-list", "--count", `refs/remotes/origin/${target}..refs/remotes/origin/${head}`]);
+    if (ahead.code !== 0)
+        throw new ToliError(`git rev-list origin/${target}..origin/${head} failed: ${ahead.stderr.trim()}`);
+    if (ahead.stdout.trim() === "0")
+        throw new ToliError(
+            `refusing: origin/${head} has no commits that origin/${target} lacks, so the pull request would be empty; ${fix}`,
+        );
+}
+
 function statusLines(pr: PrStatus): string[] {
     const mergeable = pr.mergeable === null ? "unknown" : pr.mergeable ? "yes" : "no";
     return [
@@ -56,7 +83,8 @@ function summaryLine(pr: PrSummary): string {
 
 /**
  * Open a pull request from `--head <branch>` (default: the checkout's branch, the task's branch with `--task`), which
- * must be on origin with its local commits. With `--task` a named head must also carry the task worktree's commits (it
+ * must be on origin with its local commits, and must not be origin's default branch, the base itself, or a branch with
+ * no commits the base lacks on origin. With `--task` a named head must also carry the task worktree's commits (it
  * may differ from the task's recorded branch: `push --task T<n> --head <b>` then this with the same `--head`). A pull
  * request already open from that head is refused, naming it, so a checkout on the wrong branch can never silently
  * re-title another PR; `--update` edits that one instead. Every pull request the forge returns is checked to be this
@@ -97,8 +125,9 @@ async function prCreate(argv: string[]): Promise<void> {
         requirePushed(dir, hint, head, local === null ? null : { name: head, sha: local });
         checkRev = local ?? `refs/remotes/origin/${head}`;
     }
-    requireHeadCheck(project.name, dir, checkHint(project.name, work.task?.id), checkRev);
     const base = args.str("base") ?? work.task?.workspace?.base ?? undefined;
+    requirePrSource(dir, head, base);
+    requireHeadCheck(project.name, dir, checkHint(project.name, work.task?.id), checkRev);
     const req = { title, body, head, draft: args.bool("draft"), ...(base === undefined ? {} : { base }) };
     const target = projectForge(project);
     const client = clientFor(target, dir);

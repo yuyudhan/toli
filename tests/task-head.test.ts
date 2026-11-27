@@ -4,7 +4,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type ForgeBox, forgeBox, invocations } from "./forge-box.ts";
+import { type ForgeBox, forgeBox, invocations, pushFeature } from "./forge-box.ts";
 
 // Each test runs real `bin/toli` commits, pushes and PRs: one bun start under load can use up Bun's 5 s default.
 setDefaultTimeout(60_000);
@@ -106,8 +106,7 @@ describe("--head with --task", () => {
 describe("pr create never returns a pull request that is not this repo's, from this head", () => {
     function feature(): ForgeBox {
         const fb = forgeBox("https://github.com/acme/app.git");
-        fb.box.git(fb.dir, ["switch", "-c", "feature"]);
-        fb.box.ok(["push", "app"], { env: fb.env });
+        pushFeature(fb);
         return fb;
     }
 
