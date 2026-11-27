@@ -170,6 +170,14 @@ one. See docs/releasing.md.
 
 ### Fixed
 
+- A Sardar's own `talk` order no longer comes back as a hold for the user (T3603): a worker on a toli without talk
+  kinds held it as "<sender> asks for the user's word" and raised it, or reported it, back to the sender, where it went
+  into the Needs-you queue and the wake marked it `[needs you]`. `talk` now records each message's kind in
+  `state/talk-sent.jsonl`, and a raised or reported hold whose question starts with the words of a Sardar message this
+  machine sent that owner is not held for the user: its inbox item ends with a `- kind: sardar` line naming
+  `bin/toli task answer <machine>/T<n>` for this lead, and the compact wake does not mark it. A real question, a
+  `--for-user` talk held there, and a question quoting the order inside its own words still reach the user.
+
 - A `delegate --verify` copy of work whose `--for` task is already done or dropped no longer reopens it (T3303): the
   copy is recorded and its reports (a drop included) only add notes, so a stale verify copy dropped by its delegate
   cannot turn the delegator's done task into a dropped one. A copy whose report landed before its receipt does not

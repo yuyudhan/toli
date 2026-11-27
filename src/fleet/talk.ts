@@ -23,7 +23,8 @@ import { bodyLimit } from "../peer/envelope.ts";
 import { activePeer, expired, loadPeers } from "../peer/store.ts";
 import { addInboxItem } from "../records/inbox.ts";
 import { kindLine, type TalkKind } from "../records/talk-kind.ts";
-import { asksForWord, isBriefText, noteTalkSent } from "../records/word-holds.ts";
+import { noteTalkSent } from "../records/talk-sent.ts";
+import { asksForWord, isBriefText } from "../records/word-holds.ts";
 import { attachLead } from "./lead.ts";
 
 /**
@@ -119,10 +120,20 @@ export function talkMessage(
     };
 }
 
-/** Send `title`/`body` to another machine's lead now (or queue it), recording the talk; returns the one result line. */
-function sendTalk(self: string, machineName: string, words: string, title: string, body: string): string {
+/**
+ * Send `title`/`body` (a message of `kind`) to another machine's lead now (or queue it), recording the talk; returns
+ * the one result line.
+ */
+function sendTalk(
+    self: string,
+    machineName: string,
+    words: string,
+    kind: TalkKind,
+    title: string,
+    body: string,
+): string {
     const sent = sendToMachine(self, fleetMachine(machineName), title, body, `talk-${self}-${stamp()}-${machineName}`);
-    noteTalkSent(machineName, words);
+    noteTalkSent(machineName, words, kind);
     if (sent.delivered) return `sent to ${machineName}'s lead; its reply arrives here as a wake`;
     if (!sent.pulled) warn(sent.error);
     return queuedText(machineName, sent);
@@ -157,7 +168,7 @@ function talkAll(args: Args, self: string): number {
         try {
             if (!valid)
                 throw new ToliError("its introduced pin expired; its introducer renews it (bin/toli peer list)");
-            out(`${peer}: ${sendTalk(self, peer, words, title, body)}`);
+            out(`${peer}: ${sendTalk(self, peer, words, "sardar", title, body)}`);
         } catch (error) {
             failed += 1;
             out(`${peer}: not sent: ${error instanceof Error ? error.message : String(error)}`);
@@ -183,6 +194,7 @@ export async function talkCommand(argv: string[]): Promise<number> {
     if (words !== undefined) {
         if (words.trim() === "") throw new ToliError("talk: the message is empty");
         const run = ownRun();
+        const kind: TalkKind = forUser ? "user-question" : "sardar";
         const { title, body } = talkMessage(
             self,
             words,
@@ -190,7 +202,7 @@ export async function talkCommand(argv: string[]): Promise<number> {
                 ...(run === null ? [] : runTalkLines(self, run)),
                 ...(forRun === undefined ? [] : [forRunLine(runIdArg(forRun))]),
             ],
-            forUser ? "user-question" : "sardar",
+            kind,
         );
         const paired = machineName !== self && activePeer(machineName) !== undefined;
         if (paired) checkPeerSize(machineName, body);
@@ -211,7 +223,7 @@ export async function talkCommand(argv: string[]): Promise<number> {
             for (const line of replies) out(line);
             return 0;
         }
-        out(sendTalk(self, machineName, words, title, body));
+        out(sendTalk(self, machineName, words, kind, title, body));
         for (const line of replies) out(line);
         return 0;
     }

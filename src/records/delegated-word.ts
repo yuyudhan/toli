@@ -2,11 +2,15 @@
 // `--for` task with it by hand, and `delegation update` does the same on arrival for a held question that asks for the
 // user's word (word-holds.ts asksForWord), once per question, so it never waits in the inbox for the lead to escalate.
 // A worker's own hold raised to its coordinator (`forUser`, src/records/raise-holds.ts) is the user's question by
-// definition and is held the same way. A task held only to carry such a question is closed once the owner's task no
-// longer asks it (answered on either machine, dropped, or asking something else).
+// definition and is held the same way. Neither is held when its question only restates a Sardar message this machine
+// sent the owner with `talk` (an order a toli without talk kinds held for its user and raised back): that is this
+// lead's to answer, and the update's inbox item is marked `- kind: sardar`, so the wake never marks it [needs you]. A
+// task held only to carry such a question is closed once the owner's task no longer asks it (answered on either
+// machine, dropped, or asking something else).
 import { now, ToliError } from "../core/util.ts";
 import { loadBacklog, type Task, updateTask } from "./backlog.ts";
 import type { DelegationUpdate } from "./delegation-report.ts";
+import { restatesOwnTalk } from "./talk-sent.ts";
 import { asksForWord, heldTask, holdOnce, senderProject } from "./word-holds.ts";
 
 /** Hold task `id` with delegated task `fid`'s open question, which it mirrors (`task escalate`); returns the task. */
@@ -46,6 +50,8 @@ export function holdDelegatedWord(update: DelegationUpdate, fid: string, local: 
         !asksForWord([question, ...offered, recommend ?? "", blocks ?? ""].join("\n"), false)
     )
         return null;
+    if (restatesOwnTalk(update.owner, question))
+        return `- kind: sardar (${fid} only restates this machine's own Sardar message to ${update.owner}, so it is not held for the user: this lead answers it, \`bin/toli task answer ${fid} "<answer>"\`, or tells ${update.owner} to do it as sent)`;
     const current = local === undefined ? undefined : loadBacklog().tasks.find((task) => task.id === local.id);
     const open = current?.status === "queued" || current?.status === "active" || current?.heldFrom === fid;
     const escalateId = current?.delegates?.[fid]?.status === "held" && open ? current.id : null;

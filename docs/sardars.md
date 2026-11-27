@@ -456,7 +456,11 @@ A delegated task is never sent: its hold goes to its delegator, as above. A dele
 own held `--for` task (or the task holding the question) the same way, so the user sees the question once, at the
 coordinator, and his answer goes down the chain. A hold whose question came from the coordinator itself (`heldFrom` a
 coordinator task) is not sent back to it, and a delegated task's question for its delegating Sardar, not for the user,
-never reaches him.
+never reaches him. Neither does a raised or reported hold that only restates a Sardar message the receiving machine
+sent that worker with `talk` (its question starts with that message's words, as a toli without talk kinds held such a
+message for its user): it is not held there, and its inbox item ends with a `- kind: sardar` line telling the lead to
+answer it (`bin/toli task answer <worker>/T<n>`), so the compact wake does not mark it `[needs you]`. `talk` records
+each message's kind in `state/talk-sent.jsonl` for this; a `--for-user` message restated still reaches the user.
 
 ### Machines nobody sits at
 

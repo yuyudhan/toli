@@ -136,12 +136,15 @@ function needsYou(title: string, body: string, names: string[]): boolean {
 }
 
 /**
- * Whether a `talk` message needs the user by its `- kind:` line: a `user-question` does, a `sardar` message (a status
- * ask, a chase, an order) is the lead's to answer or do and never does; null for any other item or a message with no
- * kind, which needsYou reads.
+ * Whether an inbox item needs the user by its `- kind:` line: a `talk` message's (a `user-question` does, a `sardar`
+ * message, a status ask, a chase or an order, is the lead's to answer or do and never does), or the `- kind: sardar`
+ * line `delegation update` ends a held update with when it only restates this machine's own Sardar message
+ * (src/records/delegated-word.ts); a kind line anywhere else in another item is quoted text. Null for an item with
+ * no kind, which needsYou reads.
  */
-function messageNeedsYou(item: WakeItem, title: string): boolean | null {
-    if (item.kind !== "inbox" || !MESSAGE.test(title)) return null;
+function kindNeedsYou(item: WakeItem, title: string): boolean | null {
+    if (item.kind !== "inbox") return null;
+    if (!MESSAGE.test(title)) return talkKind(item.body.trimEnd().split("\n").at(-1) ?? "") === "sardar" ? false : null;
     const kind = talkKind(item.body);
     return kind === null ? null : kind === "user-question";
 }
@@ -159,7 +162,7 @@ function parse(item: WakeItem, names: string[]): Parsed {
         title,
         lead: leadParagraph(item.body),
         peer: /^- via: peer \S+ \(fingerprint [0-9a-f]+\)$/m.test(item.body),
-        needsYou: messageNeedsYou(item, title) ?? needsYou(title, item.body, names),
+        needsYou: kindNeedsYou(item, title) ?? needsYou(title, item.body, names),
     };
 }
 

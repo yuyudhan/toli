@@ -13,8 +13,7 @@
 // (`TOLI_BRIEF` first), a quoted hold template, a rule or FYI asking only for an acknowledgement ("Reply 'ack
 // camera'"), an instruction or status check asking for a short answer ("Reply 1-3 lines."), or an order "Decided by
 // <machine> Sardar".
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { readFileSync } from "node:fs";
 import { loadMachine } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
 import { persona, userNames } from "../core/persona.ts";
@@ -23,6 +22,7 @@ import { loadProjects } from "../projects/projects.ts";
 import { loadBacklog, type Task, updateBacklog } from "./backlog.ts";
 import { listInbox } from "./inbox.ts";
 import { talkKind } from "./talk-kind.ts";
+import { answeredByTalk, sentTalks } from "./talk-sent.ts";
 import { collapse, parseOptions, parseWordQuestion, quotesTemplateOnly, type WordQuestion } from "./word-question.ts";
 
 /** One held question: the task holding it and where it came from. */
@@ -38,10 +38,6 @@ type Registry = { since?: string; holds: Record<string, HeldWord>; read: Record<
 const HELD_KEEP_MS = 60 * 86_400_000;
 /** The tick looks this far back in the inbox. */
 const SCAN_MS = 86_400_000;
-/** At most this many sent `talk` lines are kept. */
-const TALK_KEEP = 500;
-/** A reply quotes a message when it holds this much of its question (or all of a shorter one). */
-const QUOTE_CHARS = 60;
 /** A project name shorter than this is never matched in a message's words. */
 const NAMED_MIN = 4;
 
@@ -306,39 +302,6 @@ export function holdPeerMessage(from: string, body: string, source: string): str
     return task === null
         ? `${from}'s question is already held (a reminder, or answered)`
         : `${task.id} held: ${from} asks for the user's word (bin/toli needs)`;
-}
-
-/** Record a `talk` this machine sent, so the tick knows a message it quotes is answered. */
-export function noteTalkSent(to: string, words: string): void {
-    const file = paths.talkSent();
-    mkdirSync(dirname(file), { recursive: true });
-    appendFileSync(file, `${JSON.stringify({ to, at: now().toISOString(), words })}\n`);
-    const lines = readFileSync(file, "utf8").split("\n").filter(Boolean);
-    if (lines.length > TALK_KEEP) writeFileSync(file, `${lines.slice(-TALK_KEEP).join("\n")}\n`);
-}
-
-type SentTalk = { to: string; at: string; words: string };
-
-function sentTalks(): SentTalk[] {
-    if (!existsSync(paths.talkSent())) return [];
-    return readFileSync(paths.talkSent(), "utf8")
-        .split("\n")
-        .filter(Boolean)
-        .flatMap((line) => {
-            try {
-                return [JSON.parse(line) as SentTalk];
-            } catch {
-                return [];
-            }
-        });
-}
-
-/** Whether a `talk` to `from` sent after `receivedAt` quotes `question`. */
-export function answeredByTalk(from: string, receivedAt: string, question: string, talks: SentTalk[]): boolean {
-    const quote = collapse(question).toLowerCase().slice(0, QUOTE_CHARS);
-    return talks.some(
-        (talk) => talk.to === from && talk.at > receivedAt && collapse(talk.words).toLowerCase().includes(quote),
-    );
 }
 
 /**
