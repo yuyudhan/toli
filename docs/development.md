@@ -40,10 +40,11 @@ bin/toli commit app -m "Merge feature" --merge feature --resolved -- allow.txt  
    `<commit>:<file>:<rule>:<line>` entry when that commit holds exactly the found lines, a `<file>:<rule>:<line>`
    entry at that line when the file held exactly them in a commit (reachable from the parent or the merged commit)
    whose `.gitleaksignore` gained the entry as a whole line; another secret at an ignored place is refused, so a merge
-   bringing an ignored sample key lands); stages a `Cargo.lock` or `bun.lock` that does
-   not parse (merge markers, a TOML or JSONC error, a `[[package]]` the parser dropped; for a `Cargo.lock` also
-   `cargo metadata --locked`, run in a copy of the staged tree, so the crates a merge adds count); or exactly undoes
-   a hunk of one of the last 20 commits that touched
+   bringing an ignored sample key lands); changes a file that holds a whole merge conflict (a start, separator and end
+   marker of one length, in that order, as git writes them; see conflict markers below); stages a `Cargo.lock` or
+   `bun.lock` that does not parse (merge markers, a TOML or JSONC error, a `[[package]]` the parser dropped; for a
+   `Cargo.lock` also `cargo metadata --locked`, run in a copy of the staged tree, so the crates a merge adds count);
+   or exactly undoes a hunk of one of the last 20 commits that touched
    those files, which is what a stale copy of a file looks like (`--allow-revert <sha>` when undoing that commit is
    the point). A pure insertion or removal counts only in the same place (the same lines border it), so adding back
    elsewhere a line a recent commit removed is not a revert. With `--merge` only the changes made on top of the merge
@@ -101,7 +102,14 @@ bin/toli commit app -m "Merge feature" --merge feature --resolved -- allow.txt  
    conflicted merge is refused, naming the conflicted paths and the merge-tree tree (`git show <tree>:<path>` shows
    each with conflict markers). Write the resolved files in the working tree, then run the same commit with
    `--resolved -- <conflicted paths>`: the named files replace the conflicted ones, every conflicted path must be
-   named and free of conflict markers, and every check above runs on the result. A resolved merge may also change
+   named and free of conflict markers, and every check above runs on the result. A conflict marker is a line starting
+   with 7 or more `<`, `|` (the diff3/zdiff3 base), `=` or `>`, then a space and label or the line's end. Git writes
+   all four of one conflict with the same length: 7 by default, 8 for a conflict nested in another (ort merges a
+   rename/rename or rename/add path's contents twice; every path of the rename is listed as conflicted), more under a
+   `conflict-marker-size` attribute. So a `=` line counts only when the file also holds a `<` or `>` marker of its
+   length, which keeps a Markdown or RST heading underlined with `=` from tripping it; `<`, `|` and `>` lines always
+   count. Outside conflicted paths only a whole conflict (all of start, separator and end) is refused, since a lone
+   marker-shaped line there is more likely content. A resolved merge may also change
    paths the merge changed cleanly, named after `--` (their working-tree files) or in a `--patch` applied on top of
    the merge result: an evil merge, for fixes the bare merge result needs (a refreshed `Cargo.lock`, lint fixes to
    files the ref added), landed in the one two-parent commit, since the bare merge alone may fail the pre-commit hook.

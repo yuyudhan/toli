@@ -3,15 +3,8 @@
 import { git, gitOk, gitPaths, nulPaths } from "../core/git.ts";
 import { ToliError } from "../core/util.ts";
 import type { CommitRequest } from "./commit.ts";
-import {
-    Attempt,
-    absentPaths,
-    applyPatches,
-    checkLockFiles,
-    checkResolved,
-    checkReverts,
-    isLockFile,
-} from "./commit-checks.ts";
+import { Attempt, absentPaths, applyPatches, checkLockFiles, checkReverts, isLockFile } from "./commit-checks.ts";
+import { checkConflictBlocks, checkResolved } from "./commit-conflicts.ts";
 import { commitMsgHook, DEFAULT_HOOK_LIMIT, preCommitHook } from "./commit-hooks.ts";
 import { scanLeaks } from "./commit-leaks.ts";
 import { checkMergeResult, cleanMerge, keepMerged, type Merge } from "./commit-merge.ts";
@@ -121,6 +114,11 @@ export function buildCommit(request: CommitRequest, parent: string, label: strin
             );
             checkResolved(attempt, conflicts, (file) => named.has(file) || listed.has(file) || deleted.includes(file));
         }
+        // Lock files get checkLockFiles' refusal, which says to regenerate them.
+        checkConflictBlocks(
+            attempt,
+            own.filter((file) => !isLockFile(file)),
+        );
         if (merge !== null) checkMergeResult(dir, parent, merge, tree, (file) => named.has(file));
         scanLeaks(attempt, merge === null ? [parent] : [parent, merge.commit]);
         checkLockFiles(

@@ -192,6 +192,13 @@ one. See docs/releasing.md.
 
 ### Fixed
 
+- `bin/toli commit --resolved` refuses every conflict marker git writes in a conflicted path (T3898,
+  docs/development.md): runs of 7 or more `<`, `>`, `=` and the diff3/zdiff3 base `|`, so the 8-long markers of a
+  conflict nested in a rename/rename or rename/add merge no longer slip through. A `=` line counts only beside a `<` or
+  `>` marker of its length, so a Markdown heading underlined with `=` is not refused. Every commit, plain ones included,
+  now also refuses a changed file holding a whole conflict (start, separator and end markers of one length). A merge
+  had committed 8-long rename/rename markers into a JSON file, caught only later by another machine's push gate.
+
 - `bin/toli workspace prepare T<n> --same-branch` and `--reset` no longer remove a task's existing worktree (T3885):
   they refuse, naming it, while it exists, clean or dirty, and only `bin/toli workspace prune` removes a task worktree
   once its task is finished. A pin had run `git worktree remove` on a worktree holding a jawan's uncommitted fix that

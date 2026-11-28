@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { git, gitOk, gitPaths } from "../core/git.ts";
 import { type RunResult, run, ToliError } from "../core/util.ts";
+import { conflictMarker } from "./commit-conflicts.ts";
 import { type Hunk, parseHunks, parseRenames, type Rename } from "./diff-hunks.ts";
 
 /** Recent commits on the branch whose changes a new commit must not undo. */
@@ -151,30 +152,6 @@ export class Attempt {
     }
 }
 
-/** A line git writes around a merge conflict. */
-const CONFLICT_MARKER = /^(<{7}|={7}|>{7})( |$)/m;
-
-/**
- * Refuse a resolved merge whose conflicted paths are not all named (`named`: whether the committer named a path) or
- * whose staged version still holds a conflict marker.
- */
-export function checkResolved(attempt: Attempt, conflicts: string[], named: (file: string) => boolean): void {
-    const unnamed = conflicts.filter((file) => !named(file));
-    if (unnamed.length > 0)
-        throw new ToliError(
-            `refusing: --resolved, but conflicted ${unnamed.join(", ")} not named; name every resolved file after --`,
-        );
-    for (const file of conflicts) {
-        const staged = attempt.git(["show", `:${file}`]);
-        if (staged.code !== 0) continue; // resolved by deleting it
-        const marker = CONFLICT_MARKER.exec(staged.stdout);
-        if (marker !== null)
-            throw new ToliError(
-                `refusing: ${file} still has a merge conflict marker ${marker[1]}; finish resolving it`,
-            );
-    }
-}
-
 /**
  * The named paths that match nothing in the working tree or the private index, which `git add` cannot stage. Each is
  * already absent from the merge result in the private index, so leaving it unstaged records it as deleted; that holds
@@ -229,8 +206,8 @@ export function checkLockFiles(
         if (staged.code !== 0) continue; // deleted in this commit
         const blob = staged.stdout;
         try {
-            const marker = CONFLICT_MARKER.exec(blob);
-            if (marker !== null) throw new Error(`merge conflict marker ${marker[1]}`);
+            const marker = conflictMarker(blob);
+            if (marker !== null) throw new Error(`merge conflict marker ${marker}`);
             if (name === "bun.lock") {
                 const parsed: unknown = Bun.JSONC.parse(blob);
                 if (typeof parsed !== "object" || parsed === null || !("lockfileVersion" in parsed))
