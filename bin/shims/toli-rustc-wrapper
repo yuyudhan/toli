@@ -19,10 +19,13 @@
 # the slot's share of compile jobs, src/fleet/build-queue.ts `jobPoolDir`) and frees it when it ends, so the cargos in
 # one slot together (the slot's own, and the nested ones test binaries start, however many run at once) compile at most
 # one slot's share of crates. A job is a file `<k>` holding this wrapper's pid, made with the shell's noclobber
-# (O_EXCL); a job whose wrapper died is taken over. A compilation never waits on anything but jobs, and each one that
-# holds a job ends, so the pool never deadlocks; one started from inside a compilation that holds a job (a proc macro
-# that runs cargo; TOLI_BUILD_JOB set) uses that job. The wrapper then runs the wrapper it replaced
-# (TOLI_RUSTC_WRAPPER_NEXT, such as sccache) or rustc itself.
+# (O_EXCL) and then written; a job whose wrapper died is taken over. A wrapper whose pid write fails (a full disk)
+# removes its job and compiles without one, and a job that names no pid for UNOWNED_PASSES waits in a row (its writer
+# died between the create and the write, or never removed it) is taken over too: an empty job file otherwise held its
+# job forever (T1049). The grace leaves a writer just slow between the two steps alone. A compilation never waits on
+# anything but jobs, and each one that holds a job ends, so the pool never deadlocks; one started from inside a
+# compilation that holds a job (a proc macro that runs cargo; TOLI_BUILD_JOB set) uses that job. The wrapper then runs
+# the wrapper it replaced (TOLI_RUSTC_WRAPPER_NEXT, such as sccache) or rustc itself.
 #
 # A compilation that holds a job compiles in one codegen unit when it runs through that replaced wrapper (T1560):
 # sccache's server, not cargo, starts rustc, with the server's own jobserver (as many tokens as the machine has cores)
@@ -101,21 +104,48 @@ case $size in
 '' | *[!0-9]* | 0) run "$@" ;;
 esac
 
+# Waits (each pass over the jobs sleeps 0.2 s) a job may name no pid before it is taken over: at least 2 s.
+UNOWNED_PASSES=10
 job=""
 set -C
 while [ -z "$job" ]; do
     k=1
     while [ "$k" -le "$size" ]; do
-        if { echo "$$" >"$pool/$k"; } 2>/dev/null; then
-            job="$pool/$k"
-            break
+        # `true`, not `:`: a failed redirection of a special builtin exits the shell.
+        if { true >"$pool/$k"; } 2>/dev/null; then
+            if { echo "$$" >>"$pool/$k"; } 2>/dev/null; then
+                job="$pool/$k"
+                break
+            fi
+            rm -f "$pool/$k"
+            echo "toli-rustc-wrapper: could not write $pool/$k (disk full?), compiling without a job" >&2
+            run "$@"
         fi
         owner=""
         { read -r owner <"$pool/$k"; } 2>/dev/null || :
-        if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null; then
-            rm -f "$pool/$k" # Its wrapper died holding it: try the same job again.
-            continue
-        fi
+        case $owner in
+        '' | *[!0-9]* | 0*)
+            if [ ! -e "$pool/$k" ]; then
+                eval "unowned_$k=0"
+            else
+                seen=0 # This pass's count of waits job $k has named no pid (unowned_<k>), read next.
+                eval "seen=\${unowned_$k:-0}"
+                if [ "$seen" -ge "$UNOWNED_PASSES" ]; then
+                    eval "unowned_$k=0"
+                    rm -f "$pool/$k" # No pid all that time: its writer is gone, try the same job again.
+                    continue
+                fi
+                eval "unowned_$k=$((seen + 1))"
+            fi
+            ;;
+        *)
+            eval "unowned_$k=0"
+            if ! kill -0 "$owner" 2>/dev/null; then
+                rm -f "$pool/$k" # Its wrapper died holding it: try the same job again.
+                continue
+            fi
+            ;;
+        esac
         k=$((k + 1))
     done
     [ -n "$job" ] || sleep 0.2

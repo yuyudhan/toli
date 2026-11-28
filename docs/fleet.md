@@ -584,7 +584,10 @@ past the slot's share. Whoever takes a slot therefore sizes its job pool (`state
 `capacity.cargoJobs`, and the rustc wrapper makes every crate compilation in the slot take one job before it compiles
 and free it after: the slot is `TOLI_BUILD_SLOT` (inherited, so a builder detached from the slot's process tree still
 counts) or the slot of the cargo holder among the compilation's ancestors. A job is a file `<k>` holding the wrapper's
-pid, made with the shell's noclobber; a job whose wrapper died is taken over. Probes (`rustc -vV`, the `___`
+pid, made with the shell's noclobber and then written; a job whose wrapper died is taken over. A wrapper whose pid
+write fails (a full disk) removes its job and compiles without one, and a job that names no pid for 2 seconds of a
+waiter's passes (a writer that died between the create and the write) is taken over too, so an empty job file never
+holds its job for good. Probes (`rustc -vV`, the `___`
 target-info crate) take none. A compilation waits only for a job, and every compilation holding one ends, so the
 pool cannot deadlock; a cargo run from inside a compilation that holds a job (a proc macro that runs cargo,
 `TOLI_BUILD_JOB` set) uses that job. A cargo with no slot (a live-stack checkout's) compiles without the pool.
