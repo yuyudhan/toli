@@ -135,6 +135,40 @@ describe("Node test runners under toli's Node preload and the heavy-build slots"
         }
         expect((await holder.done).code).toBe(0);
     }, 60_000);
+
+    // T558: NODE_OPTIONS loads the preload into the worker Node starts for `module.register` hooks too (Tailwind's
+    // @tailwindcss/node registers one). On Node 22 the preload's runner-API hook there failed every import with
+    // ERR_METHOD_NOT_IMPLEMENTED resolveSync, so `vite build` died before reading its config.
+    test("a script that registers an off-thread module hook still imports with the preload loaded", async () => {
+        const dir = tempDir("preload-register");
+        writeFileSync(
+            join(dir, "loader.mjs"),
+            "export const resolve = (specifier, context, next) => next(specifier, context);\n",
+        );
+        const script = join(dir, "main.cjs");
+        writeFileSync(
+            script,
+            [
+                'const { register } = require("node:module");',
+                'const { pathToFileURL } = require("node:url");',
+                "register(pathToFileURL(`${__dirname}/loader.mjs`));",
+                'import("node:path").then(() => process.stdout.write("imported\\n"));',
+            ].join("\n"),
+        );
+        const run = Bun.spawn([NODE, script], {
+            env: { ...process.env, NODE_OPTIONS: nodePreloadOptions({}) },
+            stdout: "pipe",
+            stderr: "pipe",
+        });
+        const [code, stdout, stderr] = await Promise.all([
+            run.exited,
+            new Response(run.stdout).text(),
+            new Response(run.stderr).text(),
+        ]);
+        // Node 26 warns that `module.register` is deprecated; only the hook's failure matters here.
+        expect(stderr).not.toContain("ERR_METHOD_NOT_IMPLEMENTED");
+        expect({ code, stdout }).toEqual({ code: 0, stdout: "imported\n" });
+    }, 60_000);
 });
 
 // T3216: `bun test` went through toli's bun shim into `bin/toli build-slot` and queued behind other projects' cargo

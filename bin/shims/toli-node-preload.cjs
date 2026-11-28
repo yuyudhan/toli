@@ -68,6 +68,11 @@ const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/;
         if (!vitestWatch && !(jest && flag("--watch", "--watchAll")) && !light) takeSlot();
         return;
     }
+    // Only the main thread loads a runner's API. NODE_OPTIONS also preloads this file into the worker Node starts
+    // for `module.register` hooks (Tailwind's @tailwindcss/node registers one), and on Node 22 a synchronous hook there
+    // sends every resolve through the worker's own loader, which has no resolveSync: `vite build` died with
+    // ERR_METHOD_NOT_IMPLEMENTED.
+    if (!require("node:worker_threads").isMainThread) return;
     const { registerHooks } = require("node:module");
     if (typeof registerHooks !== "function") return;
     const runnerApis = new Set(["vitest/node", "jest", "jest-cli", "@jest/core"]);

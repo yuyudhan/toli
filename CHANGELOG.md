@@ -350,6 +350,10 @@ status` print the same checks as warnings; a machine with no lead service or tic
 - Vitest and Jest runs (and the tsc beside them) no longer queue for a heavy-build slot: toli's Node preload's
   `build-slot --runner` now returns at once without a slot, as only cargo/Rust builds take one. A verifier had to clear
   `NODE_OPTIONS` to get past it (docs/fleet.md "Heavy-build slots", T3257).
+- A Node process that registers a `module.register` hook (Tailwind's `@tailwindcss/node`, so `vite build` with
+  `@tailwindcss/vite`) no longer dies on Node 22 with `ERR_METHOD_NOT_IMPLEMENTED` resolveSync: NODE_OPTIONS loads
+  toli's Node preload into that hooks worker too, and the preload's runner-API hook now registers only on the main
+  thread (T558).
 - A cargo in a heavy-build slot whose lock file lost its holder record (a full disk) no longer deadlocks: its rustc
   wrapper's `build-slot --cargo`, and a nested `build-slot --`, saw no busy slot naming its marker or an ancestor and
   queued behind the slot its own parent held, forever on a one-slot worker. A held slot without a record now encloses
