@@ -8,6 +8,14 @@ one. See docs/releasing.md.
 
 ### Added
 
+- Release ledgers (T3887, docs/fleet.md "Release ledgers"): a release rail records the tickets on its release line
+  with `bin/toli ledger add <project> <KEY>... --state built|bundled|verified|released [--release <r>] [--task <id>]`
+  (`data/ledger.json`; `remove`, `list [--fleet]`). The ledger travels with the queue (`queue.ledger` in
+  `resources --json`), and `pick --title/--brief` and `delegate` on every machine refuse a ticket key in any machine's
+  ledger, verify work only once the key is verified or released (`--force` places it anyway). A work finder asks
+  `bin/toli ledger check <KEY>...` (exit 2 for a ledgered key) before writing a brief. A ticket already in a release had
+  been built a second time on another machine because only open tasks were compared.
+
 - omp's auth broker going down no longer burns runs (T3820, docs/sardars.md "Auth broker down"): an omp that stops at
   startup with `Auth broker at <host:port> unreachable` is classed broker-down in headless lead turns, scheduled job
   runs and `bin/toli spawn` runs, is not counted as a turn, result or failed run, and is retried after one shared

@@ -245,6 +245,34 @@ For ship work (builds, and verify work, which is ship work's check) of a project
 Scout work, release work sent with `--rail-ok`, and `talk` still reach a rail. Unlike `lead full`, explicit work and
 `pick --shape scout` still go to it; unlike `lead decline`, it leaves scout work of the project to it.
 
+### Release ledgers
+
+    bin/toli ledger add <project> <KEY>... --state built|bundled|verified|released [--release <r>] [--task <id>]
+    bin/toli ledger remove <KEY>...                     # no longer on the release line (reverted, dropped)
+    bin/toli ledger list [--fleet] [--json]             # this machine's ledger, or every machine's
+    bin/toli ledger check <KEY>... [--verify] [--json]  # exit 2 when any key is in a ledger anywhere
+
+A release rail records each ticket its release line holds in its own release ledger (`data/ledger.json`): the Jira
+key, the project, how far it got (`built` on the line, `bundled` into a release, `verified` there, or `released`),
+and when known the release and the task that built it (`--task <machine>/T<n>` for a task of another machine). A key
+already there is replaced, so recording it again as it moves on keeps one entry. The ledger travels with the queue
+(`queue.ledger` in `resources --json`, published only when it holds a key), so every machine sees every rail's
+ledger without reading its files.
+
+A ticket in any machine's ledger, this machine's included, is never placed again: `pick --title/--brief` exits 2 with
+`not placed: ABC-123 is in m1's release ledger: released in 4.2 (m7/T623)`, and `delegate` refuses with `not sent:
+...`; `--force` places it anyway. The keys checked are every ticket key in the title, or when the title has none the
+first key of the brief (a brief also names tickets it only refers to); the project is not compared, as a Jira key
+names one ticket everywhere. Verify work (`--verify`) still goes for a key only `built` or `bundled`, which the rail
+waits to see verified; a `verified` or `released` key takes no work at all. A work finder that writes briefs for
+open tickets reads every ledger first: `ledger check <KEY>...` asks the whole fleet (exit 2 and a `ledgered:` line
+per held key, `not ledgered:` for the rest), and `ledger list --fleet --json` returns every ledger at once
+(`ledgers`, and `unread`: the machines that did not answer, whose ledgers are unknown). A machine on an older toli
+publishes no ledger and holds nothing back.
+
+Only the rail's own lead or its release jawans record its ledger: name `bin/toli ledger add` in the release brief,
+with the state each ticket reached, at every step that moves a ticket (built, bundled, verified, released).
+
 ### Who changed the capacity
 
     bin/toli capacity set maxRuns=7 buildSlots=2 --reason "box at 100 C"   # change it and say why

@@ -54,6 +54,8 @@ export const paths = {
     updatesConfig: () => join(repoRoot(), "config", "updates.json"),
     projects: () => join(repoRoot(), "data", "projects.json"),
     backlog: () => join(repoRoot(), "data", "backlog.json"),
+    /** Jira keys a release rail recorded as built, bundled, verified or released (src/fleet/ledger.ts). */
+    ledger: () => join(repoRoot(), "data", "ledger.json"),
     projectDir: (name: string) => join(repoRoot(), "projects", name),
     /** Per-task git worktrees of worktree-per-task projects: projects/.worktrees/<project>/<T-id>. */
     worktreesDir: (project: string) => join(repoRoot(), "projects", ".worktrees", project),

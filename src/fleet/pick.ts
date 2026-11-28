@@ -13,7 +13,11 @@ import {
     busyCloneReason,
     duplicateOf,
     duplicateText,
+    fleetLedgers,
+    ledgeredOf,
+    ledgeredText,
     type Placing,
+    placingKeys,
     thresholdReason,
     ticketKey,
 } from "./placement.ts";
@@ -212,8 +216,8 @@ function noCandidateText(pick: PickResult): string {
 /**
  * `pick [--project p] [--shape s] [--verify] [--title "<t>"] [--brief <file>] [--force] [--json]`: prints the chosen
  * machine; exit 2 with each machine's reasons when none qualifies. With a title or brief, work another machine already
- * has open (the same ticket key or brief, src/fleet/placement.ts) is not placed again: exit 2 naming that machine and
- * task, unless `--force`.
+ * has open (the same ticket key or brief, src/fleet/placement.ts) or a ticket a machine's release ledger holds
+ * (src/fleet/ledger.ts) is not placed again: exit 2 naming that machine and task or ledger entry, unless `--force`.
  */
 export async function pickCommand(argv: string[]): Promise<number> {
     const args = new Args(argv, {
@@ -243,6 +247,14 @@ export async function pickCommand(argv: string[]): Promise<number> {
     if (duplicate !== null) {
         if (args.bool("json")) printJson({ ...pick, machine: null, local: false, duplicate });
         else out(`not placed: ${duplicateText(duplicate)}; --force picks a machine anyway`);
+        return 2;
+    }
+    const ledgered = args.bool("force")
+        ? null
+        : ledgeredOf(fleetLedgers(entries), placingKeys(title, brief ?? ""), verify);
+    if (ledgered !== null) {
+        if (args.bool("json")) printJson({ ...pick, machine: null, local: false, ledgered });
+        else out(`not placed: ${ledgeredText(ledgered)}; --force picks a machine anyway`);
         return 2;
     }
     if (args.bool("json")) printJson(pick);

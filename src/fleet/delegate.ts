@@ -31,7 +31,16 @@ import { parseShape } from "../records/task-shape.ts";
 import { DEFAULT_PROJECT, type Delegation, delegationKey, parseDelegation } from "./delegation-receive.ts";
 import { probeMachine } from "./fleet-probe.ts";
 import { rankMachines, refusalOf, verifyOnlyText, type Work } from "./pick.ts";
-import { briefHash, duplicateOf, duplicateText, type Placing, ticketKey } from "./placement.ts";
+import {
+    briefHash,
+    duplicateOf,
+    duplicateText,
+    ledgeredText,
+    type Placing,
+    placingKeys,
+    ticketKey,
+} from "./placement.ts";
+import { ledgeredAnywhere } from "./placement-local.ts";
 import { railCovers, railReason } from "./rail.ts";
 import { type FleetEntry, localResources } from "./resources.ts";
 
@@ -113,8 +122,9 @@ function nextByQueue(entries: FleetEntry[], work: Work, skip: string): string {
 
 /**
  * The placement checks of `target` for `work` (src/fleet/pick.ts refusalOf: full, declines, verify-only, a busy
- * branch-per-task clone, memory or disk past its own thresholds), and of the whole fleet for the same work already
- * open on another machine (src/fleet/placement.ts duplicateOf); both only when `checks.refuse` (not `--force`).
+ * branch-per-task clone, memory or disk past its own thresholds), of the whole fleet for the same work already open on
+ * another machine (src/fleet/placement.ts duplicateOf), and of every machine's release ledger, this one's included, for
+ * a ticket of `keys` already on a release line (ledgeredOf); all only when `checks.refuse` (not `--force`).
  * `refusal`: why the work must not go there, with the machine `pick` would choose instead when the target is the
  * problem; null when it may go, or the target cannot be asked now (its own `delegation receive` then answers).
  * `railWarning` (when `checks.rail`): the target is a release rail for the project (`lead rail`), so the work goes
@@ -126,6 +136,7 @@ async function placementCheck(
     target: FleetMachine,
     work: Work,
     placing: Placing,
+    keys: readonly string[],
     checks: { refuse: boolean; rail: boolean },
 ): Promise<{ refusal: string | null; railWarning: string | null; unanswered?: string }> {
     const deadline = performance.now() + QUICK_MS;
@@ -135,6 +146,9 @@ async function placementCheck(
     const duplicate = checks.refuse ? duplicateOf(entries, placing, target.name) : null;
     if (duplicate !== null)
         return { refusal: `not sent: ${duplicateText(duplicate)}; --force sends it anyway`, railWarning: null };
+    const ledgered = checks.refuse ? ledgeredAnywhere(entries, placing.self, keys, placing.verify) : null;
+    if (ledgered !== null)
+        return { refusal: `not sent: ${ledgeredText(ledgered)}; --force sends it anyway`, railWarning: null };
     const entry = entries.find((probed) => probed.machine === target.name);
     if (entry === undefined || entry.resources === null) {
         if (performance.now() < deadline) return { refusal: null, railWarning: null };
@@ -315,6 +329,7 @@ export async function delegateCommand(argv: string[]): Promise<number> {
                 ...(forTask === undefined ? {} : { forTask }),
                 key: delegationKey(delegation),
             },
+            placingKeys(given, brief),
             checks,
         );
         if (check.refusal !== null) throw new ToliError(check.refusal);

@@ -417,12 +417,18 @@ Budget, ageing, and retention rules: [memory.md](memory.md). `migrate` moves dat
     fleet reboot [--drain [--wait <minutes>] [--back <minutes>]] [--self] [--json]
     fleet drain pause [--minutes <n>] [--json] | status [--json] | resume [--json]
     pick [--project <name>] [--shape ship|scout] [--verify] [--title "<t>"] [--brief <file>] [--force] [--json]
+    ledger add <project> <KEY>... --state built|bundled|verified|released [--release <r>] [--task <id>]
+    ledger remove <KEY>... | list [--fleet] [--json] | check <KEY>... [--verify] [--json]
     exec [--task <id>] (prompt on stdin; runs here only)
 
 - `sync`: `git pull --ff-only` here, or on every machine with `--all`.
 - `resources`, `fleet status`: capacity and queue of this machine and of all machines. `fleet queues`, `pick`:
   machines ranked by queue depth, shortest first, and the one for a task
   ([fleet.md](fleet.md#capacity-and-picking-a-machine)).
+- `ledger`: this machine's release ledger, the tickets a release rail holds as built, bundled, verified or released;
+  published with the queue, so `pick` and `delegate` on every machine refuse a ticket in any ledger (`--force` places
+  it anyway) and `ledger check` / `ledger list --fleet` let a work finder skip them
+  ([fleet.md](fleet.md#release-ledgers)).
 - `capacity set`: change `capacity` in `config/machine.json` (`maxRuns=7`, `buildSlots=2`, `<key>=default` to drop
   one) with the reason; `logs/capacity.log` records who changed what and why, and the minute tick records an edit
   made to the file directly as made outside toli. `capacity log` prints its last lines

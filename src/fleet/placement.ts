@@ -1,8 +1,10 @@
 // What `pick` and `delegate` check before placing work on a machine beyond its queue depth (docs/sardars.md
 // "Placement checks"): each machine publishes with its queue in `resources --json` (`Placement`, beside `full` and
 // `declines`) its own memory floor and disk emergency level, the clones a live jawan holds for a branch-per-task
-// project, and its open work (each queued, active or held task's ticket key and brief hash), so the same work is
-// never placed on a second machine. A machine on an older toli publishes none of these; the checks needing them pass it.
+// project, its open work (each queued, active or held task's ticket key and brief hash), so the same work is never
+// placed on a second machine, and its release ledger (the ticket keys a release rail recorded as built, bundled,
+// verified or released, src/fleet/ledger.ts), so work already in a release is never placed again. A machine on an
+// older toli publishes none of these; the checks needing them pass it.
 import { createHash } from "node:crypto";
 import type { Shape } from "../records/backlog.ts";
 import type { FleetEntry, Resources } from "./resources.ts";
@@ -13,13 +15,31 @@ export type OpenStatus = (typeof OPEN_STATUSES)[number];
 
 /**
  * The placement fields of a machine's queue: `minMemAvailableMB` (its capacity.minMemAvailableMB), `diskEmergencyGB`
- * (the free disk under which its disk keeper deletes build output in use), `busyClones` and `openWork`.
+ * (the free disk under which its disk keeper deletes build output in use), `busyClones`, `openWork` and `ledger`.
  */
 export type Placement = {
     minMemAvailableMB?: number;
     diskEmergencyGB?: number;
     busyClones?: BusyClone[];
     openWork?: OpenWork[];
+    ledger?: LedgerEntry[];
+};
+
+/** How far a release rail took a ticket: built on its line, bundled into a release, verified there, or released. */
+export const LEDGER_STATES = ["built", "bundled", "verified", "released"] as const;
+export type LedgerState = (typeof LEDGER_STATES)[number];
+
+/**
+ * One ticket key in a machine's release ledger (`bin/toli ledger add`): its project there, how far it got, and, when
+ * given, the release it is in and the task that built it. `at`: when it was last recorded.
+ */
+export type LedgerEntry = {
+    key: string;
+    project: string;
+    state: LedgerState;
+    release?: string;
+    task?: string;
+    at: string;
 };
 
 /**
@@ -83,6 +103,30 @@ export function ticketKey(...texts: string[]): string | null {
     for (const text of texts)
         for (const match of text.matchAll(TICKET)) if (NOT_TICKETS[match[1] ?? ""] !== true) return match[0];
     return null;
+}
+
+/** Every distinct ticket key in `text`, in order of first appearance. */
+export function ticketKeys(text: string): string[] {
+    const keys = new Set<string>();
+    for (const match of text.matchAll(TICKET)) if (NOT_TICKETS[match[1] ?? ""] !== true) keys.add(match[0]);
+    return [...keys];
+}
+
+/** Whether `text` is exactly one ticket key (`ABC-123`; `SHA-256` and its kind are not). */
+export function isTicketKey(text: string): boolean {
+    const keys = ticketKeys(text);
+    return keys.length === 1 && keys[0] === text;
+}
+
+/**
+ * The ticket keys of work being placed, as the release ledgers are checked against them: every key in its title, or
+ * when the title names none the first key of its brief (a brief also names keys it only refers to).
+ */
+export function placingKeys(title: string, brief: string): string[] {
+    const inTitle = ticketKeys(title);
+    if (inTitle.length > 0) return inTitle;
+    const first = ticketKey(brief);
+    return first === null ? [] : [first];
 }
 
 /**
@@ -158,6 +202,84 @@ export function duplicateText(duplicate: Duplicate): string {
     return `already on ${duplicate.machine}: ${duplicate.machine}/${duplicate.open.task} (${duplicate.open.status}) has ${what}`;
 }
 
+/** A ticket key of the work being placed that a machine's release ledger holds. */
+export type Ledgered = { machine: string; entry: LedgerEntry };
+
+/** One machine's published release ledger. */
+export type MachineLedger = { machine: string; ledger: readonly LedgerEntry[] };
+
+/** The release ledgers `entries` publish (this machine's too: a rail may place work itself). */
+export function fleetLedgers(entries: readonly FleetEntry[]): MachineLedger[] {
+    return entries.flatMap((entry): MachineLedger[] => {
+        const ledger = entry.resources?.queue?.ledger;
+        return ledger === undefined || ledger.length === 0 ? [] : [{ machine: entry.machine, ledger }];
+    });
+}
+
+/**
+ * The first of `keys` (the work's ticket keys, `placingKeys`) that a release ledger in `ledgers` holds: that ticket is
+ * already built on a release line, so placing it again builds it twice. Keys are compared whatever the project, as a
+ * Jira key names one ticket everywhere. Verify work (`verify`) still goes for a key only built or bundled, which the
+ * rail is waiting to see verified; once verified or released no work of it goes.
+ */
+export function ledgeredOf(
+    ledgers: readonly MachineLedger[],
+    keys: readonly string[],
+    verify: boolean,
+): Ledgered | null {
+    for (const key of keys)
+        for (const { machine, ledger } of ledgers)
+            for (const entry of ledger) {
+                if (entry.key !== key) continue;
+                if (verify && (entry.state === "built" || entry.state === "bundled")) continue;
+                return { machine, entry };
+            }
+    return null;
+}
+
+/** `ABC-123 is in m1's release ledger: released in 4.2 (m7/T623)`. */
+export function ledgeredText(hit: Ledgered): string {
+    const { entry } = hit;
+    const release = entry.release === undefined ? "" : ` in ${entry.release}`;
+    const task = entry.task === undefined ? "" : ` (${entry.task})`;
+    return `${entry.key} is in ${hit.machine}'s release ledger: ${entry.state}${release}${task}`;
+}
+
+function isLedgerState(value: unknown): value is LedgerState {
+    return LEDGER_STATES.some((state) => state === value);
+}
+
+/** Parse a release ledger (`queue.ledger` of another machine's `resources --json`, or data/ledger.json's entries). */
+export function parseLedger(raw: unknown, field = "queue.ledger"): LedgerEntry[] {
+    if (!Array.isArray(raw)) throw new Error(`field ${field} is not a list`);
+    return raw.map((item: unknown) => {
+        if (typeof item !== "object" || item === null) throw new Error(`field ${field} holds a non-object`);
+        const fields = new Map(Object.entries(item));
+        const text = (key: string): string | undefined => {
+            const value: unknown = fields.get(key);
+            if (value === undefined) return undefined;
+            if (typeof value !== "string") throw new Error(`field ${field}.${key} is not a string`);
+            return value;
+        };
+        const key = text("key");
+        const project = text("project");
+        const at = text("at");
+        const state: unknown = fields.get("state");
+        if (key === undefined || project === undefined || at === undefined || !isLedgerState(state))
+            throw new Error(`field ${field} needs key, project, at and a state (${LEDGER_STATES.join(", ")})`);
+        const release = text("release");
+        const task = text("task");
+        return {
+            key,
+            project,
+            state,
+            ...(release === undefined ? {} : { release }),
+            ...(task === undefined ? {} : { task }),
+            at,
+        };
+    });
+}
+
 function isOpenStatus(value: unknown): value is OpenStatus {
     return OPEN_STATUSES.some((status) => status === value);
 }
@@ -231,10 +353,12 @@ export function parsePlacement(parts: Map<string, unknown>): Placement {
     const emergency = amount("diskEmergencyGB");
     const busy = parts.get("busyClones");
     const open = parts.get("openWork");
+    const ledger = parts.get("ledger");
     return {
         ...(minMem === undefined ? {} : { minMemAvailableMB: minMem }),
         ...(emergency === undefined ? {} : { diskEmergencyGB: emergency }),
         ...(busy === undefined ? {} : { busyClones: parseBusyClones(busy) }),
         ...(open === undefined ? {} : { openWork: parseOpenWork(open) }),
+        ...(ledger === undefined ? {} : { ledger: parseLedger(ledger) }),
     };
 }

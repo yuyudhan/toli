@@ -52,7 +52,9 @@ jawan to:
    versions. Flag keys that are not in the expected state and issues in the release that have no commit.
 3. **Version and notes.** Propose the next version per the recipe. Write the release notes file in the format the
    recipe gives (user-facing words, grouped by area, issue key per item, post-deploy steps), update any index file,
-   and commit it on the integration branch with `bin/toli commit` so the tagged commit contains the notes.
+   and commit it on the integration branch with `bin/toli commit` so the tagged commit contains the notes. Record the
+   release's issue keys in this machine's release ledger, so no other machine builds them again:
+   `bin/toli ledger add <p> <KEY>... --state bundled --release <version>` (docs/fleet.md "Release ledgers").
 4. **Report**: version, notes path, flagged issues, and the exact next steps (merge, tag, push) with commands.
 
 ## Show the user
@@ -78,7 +80,8 @@ The brief quotes their word and asks the jawan to:
 8. **Issue updates** (when the recipe names a tracker). Move each issue in the release to the state the recipe names
    and set the fix version or milestone if it uses one, with the tracker's MCP tools (discovering the transition and
    edit operations first if the server needs it). Add a short comment with the tag and notes link only when the
-   recipe asks for it.
+   recipe asks for it. Then mark the keys released in the ledger:
+   `bin/toli ledger add <p> <KEY>... --state released --release <tag>`.
 9. **Report**, then `bin/toli task done <id> --note "<tag>"`.
 
 ## Report to the user

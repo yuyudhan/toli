@@ -1,4 +1,4 @@
-import { wantsHelp } from "./core/args.ts";
+import { commandUsage, wantsHelp } from "./core/args.ts";
 import { dropInheritedGitEnv } from "./core/git-env.ts";
 import { adoptUserToolDirs } from "./core/tool-path.ts";
 import { out, ToliError, warn } from "./core/util.ts";
@@ -11,6 +11,7 @@ import { execCommand } from "./fleet/exec.ts";
 import { initCommand, syncCommand } from "./fleet/fleet.ts";
 import { fleetCommand } from "./fleet/fleet-command.ts";
 import { leadCommand } from "./fleet/lead.ts";
+import { ledgerCommand } from "./fleet/ledger.ts";
 import { pickCommand } from "./fleet/pick.ts";
 import { remoteCommand } from "./fleet/remote.ts";
 import { resourcesCommand } from "./fleet/resources.ts";
@@ -148,6 +149,8 @@ const USAGE = `usage: bin/toli <command> [args]
   fleet reboot [--drain [--wait <minutes>] [--back <minutes>]] [--self] [--json]
   fleet drain pause [--minutes <n>] [--json] | status [--json] | resume [--json]
   pick [--project <name>] [--shape ship|scout] [--verify] [--title "<t>"] [--brief <file>] [--force] [--json]
+  ledger add <project> <KEY>... --state built|bundled|verified|released [--release <r>] [--task <id>]
+  ledger remove <KEY>... | list [--fleet] [--json] | check <KEY>... [--verify] [--json]
   exec [--task <id>] (prompt on stdin; runs here only)
   session start|end --pid <n>
   spawn --brief <file>|- [--harness omp|claude|codex|cursor|grok|pi] [--task T<n>] [--project <p>] [--model <m>]
@@ -283,6 +286,7 @@ const COMMANDS: Record<string, (argv: string[]) => number | Promise<number>> = {
     },
     fleet: fleetCommand,
     pick: pickCommand,
+    ledger: ledgerCommand,
     exec: execCommand,
     remote: remoteCommand,
     session: (argv) => {
@@ -329,36 +333,6 @@ const COMMANDS: Record<string, (argv: string[]) => number | Promise<number>> = {
     "--version": versionCommand,
 };
 
-/** USAGE's entries: each command line with its indented continuation lines. */
-const USAGE_ENTRIES: readonly string[] = USAGE.split("\n")
-    .slice(2)
-    .reduce<string[]>((entries, line) => {
-        if (/^ {2}\S/.test(line)) entries.push(line);
-        else if (entries.length > 0) entries[entries.length - 1] += `\n${line}`;
-        return entries;
-    }, []);
-
-const escapeRegex = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-/**
- * `<command> ... --help` (or `-h`) anywhere before a bare `--`: its USAGE entries, narrowed to the entries naming
- * `sub` (its first positional) when any do; a command USAGE does not list (`remote`) gets the whole USAGE.
- */
-function commandUsage(command: string, sub: string | undefined): string {
-    const own = USAGE_ENTRIES.filter((entry) => entry.startsWith(`  ${command} `) || entry === `  ${command}`);
-    if (own.length === 0) return USAGE;
-    const named =
-        sub === undefined
-            ? []
-            : own.filter((entry) =>
-                  new RegExp(`(?:^ {2}${escapeRegex(command)} |\\| )${escapeRegex(sub)}(?=[ |\\]]|$)`, "m").test(entry),
-              );
-    const chosen = named.length > 0 ? named : own;
-    const only = chosen.length === 1 ? (chosen[0] as string) : undefined;
-    if (only !== undefined && !only.includes("\n")) return `usage: bin/toli ${only.trimStart()}`;
-    return `usage: bin/toli ${command} [args]\n\n${chosen.join("\n")}`;
-}
-
 /**
  * Dispatch one CLI invocation; resolves to its exit code. It first drops the inherited repository-locating git variables
  * (GIT_DIR, ...; T2052) and appends the user's tool folders PATH lacks (src/core/tool-path.ts, T2266) for all it starts.
@@ -385,7 +359,7 @@ export async function main(argv: string[]): Promise<number> {
     }
     if (wantsHelp(rest)) {
         const sub = rest.find((word) => !word.startsWith("-"));
-        out(commandUsage(command, sub));
+        out(commandUsage(USAGE, command, sub));
         return 0;
     }
     try {

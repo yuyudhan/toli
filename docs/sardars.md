@@ -584,8 +584,9 @@ publishes what `pick` and `delegate` check before placing work there: `minMemAva
 free disk under which its disk keeper deletes build output in use, [disk.md](disk.md)), `busyClones` (each
 branch-per-task project whose clone a live jawan holds: a new task there cannot switch the clone to its branch until
 that work lands; same-branch jawans share their clone and worktree-per-task ones get their own, so neither is ever
-busy), and `openWork` (each queued, active or held task not delegated away: its project, shape, whether it is verify
-work, its ticket key and its brief hash). A machine whose free memory is under its floor or free disk under its
+busy), `openWork` (each queued, active or held task not delegated away: its project, shape, whether it is verify
+work, its ticket key and its brief hash), and `ledger` (its release ledger, below). A machine whose free memory is
+under its floor or free disk under its
 emergency level, or (with `--project`) whose clone of the project is busy, is passed over by `pick`, which moves on to
 the next machine, and refused by `delegate`, naming the next machine by queue (`fleet queues` lists it after the
 machines that take work). A machine on an older toli publishes none of these and passes these checks. A release rail
@@ -605,6 +606,13 @@ sending the same brief twice means it, such as one brief split across machines),
 `--for` task not by ticket either (a slice or split of that task). `delegate` asks every fleet machine at once within
 the few seconds it already waits for the target; a machine that does not answer in time is not compared. `delegate`
 checks no clone: a target without one gets the project's URL and clones it (above).
+
+A ticket a release rail already holds is not placed again either. Each rail records the tickets on its release line
+in its release ledger (`bin/toli ledger add <project> <KEY>... --state built|bundled|verified|released`), published as
+`queue.ledger`; `pick --title/--brief` and `delegate` refuse a ticket key in any machine's ledger (`not placed: <KEY>
+is in <m>'s release ledger: released in <r>`), verify work only once the key is verified or released, and `--force`
+places it anyway. A work finder asks `bin/toli ledger check <KEY>...` before writing a brief
+([fleet.md](fleet.md#release-ledgers)).
 
 **A full machine.** A lead whose machine cannot take more (builds killed for memory, a long job running) says so:
 `bin/toli lead full --reason "<why>" [--until 30m|2h|<ISO time>]`, ended by `--until` or `bin/toli lead full

@@ -129,3 +129,36 @@ export function wantsHelp(argv: readonly string[]): boolean {
     const end = argv.indexOf("--");
     return (end === -1 ? argv : argv.slice(0, end)).some((word) => word === "--help" || word === "-h");
 }
+
+/** `usage`'s entries (the CLI's USAGE, src/main.ts): each command line with its indented continuation lines. */
+function usageEntries(usage: string): string[] {
+    return usage
+        .split("\n")
+        .slice(2)
+        .reduce<string[]>((entries, line) => {
+            if (/^ {2}\S/.test(line)) entries.push(line);
+            else if (entries.length > 0) entries[entries.length - 1] += `\n${line}`;
+            return entries;
+        }, []);
+}
+
+const escapeRegex = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * `<command> ... --help` (or `-h`) anywhere before a bare `--`: its entries of `usage`, narrowed to the entries naming
+ * `sub` (its first positional) when any do; a command `usage` does not list (`remote`) gets the whole of it.
+ */
+export function commandUsage(usage: string, command: string, sub: string | undefined): string {
+    const own = usageEntries(usage).filter((entry) => entry.startsWith(`  ${command} `) || entry === `  ${command}`);
+    if (own.length === 0) return usage;
+    const named =
+        sub === undefined
+            ? []
+            : own.filter((entry) =>
+                  new RegExp(`(?:^ {2}${escapeRegex(command)} |\\| )${escapeRegex(sub)}(?=[ |\\]]|$)`, "m").test(entry),
+              );
+    const chosen = named.length > 0 ? named : own;
+    const only = chosen.length === 1 ? (chosen[0] as string) : undefined;
+    if (only !== undefined && !only.includes("\n")) return `usage: bin/toli ${only.trimStart()}`;
+    return `usage: bin/toli ${command} [args]\n\n${chosen.join("\n")}`;
+}
