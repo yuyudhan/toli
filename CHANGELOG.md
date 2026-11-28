@@ -8,6 +8,13 @@ one. See docs/releasing.md.
 
 ### Added
 
+- omp's auth broker going down no longer burns runs (T3820, docs/sardars.md "Auth broker down"): an omp that stops at
+  startup with `Auth broker at <host:port> unreachable` is classed broker-down in headless lead turns, scheduled job
+  runs and `bin/toli spawn` runs, is not counted as a turn, result or failed run, and is retried after one shared
+  backoff per machine (30 seconds, doubling, at most 10 minutes; `state/broker-down.json`). The tick posts one
+  `broker down on <machine>` inbox item per outage, forwarded to the coordinator. A lead service had retried a failed
+  turn every 45 seconds for hours and a nightly job had failed every run.
+
 - Scheduled job runs and headless lead turns carry one more rule (T3781): never answer, approve or say yes, by
   `bin/toli talk`, `bin/toli task answer`, `bin/toli delegate` or any other message, to a question that needs the
   user's word (a push, merge, PR or release without a standing grant, anything destructive or that discards

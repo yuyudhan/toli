@@ -5,6 +5,7 @@ import { paths } from "../core/paths.ts";
 import { tryPidLock } from "../core/pid-lock.ts";
 import { now, out, pidAlive, readJson, ToliError } from "../core/util.ts";
 import { alertLowBattery } from "../fleet/battery.ts";
+import { alertBrokerDown } from "../fleet/broker-alert.ts";
 import { resumeDevStacksWhenIdle } from "../fleet/build-slots.ts";
 import { noticeCapacityEdits } from "../fleet/capacity-log.ts";
 import { onOutboxDelivered } from "../fleet/delegate.ts";
@@ -17,6 +18,7 @@ import { keepSccache } from "../fleet/sccache-keep.ts";
 import { alertSessionMemory } from "../fleet/session-memory.ts";
 import { alertSilentSession } from "../fleet/silent-alert.ts";
 import { stopOrphanedGates } from "../forge/gate-owner.ts";
+import { brokerText, brokerWait } from "../harness/broker.ts";
 import { choiceText } from "../harness/models.ts";
 import { runHook } from "../helpers/local.ts";
 import { reportUnpostedRuns } from "../jawans/adopt.ts";
@@ -179,8 +181,8 @@ function failStaleRuns(): string[] {
  * Claim and run every job due on this machine, each in its own headless omp, and wait for all of them.
  * Claiming goes through beginJob's lock, so a job another runner already claimed is skipped, never run twice. A job
  * whose model is paused by a rate/usage limit is skipped, its window kept for one run after the reset. While a disk
- * hold or a fleet reboot's dispatch pause holds new jobs (src/fleet/dispatch-pause.ts) none starts; each stays due
- * until the pause lifts.
+ * hold or a fleet reboot's dispatch pause holds new jobs (src/fleet/dispatch-pause.ts), or omp's auth broker is down
+ * and backed off (src/harness/broker.ts), none starts; each stays due until that ends.
  */
 async function runDueJobs(origin: string): Promise<void> {
     const at = now();
@@ -189,6 +191,13 @@ async function runDueJobs(origin: string): Promise<void> {
     const pause = jobsPause();
     if (pause !== null) {
         if (due.length > 0) log(`due jobs not started: ${due.map((job) => job.name).join(", ")}: ${pause.text}`);
+        return;
+    }
+    // omp's auth broker is down (src/harness/broker.ts): no job starts before its backoff ends; each stays due.
+    const broker = brokerWait(at);
+    if (broker !== null) {
+        if (due.length > 0)
+            log(`due jobs not started: ${due.map((job) => job.name).join(", ")}: ${brokerText(broker, at)}`);
         return;
     }
     const runs = due.map(async (job) => {
@@ -278,6 +287,8 @@ export async function tick(): Promise<void> {
     logStep("session memory check failed", alertSessionMemory);
     // A machine the others depend on, low on battery and discharging, alerts every 15 min until plugged in (battery.ts).
     logStep("battery check failed", alertLowBattery);
+    // omp's auth broker down on this machine: one alert per outage, forwarded to the coordinator (broker-alert.ts).
+    logStep("broker check failed", alertBrokerDown);
     try {
         const fleet = await runDueFleetCheck();
         if (fleet) log(fleet);

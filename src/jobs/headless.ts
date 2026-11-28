@@ -7,6 +7,7 @@ import { adoptLoginEnv } from "../core/login-env.ts";
 import { paths } from "../core/paths.ts";
 import { now, runCombined, ToliError, warn } from "../core/util.ts";
 import { registerRun, removeRun, stallMinutes } from "../fleet/resources.ts";
+import { brokerText, noteOmpRun } from "../harness/broker.ts";
 import { choiceText } from "../harness/models.ts";
 import { headlessOmpArgs } from "../harness/omp-args.ts";
 import { sessionFile } from "../jawans/launch.ts";
@@ -14,7 +15,7 @@ import { briefStallMinutes, stallText, watchStall } from "../jawans/progress.ts"
 import { runMinuteMs } from "../jawans/runs.ts";
 import { HARNESS_STOP_GRACE_MS, type StopRoot, stopTree } from "../jawans/stop.ts";
 import { loadRetention } from "../records/prune.ts";
-import { type BegunRun, finishJob, type JobConfig, loadJobState } from "./jobs.ts";
+import { type BegunRun, finishJob, type JobConfig, loadJobState, releaseJob } from "./jobs.ts";
 import { attemptWithinLimits, jobModel, type Outcome } from "./limit-pause.ts";
 
 /** A headless run's deadline when its job in config/jobs.json sets no `maxMinutes`. */
@@ -37,7 +38,9 @@ export function jobMaxMinutes(job: JobConfig): number | null {
  * prompt's `Stall:` header line (src/jawans/progress.ts).
  * A run stopped by a rate or usage limit retries once on a lower allowed tier (never waiting: the tick runs every
  * minute) within the same deadline; a limit that names a later reset also pauses the model's due jobs until then
- * (limitPauseFor). If the agent never called `job finish`, record its captured output.
+ * (limitPauseFor). One omp could not start because its auth broker is down is no run: it is released (releaseJob),
+ * the job stays due, and the tick starts it once the broker backoff ends (src/harness/broker.ts). If the agent never
+ * called `job finish`, record its captured output.
  */
 export async function runHeadless(job: JobConfig, begun: BegunRun): Promise<string> {
     const name = job.name;
@@ -113,6 +116,13 @@ export async function runHeadless(job: JobConfig, begun: BegunRun): Promise<stri
         ({ result, model, fallback } = await attemptWithinLimits(job, choice, attempt));
     } finally {
         removeRun(begun.runId);
+    }
+    // omp stopped at startup because its auth broker is down: no run, the window stays due for the broker's return.
+    const broker = timedOut || stalled ? null : noteOmpRun(result.output, result.code);
+    if (broker !== null && loadJobState()[name]?.running?.runId === begun.runId) {
+        rmSync(sessionDir, { recursive: true, force: true });
+        releaseJob(name, begun.runId);
+        return `job ${name} ${begun.runId}: not run: ${brokerText(broker)}; the job stays due`;
     }
     if (timedOut) fallback += `; stopped: timed out after ${maxMinutes} min (maxMinutes in config/jobs.json)`;
     else if (stalled) fallback += `; stopped: ${stallText(stall)}`;

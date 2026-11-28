@@ -112,6 +112,15 @@ the job runs once to catch up and carries on as usual; a run on the model that g
 `bin/toli job run <name>` always runs. The run that hit the limit still posts its failed result, and a limit that
 names no reset pauses nothing: the next due run tries again.
 
+## Auth broker down
+
+A headless run whose omp stops at startup because its auth broker is unreachable (`Auth broker at <host:port>
+unreachable`) is not a run: it posts no result, its claim is released and the job stays due. Until the shared
+broker backoff ends (30 seconds, doubling with each failure in a row, at most 10 minutes, in `state/broker-down.json`)
+the tick starts no job and logs `due jobs not started: <names>: auth broker unreachable ...`; the job health sweep
+names the outage as what holds an overdue job. The first omp run that gets past startup ends the outage. The tick
+posts one `broker down on <machine>` inbox item per outage ([sardars.md](sardars.md#auth-broker-down)).
+
 ## Results reach you
 
 On the same minute, `bin/toli wake` picks up new job results and inbox items, and the harness brings them into the

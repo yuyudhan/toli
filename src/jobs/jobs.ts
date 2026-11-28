@@ -45,7 +45,8 @@ export type JobConfig = {
     createdAt: string;
 };
 
-export type RunningRun = { runId: string; via: Via; startedAt: string };
+/** `previousRun`: the job's lastRun before this claim, restored when the run is released (releaseJob). */
+export type RunningRun = { runId: string; via: Via; startedAt: string; previousRun?: string };
 
 export type JobState = {
     lastRun?: string;
@@ -145,7 +146,12 @@ export function beginJob(name: string, via: Via): BegunRun {
             );
         }
         const id = newRunId(at);
-        jobState.running = { runId: id, via, startedAt: at.toISOString() };
+        jobState.running = {
+            runId: id,
+            via,
+            startedAt: at.toISOString(),
+            ...(jobState.lastRun === undefined ? {} : { previousRun: jobState.lastRun }),
+        };
         jobState.lastRun = at.toISOString();
         noteCron(job, jobState, at);
         return id;
@@ -194,6 +200,21 @@ export function finishJob(name: string, runId: string, body: string, status: Run
         deliverOutbox(machine);
     }
     return path;
+}
+
+/**
+ * Give back a claimed run that never started (omp's auth broker was down: src/harness/broker.ts): no result, nothing
+ * recorded as run, and the schedule window it consumed is due again.
+ */
+export function releaseJob(name: string, runId: string): void {
+    updateJobState((state) => {
+        const jobState = state[name];
+        const running = jobState?.running;
+        if (!jobState || running?.runId !== runId) return;
+        delete jobState.running;
+        if (running.previousRun === undefined) delete jobState.lastRun;
+        else jobState.lastRun = running.previousRun;
+    });
 }
 
 function add(argv: string[]): void {

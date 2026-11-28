@@ -5,6 +5,7 @@ import { fleetMachine, loadMachine } from "../core/config.ts";
 import { localTime, parseCron } from "../core/cron.ts";
 import { now } from "../core/util.ts";
 import { jobsPause } from "../fleet/dispatch-pause.ts";
+import { brokerText, brokerWait } from "../harness/broker.ts";
 import { BUILTIN_PROJECT } from "../projects/builtin.ts";
 import { loadProjects } from "../projects/projects.ts";
 import { type JobConfig, loadJobState, loadJobs } from "./jobs.ts";
@@ -63,6 +64,8 @@ function missingReason(job: JobConfig, here: string, projects: ReadonlySet<strin
 function heldBy(job: JobConfig, at: Date): string | null {
     const pause = jobsPause();
     if (pause !== null) return pause.text;
+    const broker = brokerWait(at);
+    if (broker !== null) return brokerText(broker, at);
     const limit = limitPauseFor(job, at);
     return limit === null ? null : `its model's limit resets ${localTime(new Date(limit.until))}`;
 }

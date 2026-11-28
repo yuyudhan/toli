@@ -7,6 +7,7 @@ import { adoptLoginEnv } from "../core/login-env.ts";
 import { paths } from "../core/paths.ts";
 import { addressName } from "../core/persona.ts";
 import { now, withLock, writeJsonAtomic } from "../core/util.ts";
+import { type BrokerOutage, noteOmpRun } from "../harness/broker.ts";
 import { leadGuidance, userWordRule } from "../harness/guidance.ts";
 import { harnessConfig } from "../harness/harness.ts";
 import { resolveModel } from "../harness/models.ts";
@@ -129,16 +130,20 @@ async function runOmp(claim: Claim, resume: string | null): Promise<{ code: numb
     return { code, output: await Bun.file(paths.leadLog()).slice(start).text() };
 }
 
+/** How a turn ended: omp's exit code, and the broker outage when omp stopped at startup on its auth broker. */
+export type TurnEnd = { code: number; broker: BrokerOutage | null };
+
 /**
- * Run the claimed turn; resolves to omp's exit code. A conversation omp cannot resume because the model it is pinned
- * to is gone (`SessionModelRestoreError`) would fail every turn, so it is moved to state/lead/sessions/retired/ and the
- * same wake runs at once in a fresh conversation on the configured model.
+ * Run the claimed turn. A conversation omp cannot resume because the model it is pinned to is gone
+ * (`SessionModelRestoreError`) would fail every turn, so it is moved to state/lead/sessions/retired/ and the same wake
+ * runs at once in a fresh conversation on the configured model. An omp that stopped because its auth broker is
+ * unreachable is recorded as broker-down (src/harness/broker.ts), not as a failed turn.
  */
-export async function runTurn(claim: Claim): Promise<number> {
+export async function runTurn(claim: Claim): Promise<TurnEnd> {
     const first = await runOmp(claim, claim.resume);
-    if (first.code === 0 || claim.resume === null) return first.code;
-    const pinned = MODEL_RESTORE_FAILURE.exec(first.output)?.[1];
-    if (pinned === undefined) return first.code;
+    const pinned =
+        first.code === 0 || claim.resume === null ? undefined : MODEL_RESTORE_FAILURE.exec(first.output)?.[1];
+    if (pinned === undefined || claim.resume === null) return ended(first);
     const retired = join(paths.leadSessionsDir(), "retired");
     mkdirSync(retired, { recursive: true });
     renameSync(claim.resume, join(retired, basename(claim.resume)));
@@ -146,5 +151,9 @@ export async function runTurn(claim: Claim): Promise<number> {
     logLine(
         `lead turn ${claim.turn}: ${claim.resume} is pinned to ${pinned}, which omp cannot restore; retired to ${retired}, starting a fresh lead conversation on ${model} with the pending wake`,
     );
-    return (await runOmp(claim, null)).code;
+    return ended(await runOmp(claim, null));
+}
+
+function ended(run: { code: number; output: string }): TurnEnd {
+    return { code: run.code, broker: noteOmpRun(run.output, run.code) };
 }

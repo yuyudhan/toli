@@ -124,6 +124,22 @@ every run. A `lead run` on the working tree (`TOLI_DEV=1`) has no snapshot and n
 
 Because the conversation is resumed, not restarted, it remembers every earlier turn, whoever drove it.
 
+### Auth broker down
+
+omp can be set up to fetch its credentials from an auth broker; while the broker does not answer, every omp start
+fails at once with `Auth broker at <host:port> unreachable`. toli classes that failure as broker-down wherever it
+starts omp on its own, and treats it as no run at all: a headless lead turn is not counted (`turns` and `lastExit` in
+`state/lead/state.json` stay) and its wake stays in `state/lead/pending.md`; a scheduled job's run is released, with
+no result, and the job stays due ([jobs.md](jobs.md#auth-broker-down)); a `bin/toli spawn` run's supervisor starts the
+harness again in the same run, never failing, resuming or re-dispatching it, so no `capacity.autoResume` or
+re-dispatch is spent. All three share one backoff per machine, kept in `state/broker-down.json`: 30 seconds after the
+first failure, doubling with each one after, at most 10 minutes (the same schedule as unreachable fleet hosts), and
+no lead turn or job starts omp before it ends. The first omp run that gets past startup clears the record.
+
+While the outage lasts, the minute tick posts one inbox item, `broker down on <machine>`, forwarded to the coordinator
+on a worker, and never repeats it; the next outage, after a run got through, alerts again. Bringing the broker back
+(or the machine and tunnel it runs on) is the user's call; toli never falls back to other credentials.
+
 ### A Sardar session that grows too big
 
 An interactive session left open for days keeps its whole conversation in memory, and a machine that runs out ends

@@ -215,6 +215,8 @@ export const paths = {
     networkFault: () => join(repoRoot(), "state", "network-fault.json"),
     /** When jawan starts were held for a model API host that did not resolve, and when they were let go again. */
     networkLog: () => join(repoRoot(), "logs", "network.log"),
+    /** omp's auth broker outage: failures in a row, the next try, and whether it was alerted (src/harness/broker.ts). */
+    brokerOutage: () => join(repoRoot(), "state", "broker-down.json"),
     logsDir: () => join(repoRoot(), "logs"),
     tickLog: () => join(repoRoot(), "logs", "tick.log"),
     /** When the scheduler last started a tick, written first thing by each one (src/setup/service-health.ts). */

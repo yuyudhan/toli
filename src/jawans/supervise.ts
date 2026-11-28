@@ -6,6 +6,8 @@
 // capacity.stallMinutes, src/jawans/progress.ts), hits its explicit limit without a report, or stops on a rate/usage
 // limit is resumed: the same omp session continues (`omp --resume`), up to capacity.autoResume times per chain. One
 // that ends on a network fault is requeued the same way, to start once the network is back (src/jawans/network.ts).
+// A harness that stops at startup because omp's auth broker is unreachable is started again in the same run after the
+// shared broker backoff, never counted as a run (src/harness/broker.ts).
 // When a harness exits, the automation browsers its run left open are closed (src/jawans/browsers.ts); when the run
 // ends without a continuation, the gates it started or joined that no live jawan waits on are stopped
 // (src/forge/gate-owner.ts). The freed slot starts the oldest queued run.
@@ -27,7 +29,8 @@ import { isLiveStack } from "../projects/projects.ts";
 import { loadBacklog } from "../records/backlog.ts";
 import { addInboxItem } from "../records/inbox.ts";
 import { runTaskEnd } from "../records/task-end.ts";
-import { type Attempt, type ChildExit, KILL_GRACE_MINUTES, outliveSignals, runAttempt } from "./attempt.ts";
+import { type Attempt, type ChildExit, KILL_GRACE_MINUTES, outliveSignals } from "./attempt.ts";
+import { attemptPastBroker, waitUnlessKilled } from "./broker-retry.ts";
 import { autoResume } from "./continue.ts";
 import { LIMIT_STOP, signalDeathText } from "./death.ts";
 import { ensureNodePreloadStub, jawanEnv, machineFakeVideoFile } from "./env.ts";
@@ -144,19 +147,6 @@ export function drainQueue(options: { diskKept?: boolean } = {}): string[] {
     ];
 }
 
-/** How often a supervisor waiting out a limit checks whether the run was killed meanwhile. */
-const WAIT_POLL_MS = 5000;
-
-/** Wait `minutes` run-minutes, returning false early when the run is killed meanwhile. */
-async function waitUnlessKilled(id: string, minutes: number, minuteMs: number): Promise<boolean> {
-    const until = Date.now() + minutes * minuteMs;
-    while (Date.now() < until) {
-        if (loadRun(id).status === "killed") return false;
-        await Bun.sleep(Math.min(WAIT_POLL_MS, minuteMs, until - Date.now()));
-    }
-    return loadRun(id).status !== "killed";
-}
-
 /** The brief with its Deadline section replaced by one starting now, for the retry after a limit. */
 function refreshDeadline(briefPath: string, maxMinutes: number | null, minuteMs: number): void {
     if (maxMinutes === null) return;
@@ -168,8 +158,8 @@ function refreshDeadline(briefPath: string, maxMinutes: number | null, minuteMs:
 
 /**
  * After an attempt that stopped on a rate or usage limit, retry once per limitPlan (src/harness/models.ts): on the
- * configured alternative or the next allowed lower tier, or on the same model after the reset. The decision goes into
- * the log and the run record. Returns the retry's attempt, or null when there is none.
+ * configured alternative or the next allowed lower tier, or on the same model after the reset, as attempt `attempt`.
+ * The decision goes into the log and the run record. Returns the retry's attempt, or null when there is none.
  */
 async function retryAfterLimit(
     id: string,
@@ -177,6 +167,7 @@ async function retryAfterLimit(
     env: NodeJS.ProcessEnv,
     logFd: number,
     minuteMs: number,
+    attempt: number,
 ): Promise<Attempt | null> {
     const run = loadRun(id);
     if (run.status === "killed" || first.timedOut || first.stalled || first.exit.error !== null) return null;
@@ -223,7 +214,7 @@ async function retryAfterLimit(
     });
     if (waitMinutes > 0 && !(await waitUnlessKilled(id, waitMinutes, minuteMs))) return null;
     refreshDeadline(run.briefPath, run.maxMinutes, minuteMs);
-    return await runAttempt(id, env, logFd, minuteMs, 2);
+    return (await attemptPastBroker(id, env, logFd, minuteMs, attempt)).last;
 }
 
 /** A run that ends on a task already done or dropped (the jawan closed it itself) runs the task-end hook once more. */
@@ -274,10 +265,10 @@ export async function superviseRun(id: string): Promise<void> {
     const minuteMs = runMinuteMs();
     const outlive = outliveSignals(id);
     try {
-        const first = await runAttempt(id, env, logFd, minuteMs, 1);
-        let last = first;
+        const first = await attemptPastBroker(id, env, logFd, minuteMs, 1);
+        let last = first.last;
         try {
-            last = (await retryAfterLimit(id, first, env, logFd, minuteMs)) ?? first;
+            last = (await retryAfterLimit(id, first.last, env, logFd, minuteMs, first.number + 1)) ?? first.last;
         } catch (error) {
             warn(`limit fallback of ${id} failed: ${error instanceof Error ? error.message : String(error)}`);
         }

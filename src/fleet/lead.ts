@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { Args } from "../core/args.ts";
 import { codeRoot, paths } from "../core/paths.ts";
 import { now, out, printJson, readJson, ToliError, withLock, writeJsonAtomic, writeTextAtomic } from "../core/util.ts";
+import { brokerText, brokerWait } from "../harness/broker.ts";
 import { liveSession } from "../harness/session.ts";
 import { sessionFile } from "../jawans/launch.ts";
 import { receivingNow } from "../peer/receiving.ts";
@@ -29,7 +30,7 @@ import {
     standingRestart,
     turnPid,
 } from "./lead-state.ts";
-import { type Claim, logLine, machineName, runTurn } from "./lead-turn.ts";
+import { type Claim, logLine, machineName, runTurn, type TurnEnd } from "./lead-turn.ts";
 import { balancePass } from "./queues.ts";
 import { railCommand } from "./rail.ts";
 
@@ -62,6 +63,8 @@ function claimTurn(): Claim | null {
         if (standingRestart(now()) !== null) return null;
         // A peer's batch is being applied: wait until it is all in, so it wakes this lead once.
         if (receivingNow()) return null;
+        // omp's auth broker is down: no omp start until its backoff ends, and the wake items stay where they are.
+        if (brokerWait() !== null) return null;
         const state = readLeadState();
         const dispatch = machineDispatch();
         // Read before taking: an invalid setting or persona fails this pass without consuming any item.
@@ -77,19 +80,23 @@ function claimTurn(): Claim | null {
     });
 }
 
-/** Close the turn record; a successful turn consumed the pending text, a failed one leaves it for the next pass. */
-function finishTurn(code: number): void {
+/**
+ * Close the turn record; a successful turn consumed the pending text, a failed one leaves it for the next pass. A turn
+ * omp could not start for its auth broker is no turn: it is not counted, and its wake waits for the broker.
+ */
+function finishTurn(end: TurnEnd): void {
     withLock(leadLock(), () => {
         const state = readLeadState();
+        const counted = end.broker === null;
         writeJsonAtomic(paths.leadState(), {
-            lastTurnAt: now().toISOString(),
-            lastExit: code,
-            turns: state.turns + 1,
+            lastTurnAt: counted ? now().toISOString() : state.lastTurnAt,
+            lastExit: counted ? end.code : state.lastExit,
+            turns: counted ? state.turns + 1 : state.turns,
             sessionFile: sessionFile(paths.leadSessionsDir()),
             pid: null,
             ompPid: null,
         } satisfies LeadState);
-        if (code === 0) rmSync(paths.leadPending(), { force: true });
+        if (end.code === 0) rmSync(paths.leadPending(), { force: true });
     });
 }
 
@@ -97,15 +104,17 @@ function finishTurn(code: number): void {
 async function headlessPass(): Promise<string | null> {
     const claim = claimTurn();
     if (claim === null) return null;
-    let code = 1;
+    let end: TurnEnd = { code: 1, broker: null };
     try {
-        code = await runTurn(claim);
+        end = await runTurn(claim);
     } finally {
-        finishTurn(code);
+        finishTurn(end);
     }
-    return code === 0
+    if (end.broker !== null)
+        return `lead turn ${claim.turn} not run: ${brokerText(end.broker)}; its wake stays in ${paths.leadPending()}`;
+    return end.code === 0
         ? `lead turn ${claim.turn} done`
-        : `lead turn ${claim.turn} exited ${code}; its wake stays in ${paths.leadPending()} for the next pass`;
+        : `lead turn ${claim.turn} exited ${end.code}; its wake stays in ${paths.leadPending()} for the next pass`;
 }
 
 function errorText(error: unknown): string {
