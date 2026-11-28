@@ -184,6 +184,11 @@ one. See docs/releasing.md.
 
 ### Fixed
 
+- `bin/toli workspace prepare T<n> --same-branch` and `--reset` no longer remove a task's existing worktree (T3885):
+  they refuse, naming it, while it exists, clean or dirty, and only `bin/toli workspace prune` removes a task worktree
+  once its task is finished. A pin had run `git worktree remove` on a worktree holding a jawan's uncommitted fix that
+  toli's own check missed; only git's dirty-tree check kept it.
+
 - `bin/toli lead status` no longer reads as a dead lead while an interactive session works (T3881): its turn count
   and time are the service's headless turns only (`last headless turn: ... (N headless turns)`; `--json`
   `lastHeadlessTurnAt`, `lastHeadlessExit`, `headlessTurns`, renamed from `lastTurnAt`, `lastExit`, `turns`), and two

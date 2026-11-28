@@ -53,11 +53,31 @@ describe("a task pinned to the clone on a per-task project", () => {
         box.git(worktree, ["commit", "-m", "api"]);
         const refused = box.toli(["workspace", "prepare", "T1", "--same-branch"]);
         expect(refused.code).toBe(1);
-        expect(refused.stderr).toContain("1 commit on toli/m1/T1-release-train not on nightly");
+        expect(refused.stderr).toContain(`its worktree ${worktree} exists`);
         expect(existsSync(worktree)).toBe(true);
         expect(box.toli(["workspace", "prepare", "T1", "--same-branch", "--reset"]).stderr).toContain(
             "--same-branch and --reset",
         );
+    });
+
+    // T3885: a pin ran `git worktree remove` on an existing task worktree; only git's dirty check kept a jawan's fix.
+    test.each([
+        ["clean", false],
+        ["dirty", true],
+    ])("refuses to pin a task whose %s worktree exists, keeping the worktree and its files", (_, dirty) => {
+        const { box } = trainProject("Release train");
+        box.ok(["workspace", "prepare", "T1"]);
+        const worktree = join(box.root, "projects", ".worktrees", "app", "T1");
+        if (dirty) writeFileSync(join(worktree, "fix.txt"), "fix\n");
+        // Off its task branch too: toli's own dirty check only looked at a worktree on the task branch.
+        box.git(worktree, ["switch", "--quiet", "--detach"]);
+        const refused = box.toli(["workspace", "prepare", "T1", "--same-branch"]);
+        expect(refused.code).toBe(1);
+        expect(refused.stderr).toContain(
+            `refusing to move T1 off its worktree-per-task workspace: its worktree ${worktree} exists`,
+        );
+        expect(existsSync(worktree)).toBe(true);
+        expect(existsSync(join(worktree, "fix.txt"))).toBe(dirty);
     });
 });
 

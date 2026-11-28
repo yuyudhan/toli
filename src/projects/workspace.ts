@@ -190,24 +190,24 @@ function recordedWork(clone: string, recorded: TaskWorkspace): string | null {
 }
 
 /**
- * Under the project's workspace lock: forget the task's recorded workspace (removing its worktree), refused while it
- * holds the task's own work.
+ * Under the project's workspace lock: forget the task's recorded workspace, refused while it holds the task's own work
+ * or while its task worktree still exists, clean or dirty (T3885): only `workspace prune` removes a task worktree, once
+ * its task is finished.
  */
 function forgetRecorded(project: Project, task: Task, clone: string, recorded: TaskWorkspace): void {
+    if (recorded.strategy === "worktree-per-task" && existsSync(recorded.path))
+        throw new ToliError(
+            `refusing to move ${task.id} off its worktree-per-task workspace: its worktree ${recorded.path} exists ` +
+                `and toli never removes an unfinished task's worktree. Land its work from there ` +
+                `(bin/toli commit|push ${project.name} --task ${task.id}); bin/toli workspace prune removes it once ` +
+                `${task.id} is done, or ask ${addressName()}.`,
+        );
     const work = recordedWork(clone, recorded);
     if (work !== null)
         throw new ToliError(
             `refusing to move ${task.id} off its ${recorded.strategy} workspace: ${work}. Land that work from there ` +
                 `(bin/toli commit|push ${project.name} --task ${task.id}) or ask ${addressName()}.`,
         );
-    if (recorded.strategy === "worktree-per-task" && existsSync(recorded.path)) {
-        // No --force: git refuses a worktree that gained files since the check.
-        const removed = git(clone, ["worktree", "remove", recorded.path]);
-        if (removed.code !== 0)
-            throw new ToliError(
-                `git worktree remove ${recorded.path} failed: ${(removed.stderr || removed.stdout).trim()}`,
-            );
-    }
     updateTask(task.id, (entry) => {
         delete entry.workspace;
     });

@@ -94,6 +94,18 @@ describe("workspace prepare --reset", () => {
         expect(box.ok(["workspace", "prepare", "T1"])).toContain(`branch-per-task: ${clone} on toli/m1/T1-build-api`);
     });
 
+    test("refuses while the recorded task worktree exists, clean, and keeps it (T3885)", () => {
+        const { box } = project("worktree-per-task", "Build API");
+        box.ok(["task", "start", "T1"]);
+        box.ok(["workspace", "prepare", "T1"]);
+        box.ok(["project", "set", "app", "--workspace", "same-branch", "--keep"]);
+        const worktree = join(box.root, "projects", ".worktrees", "app", "T1");
+        const refused = box.toli(["workspace", "prepare", "T1", "--reset"]);
+        expect(refused.code).toBe(1);
+        expect(refused.stderr).toContain(`its worktree ${worktree} exists`);
+        expect(existsSync(worktree)).toBe(true);
+    });
+
     // T1904: a jawan toggled its worktree project to same-branch to push; a task prepared meanwhile landed on the clone.
     test("refuses to prepare a new task while a per-task project is toggled to same-branch under a live task", () => {
         const { box, clone } = project("worktree-per-task", "Build API", "Draft docs");

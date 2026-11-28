@@ -114,8 +114,8 @@ toli itself never uses worktrees.
   project's workspace lock), so a prepare never mixes the old strategy and the new one.
   `bin/toli workspace prepare T<n> --reset` re-derives a live task's workspace from the project's current strategy
   when it was recorded under another one; it refuses while the recorded task branch holds commits its base lacks or
-  uncommitted changes, leaves the clone's files as they are, and removes a recorded worktree only when git finds it
-  clean.
+  uncommitted changes, or while the task's recorded worktree still exists, clean or dirty (only `workspace prune`
+  removes a task worktree, once the task is finished), and leaves the clone's files as they are.
   `bin/toli workspace prepare T<n> --rebase-to <branch> --new-branch` rebuilds a task's work onto another base
   (a new nightly the old branch cannot catch up with) without a new task: it replays the task branch's commits its
   recorded base lacks onto `<branch>` (fetched from origin first) in git's object store, keeping authors and
@@ -137,8 +137,9 @@ toli itself never uses worktrees.
   `--branch` (a nightly or release branch) while every other task gets its own task branch.
   `bin/toli workspace prepare T<n> --same-branch` (on the user's word) pins that task to the clone, whatever the
   strategy and the task's status; spawn prepares it there, and `bin/toli commit <p> --task T<n>` commits there with
-  the fixed-branch check. Pinning refuses while the task's own worktree or task branch holds unlanded work, and
-  removes a clean worktree; `workspace prepare T<n> --reset` drops the pin. So the other tasks start from the
+  the fixed-branch check. Pinning refuses while the task's own task branch holds unlanded work or its worktree still
+  exists, clean or dirty (toli never removes an unfinished task's worktree; `workspace prune` does once the task is
+  finished); `workspace prepare T<n> --reset` drops the pin. So the other tasks start from the
   mainline rather than the release branch, `bin/toli project set <p> --base-branch main` names the branch task
   branches start from and PR/MRs target (the name as on origin, never `origin/main`); `--base-branch none` goes back
   to `--branch`. A task keeps the base it was prepared from.
