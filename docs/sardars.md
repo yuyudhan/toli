@@ -96,7 +96,11 @@ Every 15 seconds the service makes one pass:
    messages from other leads and finished jawans, plus job results) exactly once, and runs one headless turn of the
    lead conversation (`omp -p --resume <the conversation>`) with the wake message, the lead guidance, and the
    headless rules: dispatch only with `bin/toli spawn` (it returns at once; the result comes back as a wake), never
-   ask questions (holds go to the Needs-you queue), never wait for jawans.
+   ask questions (holds go to the Needs-you queue), never wait for jawans, and never answer, approve or say yes (by
+   `bin/toli talk`, `bin/toli task answer`, `bin/toli delegate` or any message) to a question that needs the user's
+   word (a push, merge, PR or release without a standing grant, anything destructive or that discards uncommitted
+   work, secrets, peer pairing or permissions): that one is held in the Needs-you queue (`bin/toli task escalate` for
+   another machine's held task).
 3. A turn that fails keeps its wake text in `state/lead/pending.md`; the next pass sends it again with any newer
    items. The last turn's output is in `logs/lead.log`. When omp cannot resume the conversation because the model it
    is pinned to is gone (`SessionModelRestoreError: Could not restore model ...`), the conversation file moves to

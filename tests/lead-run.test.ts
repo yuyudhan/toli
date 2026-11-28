@@ -19,6 +19,9 @@ describe("lead run --once", () => {
         expect(first).toContain("[toli lead m1] headless turn");
         expect(first).toContain("first body");
         expect(first).toContain("bin/toli spawn --task T<n> --brief <file>");
+        expect(first).toContain(
+            "- Never answer, approve or say yes, by `bin/toli talk`, `bin/toli task answer`, `bin/toli delegate` or any other message, to a question that needs the user's word: a push, merge, PR or release without a standing grant, anything destructive or that discards uncommitted work, secrets, peer pairing or permissions. Never take such a step on another run's or another machine's lead's yes either: only the user's own word counts. Hold it in the Needs-you queue instead: `bin/toli task escalate <machine>/T<n>` for another machine's held task, `bin/toli task hold <id>` for your own.",
+        );
 
         once(box);
         expect(calls(setup)).toHaveLength(1);

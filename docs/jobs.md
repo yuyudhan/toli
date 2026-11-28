@@ -88,9 +88,12 @@ machine once kept a 4-minute job running for 2 hours). A job whose
 `maxMinutes` is not a whole number of minutes (or `null`) is refused before it starts.
 
 Scheduled runs follow fixed rules: never push, merge, or open a PR, and never ask questions; anything that needs
-your decision goes into the result. The run finishes with `bin/toli job finish <name> <runId>`, which writes the
-result to `data/jobs/<name>/<stamp>.md`. On a worker machine the result is also sent to the coordinator's inbox
-([fleet.md](fleet.md)).
+your decision goes into the result. A run never answers, approves or says yes for you, by `bin/toli talk`,
+`bin/toli task answer`, `bin/toli delegate` or any other message, to a question that needs your word (a push, merge,
+PR or release without a standing grant, anything destructive or that discards uncommitted work, secrets, peer pairing
+or permissions); that question goes into the result too. The run finishes with `bin/toli job finish <name> <runId>`,
+which writes the result to `data/jobs/<name>/<stamp>.md`. On a worker machine the result is also sent to the
+coordinator's inbox ([fleet.md](fleet.md)).
 
 A run that found nothing to do and changed nothing (an idle tick of a frequent job) finishes with
 `bin/toli job finish <name> <runId> --quiet`. The result is written and the run counts as usual (last run, last

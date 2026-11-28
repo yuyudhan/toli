@@ -18,8 +18,9 @@ import {
     writeTextAtomic,
 } from "../core/util.ts";
 import { parseOptionalTier, type Tier } from "../harness/models.ts";
-import { projectCheckout, requireKnownProject } from "../projects/builtin.ts";
+import { requireKnownProject } from "../projects/builtin.ts";
 import { deliverOutbox, queueOutbox } from "./outbox.ts";
+import { buildPrompt } from "./prompt.ts";
 import { resultSubcommands } from "./results.ts";
 import { nextRunAt, noteCron, OVERDUE_GRACE_MS, windowStart } from "./window.ts";
 
@@ -128,33 +129,6 @@ function newRunId(at: Date): string {
         .replace(/[-:]/g, "")
         .replace(/\.\d+Z$/, "Z");
     return `${compact}-${crypto.randomUUID().slice(0, 6)}`;
-}
-
-export function buildPrompt(job: JobConfig, runId: string, via: Via, machine: Machine): string {
-    const lines = [
-        `[toli job ${job.name} ${runId}]`,
-        `Scheduled toli job "${job.name}" on machine ${machine.name} (run ${runId}, via ${via}).`,
-        "",
-        "Rules for scheduled runs:",
-        "- Never push, merge, or open a PR. Never ask questions: nobody is watching this run.",
-        "- Put anything that needs the user's decision into the result instead of asking.",
-        job.shape === "scout"
-            ? "- This is a scout job: read and report only; do not edit files."
-            : '- If the work needs a commit, use `bin/toli commit <project> -m "..." -- <paths>` on the current branch only.',
-    ];
-    if (job.project) lines.push("", `Project: ${job.project} at ${projectCheckout(job.project)}`);
-    lines.push(
-        "",
-        "Job:",
-        job.prompt,
-        "",
-        `When done, pipe the final result (outcome, evidence, anything needing a decision) from ${paths.root()} into:`,
-        `bin/toli job finish ${job.name} ${runId} <<'EOF'`,
-        "<result>",
-        "EOF",
-        "If this run found nothing to do and changed nothing, add --quiet after the run id (never for a failure).",
-    );
-    return lines.join("\n");
 }
 
 /** Claim a run: marks it running with a fresh runId and consumes the current schedule window. */

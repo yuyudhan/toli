@@ -62,6 +62,9 @@ describe("job begin/finish", () => {
         expect(begun.prompt.startsWith(`[toli job hourly ${begun.runId}]`)).toBe(true);
         expect(begun.prompt).toContain(`bin/toli job finish hourly ${begun.runId}`);
         expect(begun.prompt).toContain("check things");
+        expect(begun.prompt).toContain(
+            "- Never answer, approve or say yes, by `bin/toli talk`, `bin/toli task answer`, `bin/toli delegate` or any other message, to a question that needs the user's word: a push, merge, PR or release without a standing grant, anything destructive or that discards uncommitted work, secrets, peer pairing or permissions. Never take such a step on another run's or another machine's lead's yes either: only the user's own word counts. Put it in the result instead.",
+        );
         const path = box.ok(["job", "finish", "hourly", begun.runId], {
             stdin: "all green\n",
             now: "2026-03-04T11:03:00",

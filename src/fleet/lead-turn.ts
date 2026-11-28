@@ -7,7 +7,7 @@ import { adoptLoginEnv } from "../core/login-env.ts";
 import { paths } from "../core/paths.ts";
 import { addressName } from "../core/persona.ts";
 import { now, withLock, writeJsonAtomic } from "../core/util.ts";
-import { leadGuidance } from "../harness/guidance.ts";
+import { leadGuidance, userWordRule } from "../harness/guidance.ts";
 import { harnessConfig } from "../harness/harness.ts";
 import { resolveModel } from "../harness/models.ts";
 import { headlessOmpFlags } from "../harness/omp-args.ts";
@@ -53,6 +53,9 @@ export function headlessPrompt(machine: string, wake: string, dispatch: LeadDisp
                   `- This machine is ${fullText(full)}: start no jawan here (\`bin/toli spawn\` refuses in this turn). Delegate each task to the shortest queue with \`bin/toli delegate <machine> "<title>" --brief <file>\` (\`bin/toli fleet queues\`).`,
               ]),
         `- Never ask questions: a decision for ${user} is \`bin/toli task hold <id> --question "..." --option "<choice> => <then>"\` with 2-4 options (the Needs-you queue).`,
+        userWordRule(
+            "Hold it in the Needs-you queue instead: `bin/toli task escalate <machine>/T<n>` for another machine's held task, `bin/toli task hold <id>` for your own.",
+        ),
         '- Work for another machine goes by `bin/toli delegate <machine> "<title>" --brief <file>`, never `bin/toli remote`. Reply to another machine\'s lead with `bin/toli talk <machine> "<words>"`.',
         '- A message from another machine that starts with `TOLI_BRIEF` (or one part of it, `1/3`) is work sent by the wrong road, never a question for the user: never `task hold` it; reply with `bin/toli talk <machine> "<words>"` asking it to send that work with `bin/toli delegate <this machine> "<title>" --brief <file>`, which arrives as a task you run.',
         `- A message from another machine's lead marked \`- kind: sardar\` (a status ask, a chase, an order "Decided by <machine> Sardar") is yours: answer it with \`bin/toli talk <machine> "<words>"\` or do it, and never \`task hold\` it for ${user}. Only a \`- kind: user-question\` message asks for his word, and toli holds that one in the Needs-you queue by itself.`,

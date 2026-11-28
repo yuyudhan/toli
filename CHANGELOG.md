@@ -8,6 +8,13 @@ one. See docs/releasing.md.
 
 ### Added
 
+- Scheduled job runs and headless lead turns carry one more rule (T3781): never answer, approve or say yes, by
+  `bin/toli talk`, `bin/toli task answer`, `bin/toli delegate` or any other message, to a question that needs the
+  user's word (a push, merge, PR or release without a standing grant, anything destructive or that discards
+  uncommitted work, secrets, peer pairing or permissions), nor take such a step on another run's or another machine's
+  lead's yes. A job puts it in its result; a lead turn holds it in the Needs-you queue. A scheduled run had said yes to
+  another machine's held question about resetting uncommitted files.
+
 - Jawan output is redacted before it is written (docs/redaction.md, T3476): secret-shaped values in what a jawan prints
   become `<redacted:rule>` (private key blocks, `Authorization` and bearer tokens, cookies, AWS, GitHub, GitLab, Slack
   and Discord webhook, Stripe, Google, npm, Atlassian, SendGrid, Hugging Face, Azure and `sk-` keys, JWTs,

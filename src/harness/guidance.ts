@@ -15,6 +15,14 @@ export const GENERIC_NAMES: Persona = {
 };
 
 /**
+ * The rule every unwatched run carries (scheduled jobs, headless lead turns): a question that needs the user's word
+ * is never answered for him, by any road; `instead` says where it goes in that run.
+ */
+export function userWordRule(instead: string): string {
+    return `- Never answer, approve or say yes, by \`bin/toli talk\`, \`bin/toli task answer\`, \`bin/toli delegate\` or any other message, to a question that needs the user's word: a push, merge, PR or release without a standing grant, anything destructive or that discards uncommitted work, secrets, peer pairing or permissions. Never take such a step on another run's or another machine's lead's yes either: only the user's own word counts. ${instead}`;
+}
+
+/**
  * The few rules a long lead chat tends to drift from, one bullet each. `forwardTo`: the coordinator a machine nobody
  * sits at (`attended: false`, docs/sardars.md "Machines nobody sits at") sends every question to; its rule replaces
  * the Needs-you one, as nobody here can answer.
