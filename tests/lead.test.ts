@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { stamp } from "../src/core/util.ts";
 import {
     type Launchctl,
     type LaunchctlOptions,
@@ -244,7 +245,7 @@ describe("lead run drains for a restart", () => {
 });
 
 describe("lead status and attach", () => {
-    test("status --json reports the service, conversation, last turn and pending wake", () => {
+    test("status --json reports the service, conversation, last headless turn and pending wake", () => {
         const setup = lead();
         const { box, sessions } = setup;
         const env = { TOLI_SCHEDULER: "crontab" };
@@ -256,9 +257,11 @@ describe("lead status and attach", () => {
             lacksNoEnvFile: false,
             interactivePid: null,
             sessionFile: null,
-            lastTurnAt: null,
-            lastExit: null,
-            turns: 0,
+            lastHeadlessTurnAt: null,
+            lastHeadlessExit: null,
+            headlessTurns: 0,
+            lastAckAt: null,
+            lastActivityAt: null,
             turnPid: null,
             pendingWake: false,
             silent: null,
@@ -268,12 +271,36 @@ describe("lead status and attach", () => {
         const status = JSON.parse(box.ok(["lead", "status", "--json"], { env })) as Record<string, unknown>;
         expect(status).toMatchObject({
             sessionFile: join(sessions, "conversation.jsonl"),
-            lastExit: 0,
-            turns: 1,
+            lastHeadlessExit: 0,
+            headlessTurns: 1,
             turnPid: null,
             pendingWake: false,
         });
-        expect(typeof status.lastTurnAt).toBe("string");
+        expect(typeof status.lastHeadlessTurnAt).toBe("string");
+        expect(status.lastActivityAt).toBe(status.lastHeadlessTurnAt);
+    });
+
+    test("an interactive ack after the last headless turn is the lead's last activity", () => {
+        const { box } = lead();
+        const env = { TOLI_SCHEDULER: "crontab" };
+        deliver(box, "message from m2", "hello");
+        once(box);
+        const turnAt = (JSON.parse(box.ok(["lead", "status", "--json"], { env })) as Record<string, unknown>)
+            .lastHeadlessTurnAt as string;
+        // A live session runs no headless turn; what it leaves is its acknowledgement of what it read.
+        const later = new Date(Date.parse(turnAt) + 60_000);
+        box.ok(["inbox", "ack", "--through", stamp(later)]);
+        const status = JSON.parse(box.ok(["lead", "status", "--json"], { env })) as Record<string, unknown>;
+        expect(status).toMatchObject({
+            headlessTurns: 1,
+            lastHeadlessTurnAt: turnAt,
+            lastAckAt: later.toISOString(),
+            lastActivityAt: later.toISOString(),
+        });
+        const text = box.ok(["lead", "status"], { env });
+        expect(text).toContain(`last headless turn: ${turnAt}, exit 0 (1 headless turn)\n`);
+        expect(text).toContain(`last ack: ${later.toISOString()}\n`);
+        expect(text).toContain(`last activity: ${later.toISOString()}\n`);
     });
 
     test("attach refuses a second interactive lead and points to talk", () => {

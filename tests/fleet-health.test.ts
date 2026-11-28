@@ -210,7 +210,7 @@ describe("fleet work", () => {
         expect(output).toContain(
             [
                 "m2",
-                "  lead: paltan:toli omp in tmux; service systemd installed, not running (/home/u/.config/systemd/user/toli-lead.service)",
+                "  lead: paltan:toli omp in tmux; service systemd installed, not running (/home/u/.config/systemd/user/toli-lead.service); last acted 20 min ago",
                 "    now: Waiting for 2 background jobs: A, B",
                 "  jawans running: 2",
                 "    T10 (gamma): (no task) [spawn j-1, 10 min ago]",
@@ -234,7 +234,7 @@ describe("fleet work", () => {
                         machine: "x",
                         local: false,
                         reachable: true,
-                        lead: { interactivePid: null, panes: [], activity: null, service: null },
+                        lead: { interactivePid: null, panes: [], activity: null, service: null, lastActivity: null },
                         jawans: [],
                         projects: [],
                     },

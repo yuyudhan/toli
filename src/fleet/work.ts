@@ -42,6 +42,8 @@ export type Lead = {
     /** What the harness's status line says it is doing. */
     activity: string | null;
     service: string | null;
+    /** `lead status`'s `last activity:`: its last headless turn or ack; null when none, or from a release without it. */
+    lastActivity: string | null;
 };
 
 /** A jawan running now: a `bin/toli spawn` run, or a native subagent recorded on an active task. */
@@ -101,11 +103,16 @@ export function paneActivity(text: string): string | null {
     return null;
 }
 
-/** `lead status`: the interactive pid and the service line. */
-function parseLeadStatus(text: string): Pick<Lead, "interactivePid" | "service"> {
+/** `lead status`: the interactive pid, the service line and the lead's last activity. */
+function parseLeadStatus(text: string): Pick<Lead, "interactivePid" | "service" | "lastActivity"> {
     const pid = /^interactive: pid (\d+)/m.exec(text);
     const service = /^service: (.*)$/m.exec(text);
-    return { interactivePid: pid === null ? null : Number(pid[1]), service: service?.[1]?.trim() ?? null };
+    const activity = /^last activity: (\S+)$/m.exec(text)?.[1];
+    return {
+        interactivePid: pid === null ? null : Number(pid[1]),
+        service: service?.[1]?.trim() ?? null,
+        lastActivity: activity === undefined || Number.isNaN(Date.parse(activity)) ? null : activity,
+    };
 }
 
 function parseJsonArray(text: string | null): unknown[] | null {
@@ -278,14 +285,15 @@ function ago(iso: string | null, at: number): string | null {
     return iso === null ? null : `${waited(at - Date.parse(iso))} ago`;
 }
 
-function leadLine(lead: Lead): string {
+function leadLine(lead: Lead, at: number): string {
     const session =
         lead.panes.length > 0
             ? `${lead.panes.join(", ")} in tmux`
             : lead.interactivePid === null
               ? "no interactive session"
               : `interactive pid ${lead.interactivePid}`;
-    return `lead: ${session}; service ${lead.service ?? "unknown"}${lead.activity === null ? "" : `\n    now: ${lead.activity}`}`;
+    const acted = lead.lastActivity === null ? "" : `; last acted ${ago(lead.lastActivity, at)}`;
+    return `lead: ${session}; service ${lead.service ?? "unknown"}${acted}${lead.activity === null ? "" : `\n    now: ${lead.activity}`}`;
 }
 
 function projectLine(project: ProjectWork, at: number): string {
@@ -309,7 +317,7 @@ export function workText(machines: MachineWork[], at: number = now().getTime()):
         const jawans = machine.jawans ?? [];
         const lines = [
             `${name}`,
-            `  ${leadLine(machine.lead ?? { interactivePid: null, panes: [], activity: null, service: null })}`,
+            `  ${leadLine(machine.lead ?? { interactivePid: null, panes: [], activity: null, service: null, lastActivity: null }, at)}`,
         ];
         lines.push(`  jawans running: ${jawans.length === 0 ? "none" : jawans.length}`);
         for (const jawan of jawans) {

@@ -48,6 +48,22 @@ export function ackedThrough(stream: AckStream): string {
     return mark(readJson<Acks>(paths.acks(), {}), stream);
 }
 
+/** A file stamp (2026-10-29T13-27-00-189Z) as the ISO time it encodes (2026-10-29T13:27:00.189Z). */
+export function stampIso(value: string): string {
+    return value.replace(/T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z$/, "T$1:$2:$3.$4Z");
+}
+
+/**
+ * The newest item a lead acknowledged (`inbox ack` / `job ack`, by a live session or a headless turn) as an ISO time,
+ * or null before any ack. A watermark is the stamp of the newest item covered, so this is when that item arrived: the
+ * ack itself came at or after it.
+ */
+export function lastAckAt(): string | null {
+    const acks = readJson<Acks>(paths.acks(), {});
+    const newest = [mark(acks, "inbox"), mark(acks, "jobs")].toSorted().at(-1) ?? "";
+    return newest === "" ? null : stampIso(newest);
+}
+
 /** Raise `stream`'s watermark to `stampValue`; a value that is not a stamp is never recorded (see `mark`). */
 export function ackThrough(stream: AckStream, stampValue: string): void {
     if (!isStamp(stampValue)) return;

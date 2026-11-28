@@ -108,6 +108,13 @@ Every 15 seconds the service makes one pass:
    (`harness.models.omp`, else omp's default), with a line in `logs/lead.log` saying so.
 4. Every `lead.balanceMinutes` (default 30) it compares queues across the fleet (below) and posts an offer or an ask.
 
+`bin/toli lead status` shows the service, the interactive session's pid, the conversation, the last headless turn
+(its time, exit and the count of headless turns the service has run), `last ack:` (when the newest inbox item or job
+result a lead acknowledged arrived, from `state/acks.json`), `last activity:` (the newer of the two), a turn in
+progress, the pending wake and a `silent:` line. A live interactive session holds the inbox, so it runs no headless
+turn: its work shows only as acks, and a turn count that stands still while it works is no stopped lead. `--json` has
+the same fields (`lastHeadlessTurnAt`, `lastHeadlessExit`, `headlessTurns`, `lastAckAt`, `lastActivityAt`, ...).
+
 **Jawans only as the interactive Sardar's subagents.** With `config/machine.json` `{ "lead": { "dispatch":
 "subagents" } }` (default `"spawn"`, the rules above) a headless turn starts no jawan: `bin/toli spawn`,
 `bin/toli resume` and queued-run starts (`bin/toli job tick` included) refuse when `TOLI_LEAD_TURN=headless`, and the

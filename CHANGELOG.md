@@ -184,6 +184,14 @@ one. See docs/releasing.md.
 
 ### Fixed
 
+- `bin/toli lead status` no longer reads as a dead lead while an interactive session works (T3881): its turn count
+  and time are the service's headless turns only (`last headless turn: ... (N headless turns)`; `--json`
+  `lastHeadlessTurnAt`, `lastHeadlessExit`, `headlessTurns`, renamed from `lastTurnAt`, `lastExit`, `turns`), and two
+  new lines show the newest inbox or job item a lead acknowledged (`last ack:`, `lastAckAt`, from `state/acks.json`)
+  and the newer of the two (`last activity:`, `lastActivityAt`). `bin/toli fleet work` adds `last acted N ago` to each
+  machine's lead line. A speed review had counted 0 turns in 7 hours on a machine whose live session acked its wakes
+  all along.
+
 - A Sardar's `talk` order or chase that a worker on a toli without talk kinds (v0.7.5 and before) held for its user
   no longer leaves that worker's task waiting on nobody (T3748): when the hold is raised or reported back and only
   restates the sender's own Sardar message, the sender answers it for the worker's lead at once ("Not a question for

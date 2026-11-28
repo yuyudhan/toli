@@ -16,7 +16,7 @@ import { runtimeSuperseded } from "../release/runtime.ts";
 import { declineCommand } from "./declines.ts";
 import { machineDispatch } from "./dispatch.ts";
 import { fullCommand } from "./full.ts";
-import { installLeadService, leadStatus, printStatus, uninstallLeadService } from "./lead-service.ts";
+import { installLeadService, uninstallLeadService } from "./lead-service.ts";
 import {
     attachPidLocked,
     clearDeadTurnLocked,
@@ -30,6 +30,7 @@ import {
     standingRestart,
     turnPid,
 } from "./lead-state.ts";
+import { leadStatus, printStatus } from "./lead-status.ts";
 import { type Claim, logLine, machineName, runTurn, type TurnEnd } from "./lead-turn.ts";
 import { balancePass } from "./queues.ts";
 import { railCommand } from "./rail.ts";

@@ -1,11 +1,10 @@
 // The lead service in the OS scheduler (docs/sardars.md): a launchd agent (or a LaunchDaemon already installed), a
-// systemd user service or a per-minute crontab line running `bin/toli lead run`, and `lead status`.
+// systemd user service or a per-minute crontab line running `bin/toli lead run`, and its state for `lead status`.
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { bunArgv } from "../core/bun-argv.ts";
 import { paths } from "../core/paths.ts";
 import { now, out, run, shellQuote, ToliError, withLock, writeTextAtomic } from "../core/util.ts";
-import { sessionFile } from "../jawans/launch.ts";
 import {
     launchctlLoaded,
     launchdDetail,
@@ -32,19 +31,16 @@ import {
     systemdWord,
     writeCrontab,
 } from "../jobs/os-scheduler.ts";
-import { installedLacksNoEnvFile, LEAD_NO_ENV_FILE_WARNING } from "../jobs/unit-flag.ts";
+import { installedLacksNoEnvFile } from "../jobs/unit-flag.ts";
 import { LEAD_TURN_ENV } from "./full.ts";
-import { type SilentSession, silentSession, silentSessionText } from "./idle-session.ts";
 import {
     clearLeadRestartLocked,
-    interactiveLeadPid,
     type LeadRestart,
     leadLock,
     readLeadState,
     turnPid,
     writeLeadRestartLocked,
 } from "./lead-state.ts";
-import { silentAlertFor } from "./silent-alert.ts";
 
 export const LEAD_LABEL = "com.toli.lead";
 export const LEAD_CRON_TAG = "# toli lead";
@@ -335,66 +331,4 @@ function installedState(): Omit<LeadServiceStatus, "lacksNoEnvFile"> {
     }
     const installed = readCrontab().some((entry) => entry.includes(LEAD_CRON_TAG));
     return { scheduler, installed, running: installed, detail: installed ? "crontab line present" : "no crontab line" };
-}
-
-export type LeadStatus = LeadServiceStatus & {
-    /** The interactive lead session open on this machine (registered by the omp extension, or `lead attach`). */
-    interactivePid: number | null;
-    /** The lead conversation: the newest session file in state/lead/sessions/. */
-    sessionFile: string | null;
-    lastTurnAt: string | null;
-    lastExit: number | null;
-    turns: number;
-    /** The process running a headless turn right now. */
-    turnPid: number | null;
-    /** A failed turn's wake text waits in state/lead/pending.md for the next pass. */
-    pendingWake: boolean;
-    /**
-     * The interactive session when it has taken no wake for `lead.silentSessionMinutes`, with the coordinator alerted
-     * about it (`alertedTo` null on the coordinator itself) and when; both null before the tick has alerted.
-     */
-    silent: (SilentSession & { alertedTo: string | null; alertedAt: string | null }) | null;
-};
-
-export function leadStatus(): LeadStatus {
-    const state = readLeadState();
-    const silent = silentSession();
-    const alert = silent === null ? null : silentAlertFor(silent);
-    return {
-        ...leadServiceStatus(),
-        interactivePid: interactiveLeadPid(),
-        sessionFile: sessionFile(paths.leadSessionsDir()),
-        lastTurnAt: state.lastTurnAt,
-        lastExit: state.lastExit,
-        turns: state.turns,
-        turnPid: turnPid(state),
-        pendingWake: existsSync(paths.leadPending()),
-        silent: silent === null ? null : { ...silent, alertedTo: alert?.to ?? null, alertedAt: alert?.at ?? null },
-    };
-}
-
-export function printStatus(status: LeadStatus): void {
-    const service = status.installed ? `installed, ${status.running ? "running" : "not running"}` : "not installed";
-    out(`service: ${status.scheduler} ${service} (${status.detail})`);
-    out(`interactive: ${status.interactivePid === null ? "none" : `pid ${status.interactivePid}`}`);
-    out(`conversation: ${status.sessionFile ?? "none yet"}`);
-    out(
-        status.lastTurnAt === null
-            ? "last turn: none yet"
-            : `last turn: ${status.lastTurnAt}, exit ${status.lastExit ?? "?"} (${status.turns} turn${status.turns === 1 ? "" : "s"})`,
-    );
-    if (status.turnPid !== null) out(`turn in progress: pid ${status.turnPid}`);
-    out(`pending wake: ${status.pendingWake ? paths.leadPending() : "none"}`);
-    if (status.silent !== null) {
-        const { alertedTo, alertedAt } = status.silent;
-        let alerted = "the next tick raises it";
-        if (alertedAt !== null)
-            alerted =
-                alertedTo === null
-                    ? `logged at ${alertedAt} (this is the coordinator: nobody to alert)`
-                    : `${alertedTo} alerted at ${alertedAt}`;
-        out(`silent: interactive session ${silentSessionText(status.silent)}; ${alerted}`);
-    }
-    if (!status.installed) out("warn: the lead service is not installed (bin/toli lead install)");
-    if (status.lacksNoEnvFile) out(`warn: ${LEAD_NO_ENV_FILE_WARNING}`);
 }

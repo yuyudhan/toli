@@ -14,7 +14,7 @@ import { now, stamp, ToliError } from "../core/util.ts";
 import { type LeadActivity, readLeadActivity } from "../harness/lead-activity.ts";
 import { liveSession, type SessionFile } from "../harness/session.ts";
 import { listResults } from "../jobs/results.ts";
-import { ackedThrough } from "../records/acks.ts";
+import { ackedThrough, stampIso } from "../records/acks.ts";
 import { listInbox } from "../records/inbox.ts";
 import { readLeadState, turnPid } from "./lead-state.ts";
 
@@ -132,8 +132,7 @@ export function silentSession(): SilentSession | null {
         ]);
     const oldest = waiting?.[0];
     if (waiting === null || oldest === undefined) return null;
-    // A stamp is an ISO time with `-` for `:` and `.`: 2026-11-11T08-33-00-000Z.
-    const since = Date.parse(oldest.replace(/T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z$/, "T$1:$2:$3.$4Z"));
+    const since = Date.parse(stampIso(oldest));
     return {
         pid: session.pid,
         waitingSince: oldest,

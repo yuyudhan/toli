@@ -24,6 +24,9 @@ Filesystem     1024-blocks      Used Available Capacity Mounted on
 export const WORK = `@@lead
 service: systemd installed, not running (/home/u/.config/systemd/user/toli-lead.service)
 interactive: pid 9638
+last headless turn: 2026-03-03T22:00:00.000Z, exit 0 (4 headless turns)
+last ack: 2026-03-04T08:40:00.000Z
+last activity: 2026-03-04T08:40:00.000Z
 @@pane paltan:toli omp
   some earlier output
   ├─ agent line

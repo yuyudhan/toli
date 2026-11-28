@@ -285,7 +285,8 @@ answers its status over HTTPS (a paired peer, [peers.md](peers.md)) shows what t
 free disk, with `?` for the rest.
 
 `fleet work` prints a block per machine: its lead (the tmux pane running a harness in the toli root, the last line
-of that harness's status, the interactive session's pid and the lead service), the jawans running now with task id,
+of that harness's status, the interactive session's pid, the lead service, and how long ago the lead last acted: its
+`lead status` `last activity:`, a headless turn or an ack), the jawans running now with task id,
 project and title (spawn runs, and native subagents whose harness still reports them), and per project the queued,
 held and active tasks plus the clone's branch: commits not on origin's branch of the same name (else its upstream),
 when this clone last pushed it and the age of that branch's tip on origin. Projects with no open task and nothing
