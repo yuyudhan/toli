@@ -338,6 +338,8 @@ like a question for him is refused as a hold (`not held for the user's word: <se
 held for his word (a jawan brief is still never held), and the only one the compact wake marks `[needs you]`. The
 rules below read the words of a delegated task's held question, and of a peer message with no `- kind:` line (a toli
 from before kinds); for those, an order signed "Decided by <machine> Sardar" and `Reply 1-3 lines` ask nothing either.
+A toli from before kinds (v0.7.5 and before) still held such a message for its own user; when that hold comes back to
+the sender it is answered for that machine's lead ("Holds on a worker reach the coordinator" below).
 
 A question that asks for the user's word never waits in the inbox alone: the receiving lead's toli puts it in its
 Needs-you queue (`bin/toli needs`) on arrival. It asks for his word when it says so (`<name>'s word`, `question for
@@ -486,9 +488,13 @@ coordinator, and his answer goes down the chain. A hold whose question came from
 coordinator task) is not sent back to it, and a delegated task's question for its delegating Sardar, not for the user,
 never reaches him. Neither does a raised or reported hold that only restates a Sardar message the receiving machine
 sent that worker with `talk` (its question starts with that message's words, as a toli without talk kinds held such a
-message for its user): it is not held there, and its inbox item ends with a `- kind: sardar` line telling the lead to
-answer it (`bin/toli task answer <worker>/T<n>`), so the compact wake does not mark it `[needs you]`. `talk` records
-each message's kind in `state/talk-sent.jsonl` for this; a `--for-user` message restated still reaches the user.
+message for its user): it is not held there, and its inbox item ends with a `- kind: sardar` line saying so. The
+first time such a question arrives, this machine also answers it for the worker's lead (a queued `answer` item the
+minute tick delivers, "Not a question for the user: ..."), so the worker's task is released as its lead's work
+instead of waiting on nobody; the answer grants nothing a push, merge, release, destructive or security step needs.
+When that answer cannot go, the line names `bin/toli task answer <worker>/T<n>` for the lead instead. The compact wake
+does not mark the item `[needs you]`. `talk` records each message's kind in `state/talk-sent.jsonl` for this; a
+`--for-user` message restated still reaches the user.
 
 ### Machines nobody sits at
 

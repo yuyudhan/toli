@@ -218,8 +218,9 @@ export function applyUpdate(update: DelegationUpdate): string {
     // Only an update newer than the last one seen may close a carried question; an older one arriving late must not.
     const seen = readJson<SeenFile>(paths.delegatesSeen(), {})[id];
     const released = seen !== undefined && seen.updatedAt >= update.task.updatedAt ? [] : releaseHeldWord(update, id);
-    const word = holdDelegatedWord(update, id, local);
-    if (claimWake(id, update)) {
+    const fresh = claimWake(id, update);
+    const word = holdDelegatedWord(update, id, local, fresh);
+    if (fresh) {
         const after = local === undefined ? undefined : loadBacklog().tasks.find((task) => task.id === local.id);
         const yours = after === undefined ? [] : ["", `Your task ${after.id} is ${after.status} (bin/toli task list).`];
         const held = word === null ? [] : ["", word];

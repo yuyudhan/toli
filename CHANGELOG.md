@@ -184,6 +184,14 @@ one. See docs/releasing.md.
 
 ### Fixed
 
+- A Sardar's `talk` order or chase that a worker on a toli without talk kinds (v0.7.5 and before) held for its user
+  no longer leaves that worker's task waiting on nobody (T3748): when the hold is raised or reported back and only
+  restates the sender's own Sardar message, the sender answers it for the worker's lead at once ("Not a question for
+  the user: ..."; queued, delivered by the minute tick), once per question, so the worker's task is released as its
+  lead's work. The answer grants nothing: a push, merge, release, destructive or security step in the order still
+  needs the user's own word. Such workers had sat with tasks idle on dozens of these holds in a day; a worker on this
+  version never holds a `- kind: sardar` message in the first place.
+
 - An empty build-slot job file no longer blocks its slot's job pool for good: a rustc wrapper whose pid write fails
   (full disk) removes its job and compiles without one, and a job that names no pid for 2 seconds is taken over
   (docs/fleet.md, T1049).

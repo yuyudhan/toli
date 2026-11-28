@@ -3,6 +3,7 @@
 // raised that hold back to the coordinator, where it landed in the user's Needs-you queue and as a `[needs you]` wake
 // line though it only restated the coordinator's order. A raised or reported hold that only restates a Sardar message
 // this machine sent is its lead's to answer (src/records/delegated-word.ts); a real question still reaches the user.
+// T3748: the worker's task then sat held for nobody, so the coordinator answers it for the worker's lead on arrival.
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { inbox, type Task, type Trio, tasks, trio } from "./delegate-fixture.ts";
@@ -14,6 +15,8 @@ const FOOTER =
     "- kind: sardar (for this machine's lead: answer it with `bin/toli talk m1` or do it; never a hold for the user)";
 const SHIP = "How should the release ship: tag or branch?";
 const ASK = "Push the app release to main today? Asha's word needed.";
+const CHASE =
+    "m1 rail chase 09:55Z: v0.1.59 received. Please send retest-v0.1.59.md to m1. Next: v0.1.60 keys + ETA, blockers? Reply 1 line.";
 
 /** m1 is the coordinator; m2 is its worker, with project app. */
 function fleet(): Trio {
@@ -95,4 +98,32 @@ describe("a peer Sardar's talk order held for the user on the receiving machine 
         expect(needsTotal(m1)).toBe(3);
         expect(needsYouLines(m1)).toHaveLength(3);
     }, 30_000);
+
+    test("a Sardar order and chase never hold on the receiver; one an older toli held is answered back as work (T3748)", () => {
+        const { m1, m2 } = fleet();
+        m1.ok(["talk", "m2", ORDER]);
+        m1.ok(["talk", "m2", CHASE]);
+        m2.ok(["job", "tick"]);
+        expect(held(m2)).toEqual([]);
+        expect(needsTotal(m2)).toBe(0);
+        expect(needsTotal(m1)).toBe(0);
+        // What a toli before talk kinds held for its user on arrival, raised back to m1 by the tick.
+        holdOnWorker(m2, `m1 asks for the user's word: ${CHASE.slice(0, 80)}`, `${CHASE} ${FOOTER}`);
+        m2.ok(["job", "tick"]);
+        expect(held(m1)).toEqual([]);
+        expect(needsTotal(m1)).toBe(0);
+        expect(needsYouLines(m1)).toEqual([]);
+        // m1's tick delivers the answer: m2's task is released as its lead's work, not the user's question.
+        m1.ok(["job", "tick"]);
+        const task = tasks(m2).find((entry) => entry.question === `${CHASE} ${FOOTER}`);
+        expect(task?.status).toBe("queued");
+        expect(task?.notes.at(-1)).toContain("A: Not a question for the user: it restates m1's Sardar message");
+        expect(held(m2)).toEqual([]);
+        expect(needsTotal(m2)).toBe(0);
+        // m1's own record of that update says it answered for m2's lead instead of holding.
+        expect(readFileSync(inbox(m1).at(-1)?.path ?? "", "utf8")).toContain("answered for m2's lead");
+        // A --for-user talk is the user's question and still holds on the receiver.
+        m1.ok(["talk", "m2", "--for-user", ASK]);
+        expect(held(m2).map((entry) => entry.question)).toEqual([ASK]);
+    }, 60_000);
 });
