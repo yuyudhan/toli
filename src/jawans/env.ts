@@ -66,6 +66,14 @@ export function rustcWrapperEnv(base: Record<string, string | undefined>): {
 const TEST_THREAD_VARS = ["RUST_TEST_THREADS", "NEXTEST_TEST_THREADS"] as const;
 
 /**
+ * The fewest `RUST_TEST_THREADS` toli sets. One is not a smaller cap but another mode: libtest then runs its tests
+ * serially and prints each test's name before running it, and every process below inherits the variable, so a test
+ * binary a test spawns (and reads the output of) writes its first line onto that name line (T3920). From two up the
+ * count only bounds parallelism. A value the caller set, one included, stands.
+ */
+const MIN_RUST_TEST_THREADS = 2;
+
+/**
  * Vitest's worker variables (`VITEST_MAX_WORKERS` from Vitest 4, `VITEST_MAX_THREADS` / `VITEST_MAX_FORKS` before
  * it), capped at half a slot's share, at least one, unless already set: a jsdom fork takes about two cores, so a
  * worker per compile job would take nearly the whole box (T281). Vitest 4 lets these override a project config's
@@ -83,7 +91,8 @@ export type SlotShare = { CARGO_BUILD_JOBS: string } & Partial<
  * One heavy-build slot's share of the cores over the environment `base`: `CARGO_BUILD_JOBS` at `cargoJobs`, or at
  * `base`'s own value where that is a lower positive integer (a script that runs one memory-hungry crate's build with
  * `CARGO_BUILD_JOBS=1` keeps it; a higher or unusable value never raises the share), the test harnesses' thread
- * variables (`TEST_THREAD_VARS`) at the same number and Vitest's (`VITEST_WORKER_VARS`) at half of it, at least one,
+ * variables (`TEST_THREAD_VARS`) at the same number (`RUST_TEST_THREADS` at least `MIN_RUST_TEST_THREADS`) and
+ * Vitest's (`VITEST_WORKER_VARS`) at half of it, at least one,
  * where `base` has not set them, so `cargo test` (its test binaries, and rustdoc, which compiles one doctest per test
  * thread with a rustc of its own), nextest and Vitest never run one per core. Cargo and the harnesses read them from
  * the environment however they were reached: the shim, a `just` recipe or a pre-push hook calling them directly.
@@ -92,7 +101,10 @@ export function slotShareEnv(base: Record<string, string | undefined>, cargoJobs
     const outer = /^\d+$/.test(base.CARGO_BUILD_JOBS ?? "") ? Number(base.CARGO_BUILD_JOBS) : 0;
     const jobs = outer > 0 ? Math.min(outer, cargoJobs) : cargoJobs;
     const share: SlotShare = { CARGO_BUILD_JOBS: String(jobs) };
-    for (const name of TEST_THREAD_VARS) if ((base[name] ?? "") === "") share[name] = String(jobs);
+    for (const name of TEST_THREAD_VARS) {
+        if ((base[name] ?? "") !== "") continue;
+        share[name] = String(name === "RUST_TEST_THREADS" ? Math.max(MIN_RUST_TEST_THREADS, jobs) : jobs);
+    }
     const workers = String(Math.max(1, Math.floor(jobs / 2)));
     for (const name of VITEST_WORKER_VARS) if ((base[name] ?? "") === "") share[name] = workers;
     return share;

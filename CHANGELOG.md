@@ -192,6 +192,12 @@ one. See docs/releasing.md.
 
 ### Fixed
 
+- Build slots and jawan environments never set `RUST_TEST_THREADS` below 2 (T3920, docs/fleet.md "Heavy-build
+  slots"): on a one-job share (`capacity.cargoJobs` 1, or a caller's `CARGO_BUILD_JOBS=1`) it was 1, which puts libtest
+  into serial mode, printing each test's name before running it. Every process below inherits the variable, so a test
+  binary a test spawned wrote its first line onto that name line, and a test waiting for that line hung. A value the
+  caller set, 1 included, still stands; `NEXTEST_TEST_THREADS` and `CARGO_BUILD_JOBS` are unchanged.
+
 - `bin/toli commit --resolved` refuses every conflict marker git writes in a conflicted path (T3898,
   docs/development.md): runs of 7 or more `<`, `>`, `=` and the diff3/zdiff3 base `|`, so the 8-long markers of a
   conflict nested in a rename/rename or rename/add merge no longer slip through. A `=` line counts only beside a `<` or

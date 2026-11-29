@@ -113,13 +113,15 @@ describe("jawan environment", () => {
         }
     });
 
-    test("a lower build-jobs value set outside stands, its test threads with it", () => {
+    test("a lower build-jobs value set outside stands, its test threads with it, never libtest's serial mode", () => {
         // A script that runs `bin/toli build-slot -- ...` with CARGO_BUILD_JOBS=1 to fit a memory-hungry crate.
+        // RUST_TEST_THREADS=1 would put every test binary below into libtest's serial mode (T3920).
         expect(slotShareEnv({ CARGO_BUILD_JOBS: "1" }, 8)).toMatchObject({
             CARGO_BUILD_JOBS: "1",
-            RUST_TEST_THREADS: "1",
+            RUST_TEST_THREADS: "2",
             NEXTEST_TEST_THREADS: "1",
         });
+        expect(slotShareEnv({ CARGO_BUILD_JOBS: "3" }, 8)).toMatchObject({ RUST_TEST_THREADS: "3" });
         expect(jawanEnv({ CARGO_BUILD_JOBS: "2" }, "r1", 12).CARGO_BUILD_JOBS).toBe("2");
     });
 });

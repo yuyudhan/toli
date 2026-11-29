@@ -386,7 +386,9 @@ a `dev`, `serve`, `watch` or `start` recipe or package script (`just dev`, `make
 and `sh -c`. Build under the slot (`bin/toli build-slot -- just build`), then start the app without it. A lower
 `CARGO_BUILD_JOBS` the
 caller set stands (`CARGO_BUILD_JOBS=1` for a crate whose rustc jobs do not fit the slot's memory side by side); a
-higher one never raises the share. The test harnesses get the same share: `RUST_TEST_THREADS` and
+higher one never raises the share. The test harnesses get the same share: `RUST_TEST_THREADS` (at least 2: at 1
+libtest runs serially and prints each test's name before running it, and a test binary a test spawns inherits the
+variable and writes onto that line; T3920) and
 `NEXTEST_TEST_THREADS` are set to it, and `VITEST_MAX_WORKERS` (Vitest 4) and `VITEST_MAX_THREADS` /
 `VITEST_MAX_FORKS` (earlier Vitest) to half of it, at least one (a jsdom fork takes about two cores, so a worker per
 compile job would take nearly the whole box; T281), each unless the caller already set it, so a `cargo test`,

@@ -58,4 +58,16 @@ describe("build-slot environment", () => {
         expect(after.get("TOLI_BUILD_SLOT")).toBe("1");
         expect(after.get("CARGO_BUILD_JOBS")).toBe("2");
     }, 30_000);
+
+    test("on a one-job share, a test binary the wrapped command's tests spawn is not put into libtest's serial mode", async () => {
+        // libtest with RUST_TEST_THREADS=1 prints each test's name before running it, and a test binary a test spawns
+        // inherits the variable, so its output lands on that name line (T3920). A value the caller set still stands.
+        const { box } = slotBox(1, 1);
+        const seen = join(box.root, ".grandchild-threads");
+        const grandchild = `sh -c 'echo "\${RUST_TEST_THREADS:-unset}" >> "${seen}"'`;
+        const wrapped = [TOLI_BIN, "build-slot", "--", "sh", "-c", grandchild];
+        expect((await start(box, wrapped, { RUST_TEST_THREADS: "", CARGO_BUILD_JOBS: "" }).done).code).toBe(0);
+        expect((await start(box, wrapped, { RUST_TEST_THREADS: "1", CARGO_BUILD_JOBS: "" }).done).code).toBe(0);
+        expect(readFileSync(seen, "utf8").split("\n")).toEqual(["2", "1", ""]);
+    }, 30_000);
 });
