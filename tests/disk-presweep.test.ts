@@ -1,12 +1,21 @@
 // The disk keeper sweeps stale artifacts out of an idle cargo target before it deletes any target whole (T2259): a
 // target past builds grew (old hashed rlibs in deps) shrinks to what its builds still use, and goes whole only if free
 // disk is still under the floor after the sweep. A held clone's target (a release train's clone) is neither swept nor
-// deleted over the emergency level.
+// deleted over the emergency level: it is only trimmed of what atime shows unused (a mount that keeps atime current).
 import { describe, expect } from "bun:test";
-import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import type { KeepReport } from "../src/fleet/disk.ts";
-import { agedTarget, buildOutput, dfLine, keeperBox, keeperTest, setCapacity } from "./disk-fixture.ts";
+import {
+    agedTarget,
+    buildOutput,
+    dfLine,
+    keeperBox,
+    keeperTest,
+    linuxMount,
+    releaseTrain,
+    setCapacity,
+} from "./disk-fixture.ts";
 import { type Sandbox, withProject } from "./helpers.ts";
 
 /** Machine m1 with project alpha: a clone with build output and a target whose stale artifacts are 240 min old. */
@@ -30,23 +39,10 @@ function freeWhileThere(box: Sandbox, path: string, whileThere: number): void {
     );
 }
 
-const keep = (box: Sandbox): KeepReport =>
-    JSON.parse(box.ok(["disk", "keep", "--floor", "50", "--json"], { env: { TOLI_DRY_RUN: "0" } })) as KeepReport;
-
-/** Record T1, a live native jawan's release train, with `clone` as its workspace. */
-function releaseTrain(box: Sandbox, clone: string): void {
-    box.ok(["task", "add", "alpha", "Release train"]);
-    const backlogFile = join(box.root, "data", "backlog.json");
-    const backlog = JSON.parse(readFileSync(backlogFile, "utf8")) as { tasks: Record<string, unknown>[] };
-    Object.assign(backlog.tasks[0] ?? {}, {
-        status: "active",
-        agent: "AlphaTrain",
-        agentSession: { agent: "AlphaTrain", pid: process.pid },
-        dispatchedAt: new Date().toISOString(),
-        workspace: { strategy: "same-branch", path: clone, branch: "main", base: "main" },
-    });
-    writeFileSync(backlogFile, JSON.stringify(backlog));
-}
+const keep = (box: Sandbox, env: Record<string, string> = {}): KeepReport =>
+    JSON.parse(
+        box.ok(["disk", "keep", "--floor", "50", "--json"], { env: { TOLI_DRY_RUN: "0", ...env } }),
+    ) as KeepReport;
 
 describe("stale artifacts before a whole target", () => {
     keeperTest("a sweep that brings free disk back to the floor keeps the target and its fresh artifacts", () => {
@@ -94,7 +90,7 @@ describe("stale artifacts before a whole target", () => {
         const { clone, target, stale, fresh } = staleTree(box);
         releaseTrain(box, clone);
         freeWhileThere(box, stale[0] ?? "", 20);
-        const lines = keep(box).lines.join("\n");
+        const lines = keep(box, linuxMount("rw")).lines.join("\n");
         expect(lines).toContain(
             `skipped ${target}: T1's jawan AlphaTrain works in it; kept until free disk is under the emergency level`,
         );
@@ -113,7 +109,7 @@ describe("stale artifacts before a whole target", () => {
             releaseTrain(box, clone);
             // 1 GB free: under the emergency level (6 GB) while the stale rlib is there.
             freeWhileThere(box, stale[0] ?? "", 1);
-            const lines = keep(box).lines.join("\n");
+            const lines = keep(box, linuxMount("rw")).lines.join("\n");
             expect(lines).toContain(`swept 4 stale or incremental artifacts from ${target} (unused for 60 min, `);
             expect(lines).toContain("(step 1: trim of a held checkout's target between its builds)");
             expect(lines).not.toContain(`deleted ${target}`);

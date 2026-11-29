@@ -347,10 +347,10 @@ export function keepDisk(options: KeepOptions = {}): KeepReport {
         // 1 and 2 again: a regrown folder left alone over the emergency level goes now that free disk is under it.
         recent.underEmergency(over);
         if (!enough() && !over() && freeBuildVolumes({ dryRun, free, stop: over, simulate }, say) > 0) log.open();
-        // 1 again, after the idle build volumes of 5: a target its held clone kept (softHold) is swept now that free
-        // disk is under the emergency level, and goes whole only if that is not enough (docs/disk.md).
+        // 1 again, after the idle build volumes of 5: a held clone's target (softHold) is trimmed again, by atime only,
+        // never its warm cache by mtime (T4023); it goes whole only if that is not enough (docs/disk.md).
         for (const dir of softHeld) {
-            if (!over()) sweep(dir.path, "step 1: stale artifacts of a held clone's target, under the emergency level");
+            if (!over()) sweep(dir.path, "step 1: trim of a held clone's target, under the emergency level", "trim");
             if (!over())
                 idle(dir, "step 1: idle target, under the emergency level", wipeTarget, currentHolders(), true);
         }

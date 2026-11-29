@@ -3,7 +3,7 @@ import { dlopen, FFIType } from "bun:ffi";
 import { expect, test } from "bun:test";
 import { closeSync, mkdirSync, openSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { type Sandbox, sandbox } from "./helpers.ts";
+import { type Sandbox, sandbox, tempDir } from "./helpers.ts";
 
 /**
  * A keeper test: each builds origin repos and clones with git and runs bin/toli several times. That real I/O takes
@@ -84,6 +84,32 @@ export function runningJawan(box: Sandbox, project: string, cwd: string): void {
             error: null,
         }),
     );
+}
+
+/** Record T1, a live native jawan's release train, with `clone` (a main clone) as its workspace. */
+export function releaseTrain(box: Sandbox, clone: string): void {
+    box.ok(["task", "add", "alpha", "Release train"]);
+    const backlogFile = join(box.root, "data", "backlog.json");
+    const backlog = JSON.parse(readFileSync(backlogFile, "utf8")) as { tasks: Record<string, unknown>[] };
+    Object.assign(backlog.tasks[0] ?? {}, {
+        status: "active",
+        agent: "AlphaTrain",
+        agentSession: { agent: "AlphaTrain", pid: process.pid },
+        dispatchedAt: new Date().toISOString(),
+        workspace: { strategy: "same-branch", path: clone, branch: "main", base: "main" },
+    });
+    writeFileSync(backlogFile, JSON.stringify(backlog));
+}
+
+/**
+ * The environment of a keeper run on a Linux machine whose root is mounted with `options` (`rw`: atime on every read;
+ * `rw,relatime`: at most once a day) and on which no process runs: a fake /proc holding only `self/mounts`.
+ */
+export function linuxMount(options: string): Record<string, string> {
+    const proc = tempDir("proc");
+    mkdirSync(join(proc, "self"));
+    writeFileSync(join(proc, "self", "mounts"), `/dev/x / ext4 ${options} 0 0\n`);
+    return { TOLI_PLATFORM: "linux", TOLI_PROC_DIR: proc };
 }
 
 export const libc = dlopen(process.platform === "darwin" ? "libc.dylib" : "libc.so.6", {

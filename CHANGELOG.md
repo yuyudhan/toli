@@ -192,6 +192,12 @@ one. See docs/releasing.md.
 
 ### Fixed
 
+- The disk keeper no longer takes a held clone's warm cargo cache between two builds (T4023, docs/disk.md step 1): a
+  held target's trim (a release train's clone, a running jawan's or gate's checkout, also the emergency pass and the
+  fallback sweep) judges use by atime only, waiting for a day on relatime mounts and taking only incremental output
+  where atime is never kept. Judged by mtime, which an up-to-date artifact never moves, it had deleted 304 GB of a
+  release train's warm target in the two minutes between two gate runs, and the next run built cold for three hours.
+
 - `delegate` rewrites only the sender's own task ids in a brief (T3841, docs/sardars.md "Delegation"): it sends the
   bare `T<n>` ids of its own backlog the brief names (`senderTasks`), and the receiver turns only those into
   `<sender>/T<n>`. Any other bare id stays as written, so a brief names another machine's task qualified. The receiver

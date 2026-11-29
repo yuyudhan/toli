@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import { dirname, join } from "node:path";
 import { wipeTargetBetweenBuilds } from "../src/fleet/cargo-lock.ts";
 import type { KeepReport } from "../src/fleet/disk.ts";
-import { atimeVerdict, sweepLine, sweepStaleArtifacts } from "../src/fleet/stale-sweep.ts";
+import { sweepLine, sweepStaleArtifacts } from "../src/fleet/stale-sweep.ts";
+import { atimeVerdict, sweepAge } from "../src/fleet/sweep-age.ts";
 import type { ProcessUse, UseProbes } from "../src/fleet/target-use.ts";
 import { age, agedTarget, artifact, buildOutput, dfLine, holdLock, keeperBox, setCapacity } from "./disk-fixture.ts";
 import { sandbox, tempDir, withProject } from "./helpers.ts";
@@ -38,7 +39,7 @@ describe("sweeping stale artifacts out of a cargo target", () => {
             const swept = sweepStaleArtifacts(target, 180, false, machine());
             expect(swept.kept).toBe(`a build holds ${lock}`);
             expect(swept.artifacts).toBe(0);
-            expect(sweepLine(target, 180, swept, false)).toBe(`kept ${target}: in use (a build holds ${lock})`);
+            expect(sweepLine(target, swept, false)).toBe(`kept ${target}: in use (a build holds ${lock})`);
             for (const path of [...stale, ...fresh, lock]) expect(existsSync(path)).toBe(true);
         } finally {
             release();
@@ -82,7 +83,7 @@ describe("sweeping stale artifacts out of a cargo target", () => {
         const swept = sweepStaleArtifacts(target, 180, false, machine(unseen));
         expect(swept.kept).toBe("clippy-driver (pid 4242) runs where it cannot be seen");
         expect(swept.artifacts).toBe(0);
-        expect(sweepLine(target, 180, swept, false)).toBe(
+        expect(sweepLine(target, swept, false)).toBe(
             `kept ${target}: in use (clippy-driver (pid 4242) runs where it cannot be seen)`,
         );
         for (const path of [...stale, ...fresh, lock]) expect(existsSync(path)).toBe(true);
@@ -96,6 +97,18 @@ describe("sweeping stale artifacts out of a cargo target", () => {
         expect(atimeVerdict("darwin", ["apfs", "local", "journaled"], 180).atime).toBe(false);
         expect(atimeVerdict("darwin", ["apfs", "local", "strictatime"], 180).atime).toBe(true);
         expect(atimeVerdict("darwin", ["apfs", "noatime", "strictatime"], 180).atime).toBe(false);
+    });
+
+    test("a held target's trim never judges use by mtime: it waits for the age atime can tell, or takes none", () => {
+        const at = (options: string[]) => (minutes: number) => atimeVerdict("linux", options, minutes);
+        expect(sweepAge("stale", 180, at(["relatime"]))).toMatchObject({ atime: false, minutes: 180 });
+        expect(sweepAge("trim", 180, at(["relatime"]))).toMatchObject({ atime: true, minutes: 24 * 60 });
+        expect(sweepAge("trim", 180, at(["rw"]))).toMatchObject({ atime: true, minutes: 180 });
+        expect(sweepAge("trim", 180, at(["noatime"]))).toEqual({
+            atime: false,
+            why: "atime cannot tell use (noatime mount)",
+            minutes: null,
+        });
     });
 
     test("under the emergency level disk keep never sweeps part of a target a build keeps locked, nor deletes it whole", () => {

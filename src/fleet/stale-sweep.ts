@@ -3,15 +3,19 @@
 // deletes every entry directly inside `<profile>/{deps,build,.fingerprint,incremental}` that nothing used for
 // `capacity.diskSweepStaleMinutes` (default 180): no file in it read (atime) or written (mtime) since, none of cargo's
 // lock files in it, and no process holding a file in it open, running or mapping it. Use is read from atime only
-// where the mount keeps atime current enough for that age (see atimeVerdict); elsewhere from mtime alone. It never
+// where the mount keeps atime current enough for that age (sweep-age.ts); elsewhere from mtime alone. It never
 // touches a target in use: it takes cargo's own locks first (whileIdle) and holds them while it deletes. A live build
 // links up-to-date artifacts it has not rewritten for hours, so a partial delete under it breaks that build.
 // The keeper's trim of a held checkout's target between its builds (scope `trim`, T3133) also takes every entry of
-// `<profile>/incremental` whatever its age: rustc's incremental caches, which only a build in progress needs.
-import { type Dirent, lstatSync, readdirSync, readFileSync, realpathSync, rmSync, type Stats } from "node:fs";
+// `<profile>/incremental` whatever its age: rustc's incremental caches, which only a build in progress needs. Outside
+// `incremental` a trim judges use by atime alone (T4023): a build that finds an artifact up to date reads it without
+// rewriting it, so a held target's warm cache has hours-old mtimes. Where atime cannot tell use within the stale age
+// (Linux relatime), a trim waits for the age it can (a day); where it never can (noatime, macOS), it takes nothing
+// outside `incremental`.
+import { type Dirent, lstatSync, readdirSync, rmSync, type Stats } from "node:fs";
 import { basename, join } from "node:path";
 import { loadMachine, type Machine } from "../core/config.ts";
-import { out, platform, run, warn } from "../core/util.ts";
+import { out, warn } from "../core/util.ts";
 import { CARGO_LOCKS, LOCK_DEPTH, whileIdle } from "./cargo-lock.ts";
 import {
     type BuildDir,
@@ -21,10 +25,12 @@ import {
     currentHolders,
     heldOpenBelow,
     projectCheckouts,
+    softHold,
     within,
 } from "./disk-scan.ts";
 import { DiskLog, describe, diskPause, GIB, gb, pauseHold } from "./disk-state.ts";
-import { DEFAULT_DISK_SWEEP_STALE_MINUTES, diskSweepStaleMinutes, procFile } from "./resources.ts";
+import { DEFAULT_DISK_SWEEP_STALE_MINUTES, diskSweepStaleMinutes } from "./resources.ts";
+import { cutoffOf, type SweepScope, sweepAge, timeSource } from "./sweep-age.ts";
 import { LIVE_PROBES, type UseProbes } from "./target-use.ts";
 
 /** The folders of a cargo profile dir whose entries cargo rebuilds when they are missing. */
@@ -34,80 +40,6 @@ const ARTIFACT_DIRS: Readonly<Record<string, true>> = {
     ".fingerprint": true,
     incremental: true,
 };
-/** Linux relatime refreshes a file's atime at most once a day, so for younger ages atime cannot tell use. */
-const RELATIME_MINUTES = 24 * 60;
-
-/** Whether access times can tell use within the stale age on this mount, and why. */
-export type AtimeVerdict = { atime: boolean; why: string };
-
-/**
- * Whether atime can tell an artifact's last use within `staleMinutes` on a mount with `options`. `noatime`: never
- * updated. Linux `relatime` (the kernel default): updated at most once a day, so trusted only for a day or more. macOS
- * updates atime lazily unless the volume is mounted `strictatime`. Anything else (Linux `strictatime`): every read.
- */
-export function atimeVerdict(os: string, options: readonly string[], staleMinutes: number): AtimeVerdict {
-    if (options.includes("noatime")) return { atime: false, why: "by mtime: noatime mount" };
-    if (os === "darwin") {
-        return options.includes("strictatime")
-            ? { atime: true, why: "by atime: strictatime mount" }
-            : { atime: false, why: "by mtime: macOS updates atime lazily without strictatime" };
-    }
-    if (options.includes("relatime")) {
-        return staleMinutes >= RELATIME_MINUTES
-            ? { atime: true, why: "by atime: relatime mount, age of a day or more" }
-            : { atime: false, why: "by mtime: relatime mount updates atime at most once a day" };
-    }
-    return { atime: true, why: "by atime: updated on every read" };
-}
-
-type Mount = { point: string; options: string[] };
-
-/** Mounts from /proc/self/mounts (Linux; octal escapes such as `\040` decoded) or `mount` (macOS); null if unreadable. */
-function mounts(): Mount[] | null {
-    if (platform() === "darwin") {
-        const listed = run(["mount"], { timeoutMs: 10_000 });
-        if (listed.code !== 0) return null;
-        const found: Mount[] = [];
-        for (const line of listed.stdout.split("\n")) {
-            const match = /^.+? on (.+) \(([^()]*)\)$/.exec(line);
-            if (match?.[1] !== undefined && match[2] !== undefined)
-                found.push({ point: match[1], options: match[2].split(/,\s*/) });
-        }
-        return found;
-    }
-    let text: string;
-    try {
-        text = readFileSync(procFile("self/mounts"), "utf8");
-    } catch {
-        return null;
-    }
-    const found: Mount[] = [];
-    for (const line of text.split("\n")) {
-        const [, point, , options] = line.split(" ");
-        if (point === undefined || options === undefined) continue;
-        const decoded = point.replace(/\\([0-7]{3})/g, (_, octal: string) =>
-            String.fromCharCode(Number.parseInt(octal, 8)),
-        );
-        found.push({ point: decoded, options: options.split(",") });
-    }
-    return found;
-}
-
-/** How use is read for artifacts under `target`: from the options of the mount holding it. */
-export function timeSource(target: string, staleMinutes: number): AtimeVerdict {
-    let real: string;
-    try {
-        real = realpathSync(target);
-    } catch {
-        return { atime: false, why: "by mtime: target unreadable" };
-    }
-    let best: Mount | null = null;
-    for (const mount of mounts() ?? []) {
-        if (within(real, mount.point) && (best === null || mount.point.length > best.point.length)) best = mount;
-    }
-    if (best === null) return { atime: false, why: "by mtime: mount options unreadable" };
-    return atimeVerdict(platform(), best.options, staleMinutes);
-}
 
 /**
  * `<profile>/{deps,build,.fingerprint,incremental}` folders in the target's top levels (where cargo's locks sit). A
@@ -165,12 +97,6 @@ function staleBytes(path: string, atime: boolean, cutoffMs: number): number | nu
     return bytes;
 }
 
-/**
- * What a sweep takes: `stale`, the entries nothing used for the stale age; `trim`, those plus every entry of a profile's
- * `incremental` folder at any age (a held checkout's target between its builds, src/fleet/disk.ts).
- */
-export type SweepScope = "stale" | "trim";
-
 export type SweepResult = {
     /** Entries deleted (or, in a dry run, that would be). */
     artifacts: number;
@@ -178,6 +104,8 @@ export type SweepResult = {
     bytes: number;
     /** How last use was read, e.g. `by mtime: noatime mount`. */
     by: string;
+    /** The age in minutes past which an entry outside `incremental` was stale; null: none was (sweepAge). */
+    minutes: number | null;
     /** What the sweep took. */
     scope: SweepScope;
     /** Stale entries that could not be deleted, with the error. */
@@ -201,14 +129,9 @@ export function sweepStaleArtifacts(
     holdOff: () => string | null = () => null,
     scope: SweepScope = "stale",
 ): SweepResult {
-    const source = timeSource(target, staleMinutes);
-    const result: SweepResult = { artifacts: 0, bytes: 0, by: source.why, scope, failed: [] };
-    const outcome = whileIdle(
-        target,
-        () => deleteStale(target, source.atime, staleMinutes, dryRun, result, probes),
-        probes,
-        holdOff,
-    );
+    const age = sweepAge(scope, staleMinutes, (minutes) => timeSource(target, minutes));
+    const result: SweepResult = { artifacts: 0, bytes: 0, by: age.why, minutes: age.minutes, scope, failed: [] };
+    const outcome = whileIdle(target, () => deleteStale(target, age.atime, dryRun, result, probes), probes, holdOff);
     if (!outcome.ran) result.kept = outcome.reason;
     return result;
 }
@@ -245,8 +168,8 @@ function staleEntries(
  * probe, so the keeper looks for use (locks, processes, container mounts) only in a target with something to sweep.
  */
 function hasStaleArtifacts(target: string, staleMinutes: number, scope: SweepScope): boolean {
-    const source = timeSource(target, staleMinutes);
-    return staleEntries(target, source.atime, Date.now() - staleMinutes * 60_000, scope).length > 0;
+    const age = sweepAge(scope, staleMinutes, (minutes) => timeSource(target, minutes));
+    return staleEntries(target, age.atime, cutoffOf(age.minutes), scope).length > 0;
 }
 
 /** What the keeper's step-1 sweep reports into: its dry run, container mounts, simulated GB, log and lines. */
@@ -282,20 +205,13 @@ export function keeperSweep(
         if (swept.kept === undefined && swept.artifacts === 0 && swept.failed.length === 0) return;
         if (hooks.dryRun) hooks.simulate(swept.bytes / GIB);
         else if (swept.artifacts > 0) hooks.opened();
-        hooks.say(`${sweepLine(target, minutes, swept, hooks.dryRun)} (${step})`);
+        hooks.say(`${sweepLine(target, swept, hooks.dryRun)} (${step})`);
     };
 }
 
 /** The sweep itself, counted into `result`; only ever run under cargo's locks. */
-function deleteStale(
-    target: string,
-    atime: boolean,
-    staleMinutes: number,
-    dryRun: boolean,
-    result: SweepResult,
-    probes: UseProbes,
-): void {
-    const stale = staleEntries(target, atime, Date.now() - staleMinutes * 60_000, result.scope);
+function deleteStale(target: string, atime: boolean, dryRun: boolean, result: SweepResult, probes: UseProbes): void {
+    const stale = staleEntries(target, atime, cutoffOf(result.minutes), result.scope);
     if (stale.length === 0) return;
     const held = heldOpenBelow(target, Number.POSITIVE_INFINITY, probes.openFiles).map((file) => file.path);
     for (const entry of stale) {
@@ -314,14 +230,18 @@ function deleteStale(
 }
 
 /** What a sweep of `target` freed, in GB and exact bytes, or why it freed nothing. */
-export function sweepLine(target: string, staleMinutes: number, swept: SweepResult, dryRun: boolean): string {
+export function sweepLine(target: string, swept: SweepResult, dryRun: boolean): string {
     if (swept.kept !== undefined) return `kept ${target}: in use (${swept.kept})`;
-    const age = `unused for ${staleMinutes} min${swept.scope === "trim" ? ", or incremental" : ""}, ${swept.by}`;
+    const trim = swept.scope === "trim";
+    const age =
+        swept.minutes === null
+            ? `incremental only, ${swept.by}`
+            : `unused for ${swept.minutes} min${trim ? ", or incremental" : ""}, ${swept.by}`;
     const failed =
         swept.failed.length === 0 ? "" : `; ${swept.failed.length} could not be deleted, e.g. ${swept.failed[0]}`;
     if (swept.artifacts === 0) return `swept ${target}: no artifacts ${age}${failed}`;
     const freed = `${gb(swept.bytes / GIB)} (${swept.bytes} bytes)`;
-    const what = swept.scope === "trim" ? "stale or incremental artifacts" : "stale artifacts";
+    const what = trim ? "stale or incremental artifacts" : "stale artifacts";
     return dryRun
         ? `would sweep ${swept.artifacts} ${what} from ${target} (${age}), freeing ${freed}`
         : `swept ${swept.artifacts} ${what} from ${target} (${age}), freed ${freed}${failed}`;
@@ -330,9 +250,10 @@ export function sweepLine(target: string, staleMinutes: number, swept: SweepResu
 /**
  * The keeper's fallback when it fails anyway (free disk or config unreadable, anything unforeseen): sweep the stale
  * artifacts out of every target nothing uses, the one step that needs nothing but deletions. A target in use (a jawan
- * or process working in its checkout, a build holding its lock, anything a wipe checks) is kept whole. It reads no
- * free disk and takes no keeper lock, honours state/disk-keep.pause, writes logs/disk.log only once it has deleted
- * something, and never throws. Returns its lines.
+ * or process working in its checkout, a build holding its lock, anything a wipe checks) is kept whole; one a held clone
+ * keeps between its builds (softHold: a live jawan pinned to it, a held build slot) is only trimmed, as the keeper
+ * would. It reads no free disk and takes no keeper lock, honours state/disk-keep.pause, writes logs/disk.log only once
+ * it has deleted something, and never throws. Returns its lines.
  */
 export function fallbackSweep(failure: unknown, echo: boolean, dryRun: boolean): string[] {
     const lines: string[] = [];
@@ -367,14 +288,16 @@ export function fallbackSweep(failure: unknown, echo: boolean, dryRun: boolean):
         for (const dir of targets) {
             const target = dir.path;
             try {
-                const use = checkoutUse(dir.checkout, currentHolders(), checkouts);
+                const holders = currentHolders();
+                const use = checkoutUse(dir.checkout, holders, checkouts);
                 if (use !== null) {
                     say(`kept ${target}: in use (${use})`);
                     continue;
                 }
-                const swept = sweepStaleArtifacts(target, staleMinutes, dryRun);
+                const scope = softHold(dir.checkout, holders) === null ? "stale" : "trim";
+                const swept = sweepStaleArtifacts(target, staleMinutes, dryRun, LIVE_PROBES, () => null, scope);
                 if (!dryRun && swept.artifacts > 0) log.open();
-                say(sweepLine(target, staleMinutes, swept, dryRun));
+                say(sweepLine(target, swept, dryRun));
             } catch (error) {
                 say(`cannot sweep ${target}: ${describe(error)}`);
             }

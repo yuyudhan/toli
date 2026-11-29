@@ -176,21 +176,32 @@ it`; a done or dropped task's old jawan tag holds nothing, since that subagent l
     such as a release train, between two commands), or in a checkout where a held heavy-build slot's holder works
     (whatever target that build compiles into), stays while free space is over the emergency level
     (`skipped <target>: <why>; kept until free disk is under the emergency level`), never deleted whole. Under
-    it, after step 5, its stale artifacts are swept first
-    (`step 1: stale artifacts of a held clone's target, under the emergency level`), and it goes whole like any target
+    it, after step 5, it is trimmed again as below
+    (`step 1: trim of a held clone's target, under the emergency level`), and it goes whole like any target
     nothing uses now (`step 1: idle target, under the emergency level`) only while free space is still under the
     emergency level: a full disk still deletes `target/` folders.
 
     Still under the floor after step 2, the `target/` of every checkout something holds (the one above, and one a
-    running jawan, a live subagent, a running gate or a process works in) is trimmed between its builds: its stale
-    artifacts (as in the sweep above) and every entry of each profile's `incremental` folder, whatever its age, go;
-    never the whole target (`swept N stale or incremental artifacts from <target> (unused for 180 min, or incremental,
-...), freed X GB (B bytes) (step 1: trim of a held checkout's target between its builds)`). T3133: a release rail's
-    jawan held its checkout for hours while its target grew past 200 GB, and the keeper, skipping it, freed nothing as
-    free disk ran to 0. The trim takes cargo's locks first and goes only when no live build (see "Live builds"),
-    process or open file uses the target; otherwise the target stays whole and the keeper says why (`kept <target>: in
-use (a build holds <lock>) (step 1: trim of ...)`). Cargo recompiles what it finds missing; rustc's incremental
-    caches only speed up the next build of the checkout's own crates.
+    running jawan, a live subagent, a running gate or a process works in) is trimmed between its builds: every entry
+    of each profile's `incremental` folder, whatever its age, goes, and of the rest only what atime shows nothing read
+    for the stale age; never the whole target (`swept N stale or incremental artifacts from <target> (unused for 1440
+ min, or incremental, by atime: ...), freed X GB (B bytes) (step 1: trim of a held checkout's target between its
+ builds)`). T3133: a release rail's jawan held its checkout for hours while its target grew past 200 GB, and the
+    keeper, skipping it, freed nothing as free disk ran to 0. The trim takes cargo's locks first and goes only when no
+    live build (see "Live builds"), process or open file uses the target; otherwise the target stays whole and the
+    keeper says why (`kept <target>: in use (a build holds <lock>) (step 1: trim of ...)`). Cargo recompiles what it
+    finds missing; rustc's incremental caches only speed up the next build of the checkout's own crates.
+
+    A held target's trim never judges use by mtime (T4023). A build that finds an artifact up to date reads it but
+    never rewrites it, so the warm cache a gate or release check reuses run after run keeps the mtime of the build that
+    made it, hours old. On a Linux relatime mount (the kernel default: atime refreshed at most once a day) the trim
+    judged by mtime once took 304 GB of a release train's warm cache in the two minutes between two gate runs, with no
+    cargo, rustc, slot or gate record alive, and the next run built cold for three extra hours. So where atime cannot
+    tell use within the stale age (relatime) the trim takes only what nobody read for a day (`unused for 1440 min ...
+ by atime: relatime mount, age of a day or more`); where it never can (noatime, macOS without strictatime) it takes
+    only incremental output (`incremental only, atime cannot tell use (noatime mount)`). An idle target's own sweep
+    (step 1 above) still judges by mtime where it must: nothing holds it, and it may go whole next anyway. The
+    keeper's fallback sweep (when the keeper fails) trims a held clone's target the same way.
 
     The wipe takes cargo's own file locks (`.cargo-lock`, `.cargo-build-lock`, `.cargo-artifact-lock`; cargo holds
     them while it compiles) and then checks that no process and no live build (see "Live builds") uses the target.
