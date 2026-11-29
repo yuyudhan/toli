@@ -257,12 +257,14 @@ own name. The receiving machine:
   `delegatedBy: { machine, task?, id, at }`, under the given project or, without `--project`, under `toli`; the brief
   is saved as `data/projects/<p>/briefs/T<n>.md` with the delegator's task ids rewritten, since the same `T<n>` here is
   another, unrelated task: the `--for` task becomes the new `T<n>` (its `task done`, its report path
-  `reports/T<n>.md`), every other bare id the delegator's fleet id `<machine>/T<n>`, which no command here changes.
-  The task's notes record the mapping (`brief ids from <machine> rewritten: T117 -> T5 (this task), T89 ->
-<machine>/T89`). Ids already qualified by a machine name stay, and so do ids inside a longer path or filename
-  (`outbox/T590/T590-on-main.patch`; the report path above aside), which name files as they are, and patch text,
-  which must apply unchanged: an inlined `git format-patch` mail (its `From <sha>` line through the `-- ` signature),
-  a git diff (`diff --git` through its file headers and counted hunk lines) and a `## PATCH (begin)` ..
+  `reports/T<n>.md`), every other bare id of a task in the delegator's own backlog (`delegate` sends that list as
+  `senderTasks`) the delegator's fleet id `<machine>/T<n>`, which no command here changes. A bare id that is not one
+  of the delegator's tasks stays as written, so a brief that names another machine's task writes it qualified
+  (`<machine>/T567`). The task's notes record the mapping (`brief ids from <machine> rewritten: T117 -> T5 (this
+task), T89 -> <machine>/T89`). Ids already qualified by a machine name stay, and so do ids inside a longer path or
+  filename (`outbox/T590/T590-on-main.patch`; the report path above aside), which name files as they are, and patch
+  text, which must apply unchanged: an inlined `git format-patch` mail (its `From <sha>` line through the `-- `
+  signature), a git diff (`diff --git` through its file headers and counted hunk lines) and a `## PATCH (begin)` ..
   `## PATCH (end)` section;
 - posts `delegated T<n> from <machine>: <title>` to its own inbox, which wakes its lead;
 - answers with the fleet id `<owner>/T<n>`, which `delegate` prints. With `--for T<n>`, this machine's own task

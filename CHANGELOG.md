@@ -192,6 +192,13 @@ one. See docs/releasing.md.
 
 ### Fixed
 
+- `delegate` rewrites only the sender's own task ids in a brief (T3841, docs/sardars.md "Delegation"): it sends the
+  bare `T<n>` ids of its own backlog the brief names (`senderTasks`), and the receiver turns only those into
+  `<sender>/T<n>`. Any other bare id stays as written, so a brief names another machine's task qualified. The receiver
+  had rewritten every bare id, and a qualified one whose machine it did not know: the receiver's own T849 and a third
+  machine's `<machine>/T567` had arrived as `<sender>/T849` and `<machine>/<sender>/T567`. A delegation from a
+  machine that predates the list is rewritten as before.
+
 - Build slots and jawan environments never set `RUST_TEST_THREADS` below 2 (T3920, docs/fleet.md "Heavy-build
   slots"): on a one-job share (`capacity.cargoJobs` 1, or a caller's `CARGO_BUILD_JOBS=1`) it was 1, which puts libtest
   into serial mode, printing each test's name before running it. Every process below inherits the variable, so a test

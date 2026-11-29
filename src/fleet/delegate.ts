@@ -53,6 +53,8 @@ const HANDED_BACK = /^delegation-handed-back (.+)$/m;
  */
 const TITLE_PREFIX = "delegate ";
 const DELEGATION_TITLE_MAX = TITLE_MAX - TITLE_PREFIX.length;
+/** A `T<n>` word in a brief; the receiver decides which occurrences are ids (src/fleet/delegation-receive.ts). */
+const BARE_TASK_ID = /\bT\d+\b/g;
 
 /**
  * Record the target's answer to a delivered delegation on the `--for` task (src/records/delegation-sync.ts
@@ -266,12 +268,16 @@ export async function delegateCommand(argv: string[]): Promise<number> {
     const project = args.str("project");
     if (project !== undefined) requireName("project", project);
     const forTask = args.str("for")?.toUpperCase();
-    const forEntry = forTask === undefined ? undefined : loadBacklog().tasks.find((task) => task.id === forTask);
+    const backlog = loadBacklog().tasks;
+    const forEntry = forTask === undefined ? undefined : backlog.find((task) => task.id === forTask);
     if (forTask !== undefined && forEntry === undefined)
         throw new ToliError(`unknown task "${forTask}" (--for names this machine's own task)`);
     const refusal = forEntry === undefined ? null : placementRefusal(forEntry);
     if (refusal !== null) throw new ToliError(`not sent: ${refusal}`);
     const brief = forwardedBrief(pointed.brief, forEntry, self);
+    // This machine's own tasks the brief names: the receiver rewrites only these to `<self>/T<n>` (rewriteBriefIds).
+    const ownIds = new Set(backlog.map((task) => task.id));
+    const senderTasks = [...new Set(brief.match(BARE_TASK_ID) ?? [])].filter((id) => ownIds.has(id));
     const upstream = forwardChain(forEntry);
     const slice = delegatesSlice(forEntry);
     const verify = args.bool("verify") || forEntry?.verify === true;
@@ -296,6 +302,7 @@ export async function delegateCommand(argv: string[]): Promise<number> {
         brief,
         ...(forTask === undefined ? {} : { fromTask: forTask }),
         ...(project === undefined ? {} : { project }),
+        senderTasks,
         ...(url ? { url } : {}),
         ...(note === undefined ? {} : { note }),
         shape,

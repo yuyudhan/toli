@@ -123,7 +123,7 @@ describe("a delegated brief's task ids", () => {
         expect(createHash("sha256").update(received).digest("hex")).toBe(
             createHash("sha256").update(patch).digest("hex"),
         );
-        expect(saved).toContain("m1/T1 failed earlier; m9/m1/T100 has the details.");
+        expect(saved).toContain("m1/T1 failed earlier; m9/T100 has the details.");
         expect(saved).toContain("- then run `bin/toli task done T3 --report data/projects/toli/reports/T3.md`.");
     });
 
@@ -181,9 +181,35 @@ describe("a delegated brief's task ids", () => {
         m1.ok(["delegate", "m2", "verify it", "--brief", brief(m1, text), "--for", "T2"]);
 
         const saved = readFileSync(join(m2.root, "data", "projects", "toli", "briefs", "T3.md"), "utf8");
-        expect(saved).toContain("Verify m1/T590 with data/projects/app/outbox/T590/T590-on-main.patch.");
+        expect(saved).toContain("Verify T590 with data/projects/app/outbox/T590/T590-on-main.patch.");
         expect(saved).toContain("Parent T3 left outbox/T2/T2-on-main.patch, notes in T2_notes.txt and fix-T2.log.");
         expect(saved).toContain("`bin/toli task done T3 --report data/projects/toli/reports/T3.md`");
+    });
+
+    test("that are not the delegator's own tasks stay as written, qualified or not", () => {
+        const { m1, m2 } = pair();
+        withProject(m1, "app");
+        withProject(m2, "app");
+        m1.ok(["task", "add", "app", "earlier work"]);
+        m1.ok(["task", "add", "app", "parent work"]);
+        m2.ok(["task", "add", "app", "local one"]);
+        m2.ok(["task", "add", "app", "local two"]);
+        const text = [
+            "TOLI_BRIEF v1",
+            "# fix it",
+            "T1 failed earlier; T849 and T850 are the receiver's own, m7/T567 a third machine's.",
+            "Report with `bin/toli task done T2 --report data/projects/toli/reports/T2.md`.",
+            "",
+        ].join("\n");
+        m1.ok(["delegate", "m2", "fix it", "--brief", brief(m1, text), "--for", "T2"]);
+
+        const saved = readFileSync(join(m2.root, "data", "projects", "toli", "briefs", "T3.md"), "utf8");
+        expect(saved).toContain(
+            "m1/T1 failed earlier; T849 and T850 are the receiver's own, m7/T567 a third machine's.",
+        );
+        expect(saved).toContain("`bin/toli task done T3 --report data/projects/toli/reports/T3.md`");
+        const received = tasks(m2).find((task) => task.id === "T3");
+        expect(received?.notes).toContain("brief ids from m1 rewritten: T2 -> T3 (this task), T1 -> m1/T1");
     });
 });
 
