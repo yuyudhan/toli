@@ -2,11 +2,14 @@
 // no owner never blocks the pool for good (T1049: on a full disk the wrapper's noclobber create of a job succeeded and
 // its pid write failed, so the job stayed an empty file; the dead-owner check skipped it as ownerless, and the pool's
 // six such jobs held a build for 40 minutes until removed by hand). A wrapper whose owner write fails removes its job
-// before it goes on, and a job that has named no owner for the wrapper's grace is taken over.
+// before it goes on, and a job that has named no owner for the wrapper's grace is taken over. Whoever takes a slot
+// also frees its pool's jobs nobody holds (T4021: wrappers killed between the create and the write had left 3 of a
+// slot's 4 jobs empty, so a gate compiled one crate at a time for hours).
 import { describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { tempDir } from "./helpers.ts";
+import { shareJobs, UNOWNED_JOB_GRACE_MS } from "../src/fleet/job-pool.ts";
+import { inProcess, tempDir } from "./helpers.ts";
 
 const RUSTC_WRAPPER = resolve(import.meta.dir, "..", "bin", "shims", "toli-rustc-wrapper");
 // The wrapper is a shell script whose grace is counted in its own real sleeps, so these runs take real time; each is
@@ -119,4 +122,41 @@ describe("a job that names no owner never blocks its slot's job pool (T1049)", (
         },
         PAST_GRACE_MS + 5_000,
     );
+
+    test(
+        "a job just created and not yet written is left to its writer inside the grace",
+        async () => {
+            const { root, jobs, rustc } = pool(1);
+            writeFileSync(join(jobs, "1"), "");
+            // Half the wrapper's 2 s grace: the writer of a job may be that slow between its create and its pid write.
+            const result = await compile(root, rustc, ":", 1_000);
+            expect(result.timedOut).toBe(true);
+            expect(result.stdout).toBe("");
+            expect(readFileSync(join(jobs, "1"), "utf8")).toBe("");
+        },
+        PAST_GRACE_MS + 5_000,
+    );
+});
+
+describe("a slot taken frees the jobs nobody holds in its pool (T4021)", () => {
+    /** A pid that was alive and is no longer. */
+    async function deadPid(): Promise<number> {
+        const proc = Bun.spawn(["/bin/sh", "-c", "exit 0"]);
+        await proc.exited;
+        return proc.pid;
+    }
+
+    test("empty, unparsable and dead-pid jobs past the grace go; live and fresh ones stay", async () => {
+        const { root, jobs } = pool(6);
+        const aged = new Date(Date.now() - UNOWNED_JOB_GRACE_MS - 60_000);
+        writeFileSync(join(jobs, "1"), ""); // Killed between create and write, days ago.
+        writeFileSync(join(jobs, "2"), "garbage\n");
+        writeFileSync(join(jobs, "3"), `${await deadPid()}\n`);
+        writeFileSync(join(jobs, "4"), `${process.pid}\n`);
+        for (const k of ["1", "2", "3", "4"]) utimesSync(join(jobs, k), aged, aged);
+        writeFileSync(join(jobs, "5"), ""); // A writer between its create and its write right now.
+        inProcess(root, () => shareJobs(1, 6));
+        expect(readdirSync(jobs).sort()).toEqual(["4", "5", "size"]);
+        expect(readFileSync(join(jobs, "size"), "utf8")).toBe("6\n");
+    });
 });

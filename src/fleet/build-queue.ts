@@ -3,8 +3,8 @@
 // that dies leaves the line with it; src/fleet/build-line.ts); only the oldest live ticket may take a free slot.
 // src/fleet/build-slots.ts runs commands in a slot, src/fleet/cargo-slot.ts holds one for a cargo that bypassed the
 // shim. A holder writes where its build runs into the slot's lock file, so the disk keeper never deletes the target it
-// builds into (live-builds.ts), and the slot's share of compile jobs into its job pool (`jobPoolDir`), which toli's
-// rustc wrapper (bin/shims/toli-rustc-wrapper) holds every crate compilation of every cargo in the slot to.
+// builds into (live-builds.ts), and the slot's share of compile jobs into its job pool (src/fleet/job-pool.ts), which
+// toli's rustc wrapper (bin/shims/toli-rustc-wrapper) holds every crate compilation of every cargo in the slot to.
 // Every slot number ever used counts while held (a build keeps its slot when `capacity.buildSlots` drops), and so does
 // each heavy build running outside the slots (src/fleet/outside-builds.ts): a waiter takes a slot only while all of
 // them together number fewer than `capacity.buildSlots`. A slot whose command has run nothing for a while (blocked on
@@ -13,10 +13,11 @@
 import { closeSync, ftruncateSync, mkdirSync, openSync, readdirSync, readFileSync, writeSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { paths } from "../core/paths.ts";
-import { warn, writeTextAtomic } from "../core/util.ts";
+import { warn } from "../core/util.ts";
 import { firstInLine, giveWayInLine, leaveLine, placeInLine, type Ticket, takeTicket } from "./build-line.ts";
 import { type Flock, flock, LOCK_EX, LOCK_NB, LOCK_UN } from "./cargo-lock.ts";
 import { besideIdleText, type IdleWatch, idleSlots, idleWatch } from "./idle-slots.ts";
+import { shareJobs } from "./job-pool.ts";
 import {
     heldCargoPids,
     type OutsideBuild,
@@ -33,14 +34,6 @@ export const POLL_MS = 500;
 
 const slotFile = (index: number): string => join(paths.buildSlotsDir(), `${index + 1}.lock`);
 const SLOT = /^(\d+)\.lock$/;
-
-/**
- * Slot `slot`'s job pool (counting from 1): its `size` file holds the slot's share of compile jobs, and each job taken
- * is a file `<k>` (1..size) holding the pid of the rustc wrapper that took it. The wrapper of every crate compilation in
- * the slot (its own cargo's, a nested cargo's, one started through `$CARGO` or an absolute cargo path) takes a job
- * before it compiles and frees it after, so all of them together compile at most `size` crates at once.
- */
-export const jobPoolDir = (slot: number): string => join(paths.buildSlotsDir(), `jobs-${slot}`);
 
 /** Where a slot's build runs: its working directory and the CARGO_TARGET_DIR it builds into (resolved), if set. */
 export type SlotHolder = { cwd: string; targetDir: string | null };
@@ -150,15 +143,6 @@ async function waitForTurn(
             toldOutside = true;
         }
         await Bun.sleep(POLL_MS);
-    }
-}
-
-/** Size slot `slot`'s job pool at `jobs`; best effort, since a full disk never stops a build. */
-function shareJobs(slot: number, jobs: number): void {
-    try {
-        writeTextAtomic(join(jobPoolDir(slot), "size"), `${jobs}\n`);
-    } catch {
-        // A full disk: the wrapper finds no pool size and compiles at once, each cargo at its CARGO_BUILD_JOBS.
     }
 }
 

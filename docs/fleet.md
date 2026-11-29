@@ -618,7 +618,9 @@ counts) or the slot of the cargo holder among the compilation's ancestors. A job
 pid, made with the shell's noclobber and then written; a job whose wrapper died is taken over. A wrapper whose pid
 write fails (a full disk) removes its job and compiles without one, and a job that names no pid for 2 seconds of a
 waiter's passes (a writer that died between the create and the write) is taken over too, so an empty job file never
-holds its job for good. Probes (`rustc -vV`, the `___`
+holds its job for good. Whoever takes a slot also frees its pool's jobs nobody holds before its build starts: one
+naming a dead pid, and one naming no pid (empty or unparsable) last written over 5 seconds ago, so a slot's pool starts
+whole rather than a job short for every wrapper killed mid-create (T4021). Probes (`rustc -vV`, the `___`
 target-info crate) take none. A compilation waits only for a job, and every compilation holding one ends, so the
 pool cannot deadlock; a cargo run from inside a compilation that holds a job (a proc macro that runs cargo,
 `TOLI_BUILD_JOB` set) uses that job. A cargo with no slot (a live-stack checkout's) compiles without the pool.

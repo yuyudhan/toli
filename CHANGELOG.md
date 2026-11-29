@@ -241,7 +241,9 @@ one. See docs/releasing.md.
 
 - An empty build-slot job file no longer blocks its slot's job pool for good: a rustc wrapper whose pid write fails
   (full disk) removes its job and compiles without one, and a job that names no pid for 2 seconds is taken over
-  (docs/fleet.md, T1049).
+  (docs/fleet.md, T1049). Taking a slot also frees its pool's jobs nobody holds (a dead pid, or no pid and last
+  written over 5 seconds ago), so the pool starts whole (T4021): wrappers killed between the create and the pid write
+  had left 3 of a slot's 4 jobs empty, and a gate compiled one crate at a time for hours.
 
 - `bin/toli pr create` no longer opens an empty PR from whatever branch a shared clone has checked out (T1139, T3769):
   before any forge call it refuses a head that is origin's default branch, one equal to the base, and one with no

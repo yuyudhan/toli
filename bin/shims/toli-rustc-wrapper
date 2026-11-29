@@ -16,7 +16,7 @@
 # queue.
 #
 # Every crate compilation in a slot then takes one job of the slot's job pool (state/build-slots/jobs-<slot>, sized at
-# the slot's share of compile jobs, src/fleet/build-queue.ts `jobPoolDir`) and frees it when it ends, so the cargos in
+# the slot's share of compile jobs, src/fleet/job-pool.ts `jobPoolDir`) and frees it when it ends, so the cargos in
 # one slot together (the slot's own, and the nested ones test binaries start, however many run at once) compile at most
 # one slot's share of crates. A job is a file `<k>` holding this wrapper's pid, made with the shell's noclobber
 # (O_EXCL) and then written; a job whose wrapper died is taken over. A wrapper whose pid write fails (a full disk)
