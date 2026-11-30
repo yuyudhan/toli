@@ -350,13 +350,15 @@ routes.set("POST /v1/outbox/ack", async (request, context) => {
     const receipts = Array.isArray(body.receipts) ? (body.receipts as Receipt[]) : [];
     const hook = await delegationHook();
     const queued = new Map(itemsFor(control.peer.name).map((entry) => [entry.file.replace(/\.json$/, ""), entry]));
-    const refused: string[] = [];
+    // Each refused item keeps the peer's own reason; an older peer's receipt may carry none.
+    const refused = new Map<string, string>();
     let acked = 0;
     for (const receipt of receipts) {
         const entry = isJsonObject(receipt) ? queued.get(String(receipt.id)) : undefined;
         if (entry === undefined) continue;
         if (receipt.status === "refused") {
-            refused.push(entry.file);
+            const reason = typeof receipt.reason === "string" ? receipt.reason.replace(/\s+/g, " ").trim() : "";
+            refused.set(entry.file, `${control.peer.name} refused it: ${reason || "no reason given"}`);
             continue;
         }
         if (receipt.status !== "applied" && receipt.status !== "duplicate") continue;
@@ -383,6 +385,6 @@ routes.set("POST /v1/outbox/ack", async (request, context) => {
             warn(`outbox: ${entry.file} pulled, then ${error instanceof Error ? error.message : String(error)}`);
         }
     }
-    if (refused.length > 0) cancelItems(refused, `${control.peer.name} refused them`);
-    return json({ acked, cancelled: refused.length });
+    if (refused.size > 0) cancelItems([...refused.keys()], `${control.peer.name} refused them`, refused);
+    return json({ acked, cancelled: refused.size });
 });

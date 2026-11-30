@@ -188,9 +188,11 @@ keep the item and every later one queued, so order holds. `refused` (a missing p
 sender claim, or a message the receiving command itself rejects: a malformed body, a task that does not exist there,
 one another machine delegated) moves it to `state/outbox/cancelled/` with the reason and posts an inbox note here:
 retrying a refusal would never succeed. The same holds over ssh and pulls: a receiver that ends with `toli: <reason>`
-(exit 1) refused the item, so it is cancelled once with that reason and later items to that machine still go. A lock
-wait, an older toli that lacks the command (`unknown option`, `usage:`), a crash, a timeout or an ssh failure stay
-queued and are retried. `task link` that the owner refuses fails at once and leaves the task as it was.
+(exit 1) refused the item, so it is cancelled once with that reason and later items to that machine still go. A
+pull's acknowledgement carries each refused item's reason, kept on that item and listed under it in the note (`<peer>
+refused it: <reason>`, or `no reason given` from an older toli that sends none). A lock wait, an older toli that
+lacks the command (`unknown option`, `usage:`), a crash, a timeout or an ssh failure stay queued and are retried.
+`task link` that the owner refuses fails at once and leaves the task as it was.
 
 **Back online.** A listener that starts, or whose addresses change (VPN up, Wi-Fi joined), announces itself to every
 peer (`POST /v1/announce`, signed). The peer records the addresses and sends what waits for it at once, without

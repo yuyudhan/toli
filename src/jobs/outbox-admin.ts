@@ -55,12 +55,13 @@ function stale(item: OutboxItem): boolean {
 
 /**
  * Move queued `<id>.json` files to cancelled/ with `reason` (a file being sent right now is skipped: it is not
- * queued), then post one inbox item here listing them. A delegated task's report refused as unrecorded stops its
+ * queued), then post one inbox item here listing them. `each` gives a file its own reason (a peer's refusal of that
+ * item), kept in place of `reason` and listed under it. A delegated task's report refused as unrecorded stops its
  * reports to that machine (src/records/report-refusal.ts); a repeat of that refusal is cancelled without a new alert.
  * Returns the ids moved.
  */
-export function cancelItems(files: string[], reason: string): string[] {
-    const moved: Array<{ id: string; item: OutboxItem }> = [];
+export function cancelItems(files: string[], reason: string, each?: ReadonlyMap<string, string>): string[] {
+    const moved: Array<{ id: string; item: OutboxItem; why: string }> = [];
     withLock(paths.lock("outbox-cancel"), () => {
         const dir = paths.outboxDir();
         const cancelled = paths.outboxCancelledDir();
@@ -73,20 +74,21 @@ export function cancelItems(files: string[], reason: string): string[] {
             }
             const item = readJson<OutboxItem | null>(claimed, null);
             if (item !== null) {
-                const kept: Cancelled = { ...item, cancelledAt: now().toISOString(), reason };
+                const why = each?.get(file) ?? reason;
+                const kept: Cancelled = { ...item, cancelledAt: now().toISOString(), reason: why };
                 writeJsonAtomic(join(cancelled, file), kept);
-                moved.push({ id: file.replace(/\.json$/, ""), item });
+                moved.push({ id: file.replace(/\.json$/, ""), item, why });
             }
             rmSync(claimed, { force: true });
         }
     });
     const coordinator = coordinatorLabel();
-    const alerts = moved.flatMap(({ id, item }) => {
+    const alerts = moved.flatMap(({ id, item, why }) => {
         answerCancelled(id, item);
-        const stopped = stopUnrecordedReports(item, reason);
+        const stopped = stopUnrecordedReports(item, why);
         if (stopped === "repeat") return [];
         const line = `- ${id}: ${item.kind ?? "inbox"} to ${waitingFor(item, coordinator)}: ${item.title.slice(0, 120)}`;
-        return [stopped === null ? [line] : [line, `  ${stopped}`]];
+        return [[line, ...(why === reason ? [] : [`  ${why}`]), ...(stopped === null ? [] : [`  ${stopped}`])]];
     });
     const count = alerts.length;
     if (count > 0)

@@ -192,6 +192,11 @@ one. See docs/releasing.md.
 
 ### Fixed
 
+- A pull's refusals keep each item's own reason (T831, docs/peers.md "Delivery"): `POST /v1/outbox/ack`
+  cancelled every item the pulling peer refused as `<peer> refused them` and dropped the reason in each receipt. Each
+  cancelled item now keeps `<peer> refused it: <reason>` (`no reason given` from an older toli that sends none), and
+  the inbox note lists that reason under the item, which still names a worker's coordinator by its fleet name.
+
 - The disk keeper no longer takes a held clone's warm cargo cache between two builds (T4023, docs/disk.md step 1): a
   held target's trim (a release train's clone, a running jawan's or gate's checkout, also the emergency pass and the
   fallback sweep) judges use by atime only, waiting for a day on relatime mounts and taking only incremental output
