@@ -19,6 +19,8 @@ import {
     bunPath,
     dryRun,
     mustRun,
+    ompBrokerDropInPath,
+    ompBrokerDropInPlan,
     osScheduler,
     readCrontab,
     type Scheduler,
@@ -29,6 +31,7 @@ import {
     systemdUserDir,
     systemdWord,
     writeCrontab,
+    writeOmpBrokerDropIn,
 } from "./os-scheduler.ts";
 import { TICK_NO_ENV_FILE_WARNING, unitLacksNoEnvFile } from "./unit-flag.ts";
 
@@ -140,11 +143,14 @@ function install(): void {
         const units = renderTickSystemd();
         const files = tickUnitFiles();
         const timer = `${TICK_UNIT}.timer`;
+        const service = `${TICK_UNIT}.service`;
         if (dryRun()) {
             out(`# dry run: would write ${files.service}`);
             out(units.service);
             out(`# dry run: would write ${files.timer}`);
             out(units.timer);
+            const broker = ompBrokerDropInPlan(service);
+            if (broker) out(broker);
             out(
                 `# would run: systemctl --user daemon-reload && systemctl --user enable ${timer} && systemctl --user restart ${timer}`,
             );
@@ -152,10 +158,12 @@ function install(): void {
         }
         writeTextAtomic(files.service, units.service);
         writeTextAtomic(files.timer, units.timer);
+        const broker = writeOmpBrokerDropIn(service);
         mustRun(systemctl("daemon-reload"));
         mustRun(systemctl("enable", timer));
         mustRun(systemctl("restart", timer));
         out(`installed and started ${files.timer}: bin/toli job tick runs every minute`);
+        if (broker) out(`wrote ${broker}: the tick's omp uses this shell's OMP_AUTH_BROKER_URL`);
         dropCronTick();
         return;
     }
@@ -197,6 +205,7 @@ function uninstall(): void {
         run(systemctl("disable", "--now", `${TICK_UNIT}.timer`));
         rmSync(files.timer, { force: true });
         rmSync(files.service, { force: true });
+        rmSync(ompBrokerDropInPath(`${TICK_UNIT}.service`), { force: true });
         mustRun(systemctl("daemon-reload"));
         out(`uninstalled ${files.timer}`);
         dropCronTick();

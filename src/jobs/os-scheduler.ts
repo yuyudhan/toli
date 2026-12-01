@@ -2,7 +2,7 @@
 // the systemd --user and crontab primitives both share (launchd's are in launchd.ts).
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { platform, run, ToliError } from "../core/util.ts";
+import { platform, run, ToliError, writeTextAtomic } from "../core/util.ts";
 
 /** `TOLI_DRY_RUN=1`: print what would be written and run, touching nothing. */
 export function dryRun(): boolean {
@@ -50,6 +50,54 @@ export function systemdEnv(key: string, value: string): string {
     const assignment = `${key}=${value}`.replace(/%/g, "%%");
     if (!/[\s"'\\]/.test(assignment)) return assignment;
     return `"${assignment.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+}
+
+/** The drop-in that carries omp's auth broker into a toli systemd unit, under `<unit>.d/`. */
+const OMP_BROKER_DROP_IN = "70-omp-auth-broker.conf";
+
+export function ompBrokerDropInPath(unit: string): string {
+    return join(systemdUserDir(), `${unit}.d`, OMP_BROKER_DROP_IN);
+}
+
+/**
+ * The drop-in giving a unit's headless omp (tick jobs, lead turns, the jawans they start) the auth broker this shell
+ * uses: a systemd unit reads no login profile, and an environment set with `systemctl --user set-environment` is
+ * gone after a reboot. Null when OMP_AUTH_BROKER_URL is unset. OMP_AUTH_BROKER_TOKEN is optional: without it omp
+ * reads its own token file.
+ */
+function renderOmpBrokerDropIn(): string | null {
+    const url = process.env.OMP_AUTH_BROKER_URL;
+    if (!url) return null;
+    const token = process.env.OMP_AUTH_BROKER_TOKEN;
+    return [
+        "# Written by bin/toli schedule install / lead install from the installing shell's OMP_AUTH_BROKER_* variables.",
+        "[Service]",
+        `Environment=${systemdEnv("OMP_AUTH_BROKER_URL", url)}`,
+        ...(token ? [`Environment=${systemdEnv("OMP_AUTH_BROKER_TOKEN", token)}`] : []),
+        "",
+    ].join("\n");
+}
+
+/**
+ * What install would do with the broker drop-in of `unit`, for a dry run: names the variables, never their values
+ * (the token is a secret). Null when there is no broker to carry.
+ */
+export function ompBrokerDropInPlan(unit: string): string | null {
+    if (!process.env.OMP_AUTH_BROKER_URL) return null;
+    const vars = process.env.OMP_AUTH_BROKER_TOKEN ? "OMP_AUTH_BROKER_URL and _TOKEN" : "OMP_AUTH_BROKER_URL";
+    return `# dry run: would write ${ompBrokerDropInPath(unit)} (mode 600) with this shell's ${vars}`;
+}
+
+/**
+ * Write the broker drop-in of `unit` (mode 600: it may hold the token) before the daemon-reload, replacing an older
+ * one; returns its path, or null when OMP_AUTH_BROKER_URL is unset (an existing drop-in is then left as it is).
+ */
+export function writeOmpBrokerDropIn(unit: string): string | null {
+    const text = renderOmpBrokerDropIn();
+    if (text === null) return null;
+    const path = ompBrokerDropInPath(unit);
+    writeTextAtomic(path, text, { mode: 0o600 });
+    return path;
 }
 
 /**

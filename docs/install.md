@@ -19,8 +19,12 @@ On Linux and WSL2, the per-minute tick and the helpers run under `systemctl --us
 (`systemctl --user show-environment` succeeds), else from your crontab. WSL2 runs neither by default: either turn on
 systemd (`[boot]` `systemd=true` in `/etc/wsl.conf`, then `wsl --shutdown` from Windows) or install and start cron
 (`sudo apt install cron && sudo service cron start`). systemd user units stop when you log out unless lingering is
-on: `loginctl enable-linger $USER`. Memory comes from `/proc/meminfo` (`MemAvailable`), load from `/proc/loadavg`,
-and disk from `df -Pk` ([fleet.md](fleet.md) for the thresholds); macOS uses `vm_stat`.
+on: `loginctl enable-linger $USER`. A systemd unit reads no login profile, so when the installing shell has
+`OMP_AUTH_BROKER_URL` (and optionally `OMP_AUTH_BROKER_TOKEN`) set, `bin/toli schedule install` and `bin/toli lead
+install` copy them into a mode-600 drop-in, `~/.config/systemd/user/<unit>.d/70-omp-auth-broker.conf`, so headless
+omp keeps its auth broker after a reboot; without the URL an existing drop-in is left alone. Memory comes from
+`/proc/meminfo` (`MemAvailable`), load from `/proc/loadavg`, and disk from `df -Pk` ([fleet.md](fleet.md) for the
+thresholds); macOS uses `vm_stat`.
 
 ## Requirements
 

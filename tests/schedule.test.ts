@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { type Sandbox, sandbox, withCrontab, withSystemd } from "./helpers.ts";
 
@@ -283,6 +283,53 @@ describe("schedule on Linux (systemd user units)", () => {
             .replace("%", "%%")
             .replace("$", () => "$$");
         expect(output).toContain(`"${execPath}" job tick`);
+    });
+
+    test("install writes the omp auth-broker drop-in from this shell's env (mode 600), reinstall rewrites it, uninstall removes it", () => {
+        const box = sandbox();
+        const systemd = withSystemd(box);
+        const dropIn = join(systemd.units, "toli-tick.service.d", "70-omp-auth-broker.conf");
+        const broker = { OMP_AUTH_BROKER_URL: "http://broker.example:8080", OMP_AUTH_BROKER_TOKEN: "s3cr%t tok" };
+        const output = box.ok(["schedule", "install"], { env: { ...systemd.env, ...broker } });
+        expect(output).toContain(`wrote ${dropIn}`);
+        expect(output).not.toContain("s3cr");
+        const text = readFileSync(dropIn, "utf8");
+        expect(text).toContain("[Service]\nEnvironment=OMP_AUTH_BROKER_URL=http://broker.example:8080\n");
+        expect(text).toContain('Environment="OMP_AUTH_BROKER_TOKEN=s3cr%%t tok"\n');
+        expect(statSync(dropIn).mode & 0o777).toBe(0o600);
+        expect(systemd.calls()).toContain("--user daemon-reload");
+        // Idempotent: a second install leaves the same drop-in; a URL alone (omp reads its token file) drops the token.
+        box.ok(["schedule", "install"], { env: { ...systemd.env, ...broker } });
+        expect(readFileSync(dropIn, "utf8")).toBe(text);
+        box.ok(["schedule", "install"], { env: { ...systemd.env, OMP_AUTH_BROKER_URL: "http://broker:1" } });
+        expect(readFileSync(dropIn, "utf8")).not.toContain("OMP_AUTH_BROKER_TOKEN");
+        box.ok(["schedule", "uninstall"], { env: systemd.env });
+        expect(existsSync(dropIn)).toBe(false);
+    });
+
+    test("without OMP_AUTH_BROKER_URL install writes no drop-in and leaves an existing one alone; dry run hides values", () => {
+        const box = sandbox();
+        const systemd = withSystemd(box);
+        const dropIn = join(systemd.units, "toli-tick.service.d", "70-omp-auth-broker.conf");
+        expect(box.ok(["schedule", "install"], { env: systemd.env })).not.toContain("70-omp-auth-broker.conf");
+        expect(existsSync(dropIn)).toBe(false);
+        mkdirSync(dirname(dropIn), { recursive: true });
+        writeFileSync(dropIn, "[Service]\nEnvironment=OMP_AUTH_BROKER_URL=http://hand-made\n");
+        box.ok(["schedule", "install"], { env: systemd.env });
+        expect(readFileSync(dropIn, "utf8")).toContain("hand-made");
+        const dry = box.ok(["schedule", "install"], {
+            env: {
+                ...systemd.env,
+                TOLI_DRY_RUN: "1",
+                OMP_AUTH_BROKER_URL: "http://x:1",
+                OMP_AUTH_BROKER_TOKEN: "s3cr",
+            },
+        });
+        expect(dry).toContain(
+            `# dry run: would write ${dropIn} (mode 600) with this shell's OMP_AUTH_BROKER_URL and _TOKEN`,
+        );
+        expect(dry).not.toContain("s3cr");
+        expect(readFileSync(dropIn, "utf8")).toContain("hand-made");
     });
 });
 

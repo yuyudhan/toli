@@ -20,6 +20,8 @@ import {
     bunPath,
     dryRun,
     mustRun,
+    ompBrokerDropInPath,
+    ompBrokerDropInPlan,
     osScheduler,
     readCrontab,
     type Scheduler,
@@ -30,6 +32,7 @@ import {
     systemdUserDir,
     systemdWord,
     writeCrontab,
+    writeOmpBrokerDropIn,
 } from "../jobs/os-scheduler.ts";
 import { installedLacksNoEnvFile } from "../jobs/unit-flag.ts";
 import { LEAD_TURN_ENV } from "./full.ts";
@@ -222,12 +225,16 @@ export function installLeadService(): void {
         if (dryRun()) {
             out(`# dry run: would write ${target}`);
             out(unit);
+            const broker = ompBrokerDropInPlan(LEAD_UNIT);
+            if (broker) out(broker);
             out(
                 `# would run: systemctl --user daemon-reload && systemctl --user enable ${LEAD_UNIT} && systemctl --user restart ${LEAD_UNIT}`,
             );
             return;
         }
         writeTextAtomic(target, unit);
+        const broker = writeOmpBrokerDropIn(LEAD_UNIT);
+        if (broker) out(`wrote ${broker}: the lead's omp uses this shell's OMP_AUTH_BROKER_URL`);
         mustRun(systemctl("daemon-reload"));
         mustRun(systemctl("enable", LEAD_UNIT));
         if (process.env[LEAD_TURN_ENV] === "headless") {
@@ -288,6 +295,7 @@ export function uninstallLeadService(): void {
         // A unit systemd no longer knows is not an error here; the file goes either way.
         run(systemctl("disable", "--now", LEAD_UNIT));
         rmSync(target, { force: true });
+        rmSync(ompBrokerDropInPath(LEAD_UNIT), { force: true });
         mustRun(systemctl("daemon-reload"));
         out(`uninstalled ${target}`);
         return;

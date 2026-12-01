@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stamp } from "../src/core/util.ts";
 import {
@@ -104,6 +104,25 @@ describe("lead install", () => {
         expect(calls).toContain("--user daemon-reload");
         expect(calls).not.toContain("--user restart toli-lead.service");
         expect(restartRequest(box)).toMatchObject({ exit: true, reason: "bin/toli lead install" });
+    });
+
+    test("systemd: install carries this shell's omp auth broker into a drop-in before the reload; uninstall removes it", () => {
+        const box = sandbox();
+        const systemd = withSystemd(box);
+        const dropIn = join(systemd.units, "toli-lead.service.d", "70-omp-auth-broker.conf");
+        // Another drop-in in the same directory is never touched.
+        const other = join(systemd.units, "toli-lead.service.d", "80-other.conf");
+        mkdirSync(join(systemd.units, "toli-lead.service.d"), { recursive: true });
+        writeFileSync(other, "[Service]\nEnvironment=X=1\n");
+        const env = { ...systemd.env, OMP_AUTH_BROKER_URL: "http://broker.example:8080", OMP_AUTH_BROKER_TOKEN: "tok" };
+        box.ok(["lead", "install"], { env });
+        expect(readFileSync(dropIn, "utf8")).toContain(
+            "[Service]\nEnvironment=OMP_AUTH_BROKER_URL=http://broker.example:8080\nEnvironment=OMP_AUTH_BROKER_TOKEN=tok\n",
+        );
+        expect(statSync(dropIn).mode & 0o777).toBe(0o600);
+        box.ok(["lead", "uninstall"], { env: systemd.env });
+        expect(existsSync(dropIn)).toBe(false);
+        expect(readFileSync(other, "utf8")).toBe("[Service]\nEnvironment=X=1\n");
     });
 
     test("crontab fallback: one tagged per-minute `lead run --once` line, kept once across reinstalls", () => {

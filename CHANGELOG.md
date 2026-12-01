@@ -199,6 +199,13 @@ one. See docs/releasing.md.
 
 ### Fixed
 
+- Headless omp under a Linux systemd tick or lead service keeps its auth broker after a reboot (T914, docs/install.md):
+  `bin/toli schedule install` and `bin/toli lead install` write
+  `~/.config/systemd/user/<unit>.d/70-omp-auth-broker.conf` (mode 600) from the installing shell's
+  `OMP_AUTH_BROKER_URL` and optional `OMP_AUTH_BROKER_TOKEN`, before the daemon-reload; without the URL nothing is
+  written and an existing drop-in stays. Uninstall removes only that drop-in. A unit reads no login profile, so its omp
+  had lost the broker on every reboot.
+
 - A pull's refusals keep each item's own reason (T831, docs/peers.md "Delivery"): `POST /v1/outbox/ack`
   cancelled every item the pulling peer refused as `<peer> refused them` and dropped the reason in each receipt. Each
   cancelled item now keeps `<peer> refused it: <reason>` (`no reason given` from an older toli that sends none), and

@@ -99,10 +99,10 @@ export function writeJsonAtomic(path: string, value: unknown): void {
     writeTextAtomic(path, `${JSON.stringify(value, null, 4)}\n`);
 }
 
-export function writeTextAtomic(path: string, text: string): void {
+export function writeTextAtomic(path: string, text: string, options: { mode?: number } = {}): void {
     mkdirSync(dirname(path), { recursive: true });
     const temp = `${path}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
-    writeFileSync(temp, text);
+    writeFileSync(temp, text, { mode: options.mode });
     renameSync(temp, path);
 }
 

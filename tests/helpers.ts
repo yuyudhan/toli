@@ -168,6 +168,9 @@ export function sandbox(): Sandbox {
         TOLI_RUN_ID: "",
         TOLI_LEAD_TURN: "",
         TOLI_ISSUED_BY: "",
+        // Units never carry the host's omp auth broker (src/jobs/os-scheduler.ts); a test sets its own.
+        OMP_AUTH_BROKER_URL: "",
+        OMP_AUTH_BROKER_TOKEN: "",
         ...(options.now === undefined ? {} : { TOLI_NOW: options.now }),
         ...options.env,
     });
