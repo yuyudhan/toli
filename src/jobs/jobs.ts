@@ -17,6 +17,7 @@ import {
     writeJsonAtomic,
     writeTextAtomic,
 } from "../core/util.ts";
+import { currentStop } from "../fleet/full.ts";
 import { parseOptionalTier, type Tier } from "../harness/models.ts";
 import { requireKnownProject } from "../projects/builtin.ts";
 import { deliverOutbox, queueOutbox } from "./outbox.ts";
@@ -354,10 +355,11 @@ function remove(argv: string[]): void {
     out(`removed job ${name} (past results kept in data/jobs/${name}/)`);
 }
 
+/** `job due`: what the lead session's extension starts in-session; nothing while a maintenance STOP holds. */
 function due(argv: string[]): void {
     const args = new Args(argv, { booleans: ["json"] });
     args.maxPositional(0);
-    const jobs = dueJobs(now(), loadMachine());
+    const jobs = currentStop() === null ? dueJobs(now(), loadMachine()) : [];
     if (args.bool("json")) {
         printJson(jobs);
         return;

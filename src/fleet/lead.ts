@@ -285,7 +285,7 @@ export async function attachLead(): Promise<number> {
 }
 
 const USAGE =
-    "usage: toli lead install|uninstall|status [--json]|run [--once]|attach|full [--reason ...] [--until 2h] [--clear|--status]" +
+    "usage: toli lead install|uninstall|status [--json]|run [--once]|attach|full [--reason ...] [--until 2h] [--stop [--by <who>]] [--clear|--status]" +
     "|decline [<project> [--clear]] [--json]|rail [on|off] [--project <p>]... [--json]";
 
 export async function leadCommand(argv: string[]): Promise<number> {

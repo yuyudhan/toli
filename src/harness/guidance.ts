@@ -2,6 +2,7 @@ import { Args } from "../core/args.ts";
 import { questionsGoTo } from "../core/config.ts";
 import { addressName, type Persona, persona, personaLine } from "../core/persona.ts";
 import { out } from "../core/util.ts";
+import { currentStop, type Stop, stopInstruction } from "../fleet/full.ts";
 
 /** Names for tracked, installation-independent files (harness rule files); live sessions use the configured persona. */
 export const GENERIC_NAMES: Persona = {
@@ -44,14 +45,24 @@ export function guidanceRules(names: Persona, forwardTo: string | null = null): 
     ];
 }
 
+/** The STOP line that heads the lead guidance while a maintenance STOP holds (`bin/toli lead full --stop`). */
+export function stopGuidance(stop: Stop): string {
+    return `[toli] MAINTENANCE STOP: ${stopInstruction(stop)} It overrides the rules below and every Next action: do not dispatch queued or held work, start or resume no jawan, run no job, until the clear.`;
+}
+
 /**
  * The per-turn reminder for the lead session. The omp extension appends it to the lead's system prompt every
  * turn, the Claude Code UserPromptSubmit hook adds it as context, and harnesses without a per-turn hook get the
- * generic form in their rule file (`bin/toli harness sync`).
+ * generic form in their rule file (`bin/toli harness sync`). A maintenance STOP in force heads it.
  */
-export function leadGuidance(names: Persona = persona(), forwardTo: string | null = questionsGoTo()): string {
+export function leadGuidance(
+    names: Persona = persona(),
+    forwardTo: string | null = questionsGoTo(),
+    stop: Stop | null = currentStop(),
+): string {
     return [
         `[toli] You are the lead (${names.lead}) in toli. ${personaLine(names)}`,
+        ...(stop === null ? [] : [stopGuidance(stop)]),
         ...guidanceRules(names, forwardTo),
     ].join("\n");
 }

@@ -1,5 +1,6 @@
 // The digest's Next block: concrete recommended actions for the lead, computed from an already-built digest. Pure, and
 // kept apart from digest.ts so tests can call it in-process without loading every record and job module.
+import { STOP_RULE, type Stop, stopText } from "../fleet/full.ts";
 import type { Harness } from "../harness/harness.ts";
 import { SPECS } from "../harness/harness.ts";
 import { type Buried, namedByBuried, orphansLine } from "./buried.ts";
@@ -35,12 +36,29 @@ export type NextInput = {
      * task one of them names gets no stale line too.
      */
     buried: Buried[];
+    /** A maintenance STOP in force (`bin/toli lead full --stop`): the Next block says to stay stopped, nothing else. */
+    stop: Stop | null;
 };
 
 const NEXT_LIST_LIMIT = 5;
 
+/**
+ * The Next block under a maintenance STOP: stay stopped, and relay what arrived; nothing that dispatches, resumes,
+ * clones or sets up.
+ */
+function stopActions(input: NextInput, stop: Stop): NextAction[] {
+    const actions: NextAction[] = [{ action: `Stay stopped: ${stopText(stop)}`, command: STOP_RULE }];
+    if (input.unseenResults > 0)
+        actions.push({
+            action: `Relay ${input.unseenResults} new result${input.unseenResults === 1 ? "" : "s"} to the user in plain words`,
+            command: `then ${input.ackCommands.join(" / ")} (only these; start no follow-up work until the clear)`,
+        });
+    return actions;
+}
+
 /** Concrete recommended actions for the lead, most urgent first, each naming the exact skill or command. */
 export function nextActions(input: NextInput): NextAction[] {
+    if (input.stop !== null) return stopActions(input, input.stop);
     const actions: NextAction[] = input.buried.map(({ line, command }) => ({ action: line, command }));
     // Tasks nothing works on come next; tasks that wait on something (`task wait`) follow, saying what they wait on.
     const named = namedByBuried(input.buried);

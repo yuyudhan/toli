@@ -8,6 +8,7 @@ import { uptime } from "node:os";
 import { paths } from "../core/paths.ts";
 import { now, readJson, writeJsonAtomic } from "../core/util.ts";
 import { currentDiskHold, diskHoldText } from "./disk-hold.ts";
+import { currentStop, stopText } from "./full.ts";
 
 /** Why new jobs wait, since and until when, and the start of the boot it holds for (ISO). */
 export type DispatchPause = { reason: string; since: string; until: string; bootedAt: string };
@@ -62,8 +63,10 @@ export function resumeDispatch(): void {
 /** Why new jobs wait here now (`new jobs paused (since <time>): <reason>`), and what lifts that. */
 export type JobsPause = { text: string; lifts: string };
 
-/** A disk hold first, then a dispatch pause; null when new jobs may start. */
+/** A maintenance STOP first (`lead full --stop`), then a disk hold, then a dispatch pause; null when new jobs may start. */
 export function jobsPause(): JobsPause | null {
+    const stop = currentStop();
+    if (stop !== null) return { text: stopText(stop), lifts: "`bin/toli lead full --clear` lifts the STOP" };
     const hold = currentDiskHold();
     if (hold !== null) return { text: diskHoldText(hold), lifts: "the disk keeper lifts the pause" };
     const pause = currentDispatchPause();

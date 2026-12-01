@@ -556,7 +556,7 @@ Rules that keep the list consistent without locks across machines:
 ## Queues decide where work goes
 
     bin/toli fleet queues [--json]       # every machine's queue, lightest per jawan slot first
-    bin/toli lead full [--reason "..."] [--until 2h] | --clear | --status
+    bin/toli lead full [--reason "..."] [--until 2h] | --stop [--reason "..."] [--by <who>] | --clear | --status
     bin/toli lead decline [<project> [--clear]] [--json]
     bin/toli pick [--project <p>] [--shape ship|scout] [--verify] [--title "<t>"] [--brief <file>] [--force] [--json]
 
@@ -623,6 +623,16 @@ machine full for two hours. While full, `pick` and every other lead's balancing 
 no work is asked of it), `delegate` to it is refused naming the next machine (`--force` sends it anyway),
 `fleet queues` shows `full: <why>`, and it asks no one for work itself; it may still offer
 its own queued work away.
+
+**A maintenance STOP.** When the user or the coordinator asks a machine to start nothing until a restart word (an OS
+upgrade, a reboot wave), its lead marks it `bin/toli lead full --stop --reason "<why>" --by <who asked>`. The STOP is
+a full mark that survives restarts and lasts until `bin/toli lead full --clear`; a plain `lead full` or `task
+handback --full` never replaces it. While it holds, the lead's guidance (every interactive turn, the Claude Code
+session start, every headless turn) and the digest's header say `maintenance STOP in force since <time>, set by
+<who>: <why>` and to start, resume, push and dispatch nothing until the clear; the digest's Next block says only to
+stay stopped and relay what arrived, never to dispatch queued work. Toli itself starts nothing meanwhile: `bin/toli
+spawn` and `bin/toli resume` refuse, queued jawan runs stay queued, no scheduled job starts (`job due` lists none),
+and the tick re-dispatches no dead run.
 
 **A verify-only machine.** A lead whose machine only reviews a project's work, and no longer builds or ships it, marks
 that project there: `bin/toli project set <p> --role verify-only` (`--role full` undoes it). Each lead sets its own

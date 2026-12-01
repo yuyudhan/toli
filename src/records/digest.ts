@@ -8,6 +8,7 @@ import { paths } from "../core/paths.ts";
 import { personaLine } from "../core/persona.ts";
 import { now, out, printJson, ToliError } from "../core/util.ts";
 import { fleetStatus } from "../fleet/fleet-probe.ts";
+import { currentStop, STOP_RULE, type Stop, stopText } from "../fleet/full.ts";
 import { type IdleSession, idleSessionText, sessionPresence } from "../fleet/idle-session.ts";
 import { availabilityLine } from "../fleet/pick.ts";
 import { slotText, subagentJawans } from "../fleet/queue.ts";
@@ -89,6 +90,8 @@ export type Digest = {
     next?: NextAction[];
     /** The live interactive session when it has left its wakes unread past `lead.idleSessionMinutes`. */
     idleSession?: IdleSession;
+    /** A maintenance STOP in force (`bin/toli lead full --stop`): heads the digest, and Next says to stay stopped. */
+    stop?: Stop;
 };
 
 export type FleetEntry = { machine: string; ok: boolean; digest?: Digest; error?: string };
@@ -166,6 +169,7 @@ export function buildDigest(setupItems: SetupItem[] = setupChecklist()): Digest 
     const needs = withForwarding(needsQueue(tasks));
     const stale = findStaleTasks(tasks);
     const buried = buriedWork(tasks, stale, ownerSeen(), now());
+    const stop = currentStop();
     const idleSession = sessionPresence()?.idle ?? null;
     return {
         machine: machine.name,
@@ -208,8 +212,10 @@ export function buildDigest(setupItems: SetupItem[] = setupChecklist()): Digest 
             missingHarnesses,
             stale,
             buried,
+            stop,
         }),
         ...(idleSession === null ? {} : { idleSession }),
+        ...(stop === null ? {} : { stop }),
     };
 }
 
@@ -242,6 +248,7 @@ function render(digest: Digest, notices: readonly string[] = [], resurface: Read
     const lines = [`machine ${digest.machine} (${digest.role}) at ${digest.generatedAt}`];
     if (digest.persona) lines.push(digest.persona);
     lines.push(...notices);
+    if (digest.stop !== undefined) lines.push(`MAINTENANCE STOP: ${stopText(digest.stop)}; ${STOP_RULE}`);
     if (digest.idleSession !== undefined)
         lines.push(
             `idle session: ${idleSessionText(digest.idleSession)}; its wakes wait for it (attend or close that session)`,

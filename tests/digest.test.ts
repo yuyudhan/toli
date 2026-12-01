@@ -190,6 +190,7 @@ describe("digest", () => {
             missingHarnesses: [],
             stale: [],
             buried: [],
+            stop: null,
         };
         expect(nextActions(empty)).toEqual([
             { action: "Nothing pending", command: "greet the user and wait for a request" },
@@ -240,5 +241,39 @@ describe("digest", () => {
         expect(section(text, "in flight")).toEqual(["in flight (1):", "  T1 alpha: fix kb [jawan FixKb]"]);
         expect(section(text, "Next").some((line) => line.includes("no running jawan"))).toBe(false);
         expect(box.ok(["task", "list"])).toContain("(agent: FixKb)");
+    });
+
+    test("a maintenance STOP survives restarts: the digest, Next and guidance say to stay stopped until cleared", () => {
+        const box = coordinator();
+        box.stub("omp", "true");
+        box.ok(["task", "add", "alpha", "build it", "--shape", "ship"]);
+        box.ok(["lead", "full", "--stop", "--reason", "OS upgrade", "--by", "the coordinator"], { now: NOW });
+        const stop = "maintenance STOP in force since 2026-03-04T10:00:00.000Z, set by the coordinator: OS upgrade";
+        // Every command is a fresh process reading state/ from disk, as after a reboot.
+        const text = box.ok(["digest"], { now: NOW });
+        expect(text).toContain(`MAINTENANCE STOP: ${stop}; start nothing, resume nothing`);
+        const next = section(text, "Next");
+        expect(next).toEqual([
+            "Next (1):",
+            `  - Stay stopped: ${stop}: start nothing, resume nothing, push nothing, and dispatch or delegate no queued work; wait for the clear (\`bin/toli lead full --clear\`)`,
+        ]);
+        expect(next.join("\n")).not.toContain("Dispatch T1");
+        expect(next.join("\n")).not.toContain("toli-dispatch");
+        const guidance = box.ok(["guidance"], { now: NOW });
+        expect(guidance).toContain(`[toli] MAINTENANCE STOP: ${stop}.`);
+        expect(guidance).toContain("do not dispatch queued or held work");
+        expect(box.ok(["lead", "full", "--reason", "busy", "--until", "2h"], { now: NOW })).toContain(
+            `${stop} (until lead full --clear) stays`,
+        );
+        expect(JSON.parse(box.ok(["job", "due", "--json"], { now: NOW }))).toEqual([]);
+        expect(box.toli(["spawn", "--task", "T1", "--brief", "x"], { now: NOW }).stderr).toContain(
+            `refusing to spawn: ${stop}`,
+        );
+
+        expect(box.ok(["lead", "full", "--clear"], { now: NOW })).toStartWith("maintenance STOP cleared");
+        const cleared = box.ok(["digest"], { now: NOW });
+        expect(cleared).not.toContain("MAINTENANCE STOP");
+        expect(section(cleared, "Next").join("\n")).toContain("Dispatch T1 (alpha, ship): build it");
+        expect(box.ok(["guidance"], { now: NOW })).not.toContain("MAINTENANCE STOP");
     });
 });

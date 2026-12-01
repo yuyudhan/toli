@@ -180,9 +180,9 @@ function failStaleRuns(): string[] {
 /**
  * Claim and run every job due on this machine, each in its own headless omp, and wait for all of them.
  * Claiming goes through beginJob's lock, so a job another runner already claimed is skipped, never run twice. A job
- * whose model is paused by a rate/usage limit is skipped, its window kept for one run after the reset. While a disk
- * hold or a fleet reboot's dispatch pause holds new jobs (src/fleet/dispatch-pause.ts), or omp's auth broker is down
- * and backed off (src/harness/broker.ts), none starts; each stays due until that ends.
+ * whose model is paused by a rate/usage limit is skipped, its window kept for one run after the reset. While a
+ * maintenance STOP, a disk hold or a fleet reboot's dispatch pause holds new jobs (src/fleet/dispatch-pause.ts), or
+ * omp's auth broker is down and backed off (src/harness/broker.ts), none starts; each stays due until that ends.
  */
 async function runDueJobs(origin: string): Promise<void> {
     const at = now();

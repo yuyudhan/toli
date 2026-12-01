@@ -8,12 +8,13 @@ import { availableParallelism } from "node:os";
 import { hasMachine, loadMachine, type Machine } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
 import { now, out, readStdin, shellQuote, ToliError, warn } from "../core/util.ts";
+import { currentStop } from "../fleet/full.ts";
 import { capacityFor } from "../fleet/resources.ts";
 import { ensureNodePreloadStub, fakeMediaEnv, leadBuildEnv, machineFakeVideoFile } from "../jawans/env.ts";
 import { type HookAgentEvent, reportHookEvent } from "../records/agents.ts";
 import { takeWake, wakeFormat, wakeMessage } from "../records/wake.ts";
 import { leadNoticeContext, takeSetupNotice } from "../setup/setup.ts";
-import { leadGuidance } from "./guidance.ts";
+import { leadGuidance, stopGuidance } from "./guidance.ts";
 import { claudeAction, guardDecision, isBrief, jawanEnv } from "./lead-guard.ts";
 
 type ClaudeHookInput = {
@@ -97,12 +98,17 @@ export function claudePromptContext(input: ClaudeHookInput, env: Record<string, 
     return wake === "" ? leadGuidance() : `${leadGuidance()}\n\n${wake}`;
 }
 
-/** SessionStart context for the lead: the told-once setup notice; null when nothing is due or for jawans. */
+/** SessionStart context for the lead: a maintenance STOP in force and the told-once setup notice; null when neither. */
 export function claudeSessionContext(input: ClaudeHookInput, env: Record<string, string | undefined>): string | null {
     if (jawanEnv(env)) return null;
     if (input.cwd !== undefined && input.cwd !== paths.root()) return null;
+    const stop = currentStop();
     const notice = takeSetupNotice();
-    return notice === null ? null : leadNoticeContext(notice);
+    const parts = [
+        ...(stop === null ? [] : [stopGuidance(stop)]),
+        ...(notice === null ? [] : [leadNoticeContext(notice)]),
+    ];
+    return parts.length === 0 ? null : parts.join("\n\n");
 }
 
 /**

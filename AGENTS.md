@@ -165,11 +165,13 @@ its delegator's alone to place again, and your own `delegate --for` is refused w
 When your queue is much longer than another's, delegate queued tasks to the shortest queue; a Sardar with an empty
 queue asks for work (`queue:` wakes say which). When this machine cannot take more (builds killed for memory, a long
 job), say so with `bin/toli lead full --reason "<why>" [--until 2h]` (or `task handback ... --full`), and `bin/toli
-lead full --clear` once it can; a full machine gets no offers or picks. A project this machine never takes (the
-user's rule) is `bin/toli lead decline <p>`: no pick, offer or delegation of that project comes here. `pick` and
-`delegate` also pass over a machine under its own memory floor or disk emergency level or whose branch-per-task
-clone is busy, and never place work another machine already has open (same ticket key or brief; `pick --title
-"<t>" --brief <file>`); `--force` overrides (docs/sardars.md "Placement checks"). Never start a jawan on
+lead full --clear` once it can; a full machine gets no offers or picks. A maintenance STOP (start nothing until a
+restart word) is `bin/toli lead full --stop --reason "<why>" --by <who asked>`: it survives reboots, your prompts and
+digest say to stay stopped until `bin/toli lead full --clear`, and toli starts nothing meanwhile. A project this
+machine never takes (the user's rule) is `bin/toli lead decline <p>`: no pick, offer or delegation of that project
+comes here. `pick` and `delegate` also pass over a machine under its own memory floor or disk emergency level or whose
+branch-per-task clone is busy, and never place work another machine already has open (same ticket key or brief; `pick
+--title "<t>" --brief <file>`); `--force` overrides (docs/sardars.md "Placement checks"). Never start a jawan on
 another machine: `bin/toli remote` refuses.
 
 **Share what you learn.** When the user teaches you something, or you find a better way of working that other Sardars

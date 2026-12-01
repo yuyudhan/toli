@@ -344,8 +344,9 @@ function closedTasks(): Map<string, string> {
  * task is done or dropped by now (a drop elsewhere, a handback, or a race with `task drop`) is cancelled instead, never
  * started; the backlog is read under the slots lock, which `task drop` takes to cancel. A run that cannot start is
  * recorded failed. `diskKept`: the caller has seen to the disk already (the minute tick starts the keeper detached). A
- * headless lead turn under `lead.dispatch: "subagents"` is refused and starts none; while a disk hold or a fleet
- * reboot's dispatch pause holds new jobs (src/fleet/dispatch-pause.ts) or a network hold applies none start.
+ * headless lead turn under `lead.dispatch: "subagents"` is refused and starts none; while a maintenance STOP, a disk
+ * hold or a fleet reboot's dispatch pause holds new jobs (src/fleet/dispatch-pause.ts) or a network hold applies none
+ * start.
  */
 export function startQueued(options: { diskKept?: boolean } = {}): DrainResult {
     refuseHeadlessDispatch("start queued runs");

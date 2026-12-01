@@ -74,6 +74,23 @@ describe("lead run --once", () => {
         expect(readFileSync(join(box.root, ".turn-env"), "utf8")).toBe("headless\nheadless\n");
     });
 
+    test("under a maintenance STOP the headless turn is told to stay stopped and never to dispatch or delegate", () => {
+        const setup = lead();
+        const { box } = setup;
+        box.ok(["lead", "full", "--stop", "--reason", "OS upgrade", "--by", "the coordinator"], { now: T0 });
+        deliver(box, "message from m2", "after the reboot");
+        once(box);
+        const [turn] = calls(setup);
+        expect(turn).toContain(
+            "[toli] MAINTENANCE STOP: maintenance STOP in force since 2026-11-11T08:32:00.000Z, set by the coordinator: OS upgrade.",
+        );
+        expect(turn).toContain(
+            "- This machine is under a maintenance STOP in force since 2026-11-11T08:32:00.000Z, set by the coordinator: OS upgrade. Start no jawan and delegate nothing in this turn",
+        );
+        expect(turn).not.toContain("Dispatch jawans ONLY");
+        expect(turn).not.toContain("Delegate each task to the shortest queue");
+    });
+
     test("a live interactive session makes the pass skip and take nothing", () => {
         const setup = lead();
         const { box } = setup;

@@ -8,6 +8,13 @@ one. See docs/releasing.md.
 
 ### Added
 
+- A maintenance STOP that survives reboots: `bin/toli lead full --stop --reason "<why>" --by <who>` marks the machine
+  full until `bin/toli lead full --clear` with who set it. While it holds, the lead guidance (interactive turns, the
+  Claude Code session start, headless turns) and the digest header name the STOP, since when, who set it and why, and
+  say to start, resume and dispatch nothing until the clear; the digest's Next block suggests no dispatch; `spawn`
+  and `resume` refuse, queued runs stay queued, `job due` lists nothing and no scheduled job starts. A plain
+  `lead full` or `task handback --full` never replaces it (docs/sardars.md, T913).
+
 - Release ledgers (T3887, docs/fleet.md "Release ledgers"): a release rail records the tickets on its release line
   with `bin/toli ledger add <project> <KEY>... --state built|bundled|verified|released [--release <r>] [--task <id>]`
   (`data/ledger.json`; `remove`, `list [--fleet]`). The ledger travels with the queue (`queue.ledger` in

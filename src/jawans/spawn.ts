@@ -13,7 +13,7 @@ import { paths } from "../core/paths.ts";
 import { out, printJson, ToliError, warn } from "../core/util.ts";
 import { refuseHeadlessDispatch } from "../fleet/dispatch.ts";
 import { jobsPause } from "../fleet/dispatch-pause.ts";
-import { refuseHeadlessSpawnWhenFull } from "../fleet/full.ts";
+import { refuseSpawnWhenFull } from "../fleet/full.ts";
 import { agentName } from "../harness/agents.ts";
 import { defaultHarness, type Harness, harnessConfig, parseHarness, requireInstalled } from "../harness/harness.ts";
 import { usageText } from "../harness/limit-output.ts";
@@ -252,7 +252,7 @@ export function spawnCommand(argv: string[]): void {
             );
         return;
     }
-    refuseHeadlessSpawnWhenFull("spawn");
+    refuseSpawnWhenFull("spawn");
     refuseHeadlessDispatch("spawn");
     const run = spawnJawan(options);
     if (args.bool("json")) {
@@ -302,7 +302,7 @@ export function runsCommand(argv: string[]): void {
 export function resumeCommand(argv: string[]): void {
     const args = new Args(argv, { booleans: ["json", "now"], values: ["note", "max-time"] });
     args.maxPositional(1);
-    refuseHeadlessSpawnWhenFull("resume");
+    refuseSpawnWhenFull("resume");
     refuseHeadlessDispatch("resume");
     listRuns();
     const run = loadRun(args.pos(0, "run id"));

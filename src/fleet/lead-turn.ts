@@ -13,7 +13,7 @@ import { harnessConfig } from "../harness/harness.ts";
 import { resolveModel } from "../harness/models.ts";
 import { headlessOmpFlags } from "../harness/omp-args.ts";
 import type { LeadDispatch } from "./dispatch.ts";
-import { currentFull, fullText, LEAD_TURN_ENV } from "./full.ts";
+import { currentFull, currentStop, fullText, LEAD_TURN_ENV, STOP_RULE, stopText } from "./full.ts";
 import { type LeadState, leadLock, readLeadState } from "./lead-state.ts";
 
 /** What omp prints when a resumed conversation's model is no longer available; the group is that model. */
@@ -33,11 +33,28 @@ export function logLine(line: string): void {
  * The prompt of one headless turn: who and where the lead is, the per-turn lead guidance, the rules that differ when
  * nobody is watching (no questions, no waiting, dispatch only through `bin/toli spawn`, or under `lead.dispatch:
  * "subagents"` no dispatch at all, the work left unacknowledged for the interactive Sardar), and the wake items.
+ * A maintenance STOP (`lead full --stop`) replaces the dispatch rules: the turn starts and delegates nothing.
  */
 export function headlessPrompt(machine: string, wake: string, dispatch: LeadDispatch): string {
     const user = addressName();
     const full = currentFull();
+    const stop = currentStop();
     const subagents = dispatch === "subagents";
+    const dispatchRules =
+        stop !== null
+            ? [
+                  `- This machine is under a ${stopText(stop)}. Start no jawan and delegate nothing in this turn (\`bin/toli spawn\` and \`bin/toli resume\` refuse): ${STOP_RULE}. Record what arrives and say what waits for the clear.`,
+              ]
+            : [
+                  subagents
+                      ? '- Start no jawan in this turn: on this machine jawans run only as the interactive Sardar\'s own subagents (config/machine.json `lead.dispatch: "subagents"`), so `bin/toli spawn`, `bin/toli resume` and queued-run starts refuse here. Never use native or harness subagents either. Leave each item that needs a jawan to the interactive Sardar and say what waits.'
+                      : "- Dispatch jawans ONLY with `bin/toli spawn --task T<n> --brief <file>`: it returns at once and the result arrives as a later wake. Never use native or harness subagents, and never wait for or poll a jawan.",
+                  ...(full === null
+                      ? []
+                      : [
+                            `- This machine is ${fullText(full)}: start no jawan here (\`bin/toli spawn\` refuses in this turn). Delegate each task to the shortest queue with \`bin/toli delegate <machine> "<title>" --brief <file>\` (\`bin/toli fleet queues\`).`,
+                        ]),
+              ];
     return [
         `[toli lead ${machine}] headless turn`,
         "",
@@ -45,14 +62,7 @@ export function headlessPrompt(machine: string, wake: string, dispatch: LeadDisp
         "",
         "[toli] Headless rules for this turn:",
         `- You are this machine's lead between conversations. Nobody reads this reply live; ${user} reads it when he attaches (\`bin/toli lead attach\`), so keep it to what happened and what waits on him.`,
-        subagents
-            ? '- Start no jawan in this turn: on this machine jawans run only as the interactive Sardar\'s own subagents (config/machine.json `lead.dispatch: "subagents"`), so `bin/toli spawn`, `bin/toli resume` and queued-run starts refuse here. Never use native or harness subagents either. Leave each item that needs a jawan to the interactive Sardar and say what waits.'
-            : "- Dispatch jawans ONLY with `bin/toli spawn --task T<n> --brief <file>`: it returns at once and the result arrives as a later wake. Never use native or harness subagents, and never wait for or poll a jawan.",
-        ...(full === null
-            ? []
-            : [
-                  `- This machine is ${fullText(full)}: start no jawan here (\`bin/toli spawn\` refuses in this turn). Delegate each task to the shortest queue with \`bin/toli delegate <machine> "<title>" --brief <file>\` (\`bin/toli fleet queues\`).`,
-              ]),
+        ...dispatchRules,
         `- Never ask questions: a decision for ${user} is \`bin/toli task hold <id> --question "..." --option "<choice> => <then>"\` with 2-4 options (the Needs-you queue).`,
         userWordRule(
             "Hold it in the Needs-you queue instead: `bin/toli task escalate <machine>/T<n>` for another machine's held task, `bin/toli task hold <id>` for your own.",
