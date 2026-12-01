@@ -7,6 +7,10 @@ directory, `data/projects/<name>/`.
 Every project keeps its vision in a repo-root `VISION.md` (any case); until it exists, a private draft lives under
 `data/projects/<name>/`. Every brief cites it, and jawans decide within it.
 
+Clones live inside the toli root, so TypeScript's default type roots, which read every ancestor's
+`node_modules/@types`, also read toli's (e.g. node, d3, ws). toli keeps its Bun types out of there (`bun-types`, not
+`@types/bun`); a project that wants none of toli's types can set its own `types` in its tsconfig.
+
 ## Registering a project
 
 In the lead session:
