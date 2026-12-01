@@ -199,6 +199,14 @@ one. See docs/releasing.md.
 
 ### Fixed
 
+- Needs-you questions keep their number (T4301): each open question gets a stable `Q<n>` from a counter in
+  `state/needs-numbers.json` and keeps it until answered or closed; a new hold takes the next number and an answered
+  one's number is never handed to another question. `bin/toli needs --table` prints rows in number order under
+  "N questions waiting, batch k of m", so batch 2 shows the next stable numbers. `bin/toli task answer Q<n>` answers
+  the task holding that number; a number whose question was answered or closed is refused, naming that task, instead
+  of answering whatever a new table had numbered Q<n>. `needs --table --renumber` counts from Q1 again on purpose.
+  Every batch had been numbered from the queue's current order, so after answers `Q1` meant a different question.
+
 - Headless omp under a Linux systemd tick or lead service keeps its auth broker after a reboot (T914, docs/install.md):
   `bin/toli schedule install` and `bin/toli lead install` write
   `~/.config/systemd/user/<unit>.d/70-omp-auth-broker.conf` (mode 600) from the installing shell's

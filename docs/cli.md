@@ -126,7 +126,7 @@ the reason on stderr, 2 an unknown command or, for `pick`, no machine reachable 
     share answer <id> adopt|adapt|decline [--into learnings|preferences|notes] [--text "..."] [--note "..."]
     share receive (JSON on stdin)
     lead install|uninstall | status [--json] | run [--once] | attach | full [--reason "..."] [--until 30m|2h|<time>] | full --stop [--reason "..."] [--by <who>] | full --clear|--status | decline [<project> [--clear]] [--json] | rail [on|off] [--project <p>]... [--json]
-    needs [--json] | needs --table [--batch <n>] [--size <n>]
+    needs [--json] | needs --table [--batch <n>] [--size <n>] [--renumber]
     issue "<title>" (--body <text> | --body-file <file>) [--dry-run]
 
 Every request becomes a task (`data/backlog.json`). `start` records which jawan carries it; it refuses a done or
@@ -142,12 +142,15 @@ and any answer recorded since; the tick posts it to the inbox once ([fleet.md](f
 Needs-you queue: every held task, grouped by project, blocking and oldest first, with a one-line reply hint each; the
 digest opens with the same list, flags holds with no question, and re-surfaces a hold unanswered for
 `needs.staleDays` days (`config/machine.json`, default 7) once. `needs --table` prints one batch of the queue
-(`--batch`, default 1; `--size` rows, default 5) as the markdown table the lead pastes to you: `Q#` | `Ask` (task id,
-with the other machine's fleet id for an escalated hold) | `Question` (its first sentence and numbered options) |
-`Project` | `Context` (what it blocks, and its age) | `My pick` (the recommendation, or `none`), then a reply line.
-Rows are numbered across batches (batch 2 is Q6-Q10), and the printed batch is remembered in
-`state/needs-table.json`, so `task answer Q<n> "<answer>"` answers the task that row showed; a table older than 24
-hours, or a number it did not show, is refused with a prompt to print it again. `hold --reversible` marks a hold whose
+(`--batch`, default 1; `--size` rows, default 5) as the markdown table the lead pastes to you, under a line with the
+total ("7 questions waiting, batch 1 of 2"): `Q#` | `Ask` (task id, with the other machine's fleet id for an escalated
+hold) | `Question` (its first sentence and numbered options) | `Project` | `Context` (what it blocks, and its age) |
+`My pick` (the recommendation, or `none`), then a reply line. Each open question keeps one stable number while it
+waits (`state/needs-numbers.json`): new holds take the next number from a counter that only grows, numbers of answered
+or closed questions retire and are never given to another question, and rows print in number order. `task answer
+Q<n> "<answer>"` answers the task holding that number; a retired number is refused, naming its task (and its new
+number when the task asks again), and an unknown one is refused too. `needs --table --renumber` deliberately numbers
+the open questions from Q1 again, in queue order. `hold --reversible` marks a hold whose
 recommended option is safe to undo, so an installation may apply it when the hold stays unanswered past its own
 timeout (recorded with `task answer`); it needs `--recommend` and is refused when the hold mentions push, merge, main,
 MR/PR, tag, release, a destructive step, security or money. `hold` on a done or dropped task reopens it as held, with

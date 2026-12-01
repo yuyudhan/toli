@@ -186,16 +186,17 @@ export function renderNeeds(needs: Needs, resurface: ReadonlySet<string> = new S
     return lines;
 }
 
-/** `toli needs [--json | --table [--batch N] [--size N]]`: the Needs-you queue; `--table` also records its rows. */
+/** `toli needs [--json | --table [--batch N] [--size N] [--renumber]]`: the Needs-you queue; `--table` numbers it. */
 export function needsCommand(argv: string[]): void {
-    const args = new Args(argv, { booleans: ["json", "table"], values: ["batch", "size"] });
+    const args = new Args(argv, { booleans: ["json", "table", "renumber"], values: ["batch", "size"] });
     args.maxPositional(0);
     const needs = withForwarding(needsQueue(loadBacklog().tasks));
     if (args.bool("table")) {
-        out(printNeedsTable(needs, args.str("batch"), args.str("size")));
+        out(printNeedsTable(needs, args.str("batch"), args.str("size"), args.bool("renumber")));
         return;
     }
-    if (args.has("batch") || args.has("size")) throw new ToliError("--batch and --size go with --table");
+    if (args.has("batch") || args.has("size") || args.bool("renumber"))
+        throw new ToliError("--batch, --size and --renumber go with --table");
     if (args.bool("json")) {
         printJson(needs);
         return;

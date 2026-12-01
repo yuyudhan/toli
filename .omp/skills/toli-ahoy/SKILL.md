@@ -37,17 +37,20 @@ never read project code yourself.
 
 ## Ask, batched
 
-Raise it by pasting `bin/toli needs --table` output; never list holds as bare ids. Paste it as printed, table and
-reply line, in one message:
+Raise it by pasting `bin/toli needs --table` output; never list holds as bare ids. Paste it as printed, total line,
+table and reply line, in one message:
 
+    2 questions waiting, batch 1 of 1
     | Q# | Ask | Question | Project | Context | My pick |
     |---|---|---|---|---|---|
-    | Q1 | T7 | Retry cap? (1) 3 tries; (2) back off up to 2 min | billing-api | blocks the billing release; held 2d | 3 tries (1) |
-    | Q2 | T9 | Drop the stale feature flag? (1) yes; (2) no | web | held 1d | none |
-    Reply "Q1: yes, Q2: 2" (option numbers or own words). Batch 1 of 1.
+    | Q4 | T7 | Retry cap? (1) 3 tries; (2) back off up to 2 min | billing-api | blocks the billing release; held 2d | 3 tries (1) |
+    | Q6 | T9 | Drop the stale feature flag? (1) yes; (2) no | web | held 1d | none |
+    Reply "Q4: yes, Q6: 2" (option numbers or own words).
 
 - One question or many: the same table. Five rows a batch; when the user says "next batch", paste
   `bin/toli needs --table --batch 2` (and so on). Never retype, reorder or reformat the rows.
+- Each question keeps its Q number until it is answered or closed, and a number is never reused, so gaps are normal.
+  Never pass `--renumber` unless the user asks for the numbers to start again.
 - A lavish `input` page (`skill://toli-lavish`) only when the user prefers pages (`data/preferences.md`) or asks for
   one; it carries the same rows and Q numbers.
 - A hold marked STALE (unanswered for `needs.staleDays` days, default 7; the digest re-surfaces it once) is asked
@@ -59,13 +62,13 @@ reply line, in one message:
 
 ## Record answers and dispatch at once
 
-For each answer, record the user's words exactly, by the row number they used (it resolves against the last table
-printed; a table over 24 hours old is refused, so print it again and ask by the new numbers) or by task id:
+For each answer, record the user's words exactly, by the Q number they used (it stays with its question until that
+is answered) or by task id:
 
     bin/toli task answer Q<n> "<the user's words>"
     bin/toli task answer T<n> "<the user's words>"
 
-Record every answer of one reply before printing another table: a new table renumbers the rows.
+A number whose question was already answered or closed is refused, naming its task; it never answers another one.
 
 It writes the question, options, and answer to `data/projects/<project>/decisions.md`, prints
 `unblocked: dispatch T<n> ...` and one `waiting on T<n>: ...` line per task waiting on that answer (with its brief).

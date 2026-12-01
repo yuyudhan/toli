@@ -348,8 +348,9 @@ function answer(argv: string[]): void {
 /** Run one `task` subcommand; only `list --fleet` returns a promise (callers await it), so the rest throw synchronously. */
 export function taskCommand(argv: string[]): Promise<void> | undefined {
     const [sub, ...rest] = argv;
-    // `task answer Q<n>`: the row the last `needs --table` printed stands for its task id.
-    if (sub === "answer" && rest[0] !== undefined && isQuestionRef(rest[0])) rest[0] = resolveQuestionRef(rest[0]);
+    // `task answer Q<n>`: the open question numbered Q<n> by `needs --table` stands for its task id.
+    if (sub === "answer" && rest[0] !== undefined && isQuestionRef(rest[0]))
+        rest[0] = resolveQuestionRef(rest[0], loadBacklog().tasks);
     const delegated = [routeToOwner, delegationTaskCommand, rehomeTaskCommand, deferTaskCommand];
     const local = [pinTaskCommand, startTaskCommand, dropTaskCommand, addTaskCommand, showTaskCommand];
     if (sub !== undefined && [...delegated, ...local].some((fn) => fn(sub, rest))) return;

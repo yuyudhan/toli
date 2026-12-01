@@ -83,7 +83,7 @@ export function nextActions(input: NextInput): NextAction[] {
     else if (asked.length > 0)
         actions.push({
             action: `Ask the user the ${asked.length} Needs-you question${asked.length === 1 ? "" : "s"} as one table: paste bin/toli needs --table as printed, never bare ids`,
-            command: `record each reply verbatim with bin/toli task answer Q<n> "<answer>" (the table's row number) and dispatch the unblocked task at once (the toli-ahoy skill)`,
+            command: `record each reply verbatim with bin/toli task answer Q<n> "<answer>" (the question's Q number) and dispatch the unblocked task at once (the toli-ahoy skill)`,
         });
     for (const item of items.filter((entry) => entry.question === null).slice(0, NEXT_LIST_LIMIT))
         actions.push({

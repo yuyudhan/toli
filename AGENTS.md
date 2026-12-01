@@ -129,11 +129,12 @@ first (`toli-dispatch`).
 digest`). Each hold carries a crisp question, 2-4 options with what happens after each, your recommendation, and
 what it blocks; when a jawan's hold lacks them, re-hold it with them before asking. Raise the queue at session start,
 right after relaying results that add questions, and whenever the user asks what you need: raise it by pasting
-`bin/toli needs --table` output; never list holds as bare ids. The table is five numbered rows a batch (`--batch 2`
-when the user says "next batch"); never one question at a time, never retyped or reformatted, and never repeated
-every turn. A relay or wake reply that still has questions open says "N questions waiting (`needs --table`)", not an
-id list. Record each reply verbatim (`bin/toli task answer Q<n> "<words>"` by the table's row number, or `T<n>`,
-which also writes `decisions.md`) and dispatch the unblocked task in the same turn. Load `toli-ahoy` to walk the
+`bin/toli needs --table` output; never list holds as bare ids. The table is five rows a batch under its total line
+(`--batch 2` when the user says "next batch"); each question keeps its Q number until answered, so never renumber or
+retype them; never one question at a time, never reformatted, and never repeated every turn. A relay or wake reply
+that still has questions open says "N questions waiting (`needs --table`)", not an id list. Record each reply verbatim
+(`bin/toli task answer Q<n> "<words>"` by the question's Q number, or `T<n>`, which also writes `decisions.md`) and
+dispatch the unblocked task in the same turn. Load `toli-ahoy` to walk the
 queue.
 
 **Stay available.** Every dispatch is a background spawn that returns at once. After dispatching, reply to the user in
