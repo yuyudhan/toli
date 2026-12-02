@@ -120,8 +120,10 @@ describe("a peer Sardar's talk order held for the user on the receiving machine 
         expect(task?.notes.at(-1)).toContain("A: Not a question for the user: it restates m1's Sardar message");
         expect(held(m2)).toEqual([]);
         expect(needsTotal(m2)).toBe(0);
-        // m1's own record of that update says it answered for m2's lead instead of holding.
-        expect(readFileSync(inbox(m1).at(-1)?.path ?? "", "utf8")).toContain("answered for m2's lead");
+        // m1's own record of that update says it answered for m2's lead instead of holding. It is found by its title,
+        // not as the newest item: m1's tick also starts the coordinator's fleet check, which posts to m1's inbox.
+        const record = inbox(m1).find((item) => item.title.includes(`m2/${task?.id} held`));
+        expect(readFileSync(record?.path ?? "", "utf8")).toContain("answered for m2's lead");
         // A --for-user talk is the user's question and still holds on the receiver.
         m1.ok(["talk", "m2", "--for-user", ASK]);
         expect(held(m2).map((entry) => entry.question)).toEqual([ASK]);

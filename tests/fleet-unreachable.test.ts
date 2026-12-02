@@ -103,8 +103,10 @@ describe("unreachable machines say why", () => {
         const why = reasons(box);
         expect(why.get("m3")).toBe(`unreachable: no route / host down (ssh user@host3 exited 255: ${BANNER})`);
         expect(why.get("m7")).toStartWith("unreachable: ssh user@host7 exited 255: ssh: connect to host host7");
-        // netbird failing means no `ssh -G` lookup either: only the probes ran.
-        expect(readFileSync(join(box.root, ".ssh.log"), "utf8")).not.toContain("-G");
+        // netbird failing means no `ssh -G` lookup either: only the probes ran. Each log line is one call's arguments;
+        // look for the option itself, as the sandbox path in `-F <root>/state/ssh/config` may hold "-G" (`p<pid>-G...`).
+        const calls = readFileSync(join(box.root, ".ssh.log"), "utf8").trimEnd().split("\n");
+        expect(calls.filter((call) => call.split(" ").includes("-G"))).toEqual([]);
     });
 
     test("an HTTPS failure on a host that is down never reads as a certificate fault", () => {
