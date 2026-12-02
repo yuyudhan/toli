@@ -1,9 +1,9 @@
 // The processes waiting on a gate: each `gate run` or `push --gate` that started or attached to it is recorded in
 // its record (GateRecord.callers) by pid and start time. The detached runner (src/forge/gate-runner.ts) watches them:
 // a caller that comes back within CALLER_GRACE_MINUTES (a retried push, a dropped ssh session) attaches to the same
-// run, but once every caller has been gone that long nothing waits on the gate any more, so the runner stops its
-// recipe (its whole process group and tree) and leaves the heavy-build slot, or its place in line for one. A pid the
-// system has since handed to another process is not taken for the caller, and a caller is never signalled.
+// run. Once every caller has been gone that long, a runner still waiting in line for a heavy-build slot leaves the
+// line; a recipe already running runs on to its end (T4418), and `gate stop` cancels it. A pid the system has since
+// handed to another process is not taken for the caller, and a caller is never signalled.
 import { claimHolds, slotClaim } from "../fleet/enclosing-slot.ts";
 import { runMinuteMs } from "../jawans/runs.ts";
 import { type RecordedState, recordedState } from "../jawans/stop.ts";
@@ -70,7 +70,7 @@ export function callersText(record: GateRecord): string {
     return `pid ${(record.callers ?? []).map((caller) => caller.pid).join(", ")}`;
 }
 
-/** Why a gate whose callers are all gone is stopped. */
+/** Why nothing waits on a gate whose callers are all gone. */
 export function callersGoneText(record: GateRecord): string {
     const many = (record.callers ?? []).length > 1;
     return `nothing waits on it any more: ${many ? "every process that started or joined it" : "the process that started it"} (${callersText(record)}) is gone`;
@@ -94,10 +94,7 @@ export function watchCallers(file: string, gone: (reason: string) => void): () =
         goneSince ??= Date.now();
         if (Date.now() - goneSince < graceMs) return;
         clearInterval(timer);
-        gone(
-            `${callersGoneText(record)} and none came back within ${CALLER_GRACE_MINUTES} minute; stopped it so it ` +
-                "frees its heavy-build slot",
-        );
+        gone(`${callersGoneText(record)} and none came back within ${CALLER_GRACE_MINUTES} minute`);
     }, pollMs);
     return () => clearInterval(timer);
 }

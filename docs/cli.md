@@ -271,7 +271,8 @@ says so; a title or body with nothing useful left after redaction is refused ([r
   `--stall` minutes (`capacity.gateStallMinutes`, default 30) is stopped (`stalled`), and a runaway one: over 3 times
   the longest of the recipe's last passes and then quiet for 5 minutes, or printing runners' failure lines for 30
   minutes (`runaway`; slot waits count in neither). A gate whose callers (each `gate run` or `push --gate` that
-  started or joined it) have all been gone for a minute is stopped too, freeing its heavy-build slot. A gate only
+  started or joined it) have all been gone for a minute leaves the line if it still waits for a heavy-build slot; once
+  its recipe runs, it runs on to its end and records its result for `gate check`. A gate only
   `bin/toli spawn` jawans started or joined is stopped when the last of them ends without a continuation. `gate check`
   exits 0 only when this machine's gate runner recorded a sealed pass of the recipe on the tree (HEAD's, which must be
   exactly the checkout, or `--sha`'s commit), for pre-push hooks; a record edited or copied by hand is refused.

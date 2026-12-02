@@ -142,15 +142,23 @@ parents, message or author):
   It never starts a second copy.
 - Otherwise it starts the gate in a background runner of its own, then waits for it. The record lists every process
   waiting on the gate (`callers`: each `gate run` or `push --gate` that started or joined it, by pid and start time).
-  The runner outlives a caller that comes back: a hook being killed, Ctrl-C or a dropped ssh session leave the gate
-  running, and a `gate run` (or `push --gate`) within a minute joins it, as `gate check` later reads its result. Once
-  every caller has been gone for a minute, nothing waits on the gate any more (a cancelled push, a push that landed
-  another way), so the runner stops it rather than hold a heavy-build slot for nobody: waiting in line, it leaves the
-  line and its recipe never runs; running, its recipe's whole process group and every process it started get SIGTERM,
-  then SIGKILL after 10 seconds, and the slot is free. The gate is recorded `killed` with the reason (`nothing waits
-on it any more: ... is gone`), and a `callers-gone` line goes to `logs/gates.log`. A caller is known by its pid and
-  start time, so a pid the system has since handed to another process does not keep the gate alive, and a caller is
-  never signalled. A jawan ending is a second case, below.
+  The runner outlives its callers: a hook being killed, Ctrl-C, a dropped ssh session or the starting process simply
+  exiting leave the gate running, and a `gate run` (or `push --gate`) joins it, as `gate check` later reads its result.
+  Once every caller has been gone for a minute, what happens depends on how far the gate got:
+    - Still waiting in line for a heavy-build slot: it leaves the line and its recipe never runs, so a cancelled push
+      does not take a slot nobody waits for. The gate is recorded `killed` with the reason (`nothing waits on it any
+more: ... is gone ...; its recipe never ran`), and a `callers-gone` line goes to `logs/gates.log`. The next
+      `gate run` on that tree starts it afresh.
+    - Its recipe already running: it runs on to its end and records `passed` or `failed` as usual, where `gate check`,
+      `gate status` and the lead read it, so hours of a release gate are never lost because whoever started it exited
+      (T4418: a train gate and a `bun run check` were killed that way). An `unattended` line in `logs/gates.log` says
+      when nobody waited on it any more.
+
+    Gates nobody needs are still caught: a running gate that is truly orphaned and hung (no output, no file change, no
+    CPU) is stopped as `stalled`, one that runs away is stopped as `runaway` (both below), and `gate stop` cancels one
+    whose callers are gone at once. A caller is known by its pid and start time, so a pid the system has since handed to
+    another process does not count as a caller, and a caller is never signalled. A jawan ending is a second case, below.
+
 - A gate has no fixed time limit. It is stopped when it makes no progress for `--stall` minutes (default
   `capacity.gateStallMinutes` in `config/machine.json`, 30 when unset): its log did not grow, its checkout did not
   change and its processes burned under 10 CPU seconds, the same check that finds a stuck jawan run. It is then
@@ -179,6 +187,10 @@ on it any more: ... is gone`), and a `callers-gone` line goes to `logs/gates.log
   (`error[E<n>]:`, `<file>(<line>,<col>): error TS<n>:`). Retried attempts (`(retry ...)`, nextest `TRY <n> FAIL`,
   `FLAKY`), expected failures (pytest `XFAIL`), `FAIL` inside a word and counts in free text never count; a log with no
   such line is never stopped for failing.
+- Lanes are the project's: toli runs a gate's recipe as one `sh -c` command and never sees the lanes inside it (the
+  parallel steps of a `just verify train` or `verify all`), so stopping the other lanes at the first red one belongs
+  in the project's recipe (its verify script), not in toli. Runaway on failures is toli's backstop for a recipe that
+  keeps failing without stopping.
 - A gate started by a `bin/toli spawn` jawan belongs to that jawan: the record lists the runs that started or joined
   it (`owners`). When the last of them ends (it finished, failed, was killed with `bin/toli run kill`, or its session
   ended) and no run continues it (an automatic resume after a stall, time limit or network fault, or the run that
@@ -195,8 +207,8 @@ on it any more: ... is gone`), and a `callers-gone` line goes to `logs/gates.log
   signalled; the record is then marked `killed` (its runner is gone), so nothing attaches to it.
 - `gate stop <sha|id>` stops one such gate by hand: a running gate named by its id (the last column of `gate status`)
   or a prefix of its commit or tree. It stops only a runner toli recorded that nothing needs any more: one whose
-  jawans are all gone, the way the supervisor would, or one whose callers are all gone, at once rather than after the
-  runner's minute (the way to cancel a gate: stop its push or `gate run`, then `gate stop`). It refuses, changing
+  jawans are all gone, the way the supervisor would, or one whose callers are all gone (the way to cancel a gate: stop
+  its push or `gate run`, then `gate stop`; the runner itself never stops a running recipe for that). It refuses, changing
   nothing, a gate a live jawan owns (naming the run and its task) or a live caller waits on (naming its pid), a gate no
   jawan owns whose callers were never recorded (an older record), and a selector that matches no running gate or
   several. It is for toli's own recorded runners only; every other process stays under hard rule 2 of AGENTS.md.

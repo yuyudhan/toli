@@ -1,15 +1,15 @@
-// A gate runner never outlives what waits on it (T2310): once every `gate run` / `push --gate` that started or joined
-// a gate is gone for a minute, the runner leaves the heavy-build slot's line, or stops its recipe's whole process
-// group and frees the slot; `gate stop` does it at once; and a push stopped by a signal takes its pre-push hook's
-// processes with it.
+// A gate whose callers are gone (T2310, T4418): once every `gate run` / `push --gate` that started or joined a gate is
+// gone for a minute, a runner still waiting in line for the heavy-build slot leaves the line, but a recipe already
+// running runs on to its end and records the result `gate check` reads; `gate stop` cancels it at once; and a push
+// stopped by a signal takes its pre-push hook's processes with it.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pidAlive } from "../src/core/util.ts";
 import { liveCaller, thisCaller } from "../src/forge/gate-caller.ts";
 import type { GateRecord } from "../src/forge/gate-record.ts";
-import { runs as cargoRuns, holdSlot, type Started, slotBox, start, toliArgs, until } from "./build-slot-fixture.ts";
-import { recipe, runs as recipeRuns } from "./gate-fixture.ts";
+import { holdSlot, type Started, slotBox, start, toliArgs, until } from "./build-slot-fixture.ts";
+import { gatesLog, recipe, runs as recipeRuns } from "./gate-fixture.ts";
 import { type Sandbox, withProject } from "./helpers.ts";
 
 // Gates run real detached runners behind real slot holders; on a loaded machine one test can take tens of seconds.
@@ -64,34 +64,32 @@ function cleanUp(pids: (number | undefined)[], started: Started[]): void {
 }
 
 describe("a gate whose callers are gone", () => {
-    test("stops its recipe's whole process group and frees its heavy-build slot", async () => {
-        const { box, log } = slotApp();
-        const { verify, child, grand } = sleepingRecipe(box);
+    // T4418: a gate reaped once the process that started it exited lost hours of a release train's run.
+    test("whose recipe already runs, runs it to its end and records the result gate check reads", async () => {
+        const { box } = slotApp();
+        const began = join(box.root, "began");
+        const release = join(box.root, "release");
+        const verify = recipe(
+            box,
+            "verify",
+            `touch "${began}"\nwhile [ ! -e "${release}" ]; do sleep 0.1; done\necho finished`,
+        );
         const caller = start(box, toliArgs("gate", "run", "app", "--recipe", verify, "--stall", "600"), FAST);
         const started: Started[] = [caller];
-        let pids: number[] = [];
         try {
-            await until("the gate's processes", () => existsSync(child) && existsSync(grand));
-            const runner = onlyRecord(box)?.pid as number;
-            pids = [runner, pidIn(child), pidIn(grand)];
+            await until("the gate's recipe to start", () => existsSync(began));
             caller.proc.kill("SIGKILL");
             await caller.done;
-            await until("the runner to stop the gate", () => onlyRecord(box)?.status !== "running", 30_000);
-            const record = onlyRecord(box);
-            expect(record?.status).toBe("killed");
-            expect(record?.reason).toContain(
-                `nothing waits on it any more: the process that started it (pid ${caller.proc.pid}) is gone`,
-            );
-            await until("the runner, its recipe and the orphan in its group to end", () => !pids.some(pidAlive));
-            // The slot is free: the next build runs at once, without waiting in line.
-            const next = start(box, toliArgs("build-slot", "--", "cargo", "build"), { STUB_LABEL: "b" });
-            started.push(next);
-            const { code, stderr } = await next.done;
-            expect(code).toBe(0);
-            expect(stderr).not.toContain("waiting for a heavy-build slot");
-            expect(cargoRuns(log).find((run) => run.label === "b")).toMatchObject({ slot: "1" });
+            await until("the runner to find nobody waits on it", () => gatesLog(box).includes(" unattended: "), 30_000);
+            expect(onlyRecord(box)?.status).toBe("running");
+            expect(gatesLog(box)).not.toContain("callers-gone");
+            writeFileSync(release, "");
+            await until("the gate to end", () => onlyRecord(box)?.status !== "running", 30_000);
+            expect(onlyRecord(box)).toMatchObject({ status: "passed", exitCode: 0 });
+            expect(box.toli(["gate", "check", "app", "--recipe", verify]).code).toBe(0);
         } finally {
-            cleanUp(pids, started);
+            writeFileSync(release, "");
+            cleanUp([onlyRecord(box)?.pid ?? undefined], started);
         }
     });
 
@@ -124,10 +122,11 @@ describe("a gate whose callers are gone", () => {
         }
     });
 
-    test("a caller's pid now held by another process is not taken for the caller, and is never signalled", async () => {
+    test("gate stop does not take a caller's pid now held by another process for the caller, nor signal it", async () => {
         const { box } = slotApp();
         const { verify, child, grand } = sleepingRecipe(box);
-        const caller = start(box, toliArgs("gate", "run", "app", "--recipe", verify, "--stall", "600"), FAST);
+        // A real minute of grace: the stop below finds the recorded caller gone at once.
+        const caller = start(box, toliArgs("gate", "run", "app", "--recipe", verify, "--stall", "600"));
         const other = Bun.spawn(["sleep", "300"], { stdout: "ignore", stderr: "ignore" });
         const started: Started[] = [caller];
         let pids: number[] = [];
@@ -143,7 +142,8 @@ describe("a gate whose callers are gone", () => {
             renameSync(`${file}.tmp`, file);
             caller.proc.kill("SIGKILL");
             await caller.done;
-            await until("the runner to stop the gate", () => onlyRecord(box)?.status !== "running", 30_000);
+            const stopped = box.toli(["gate", "stop", record.tree.slice(0, 12)]);
+            expect({ code: stopped.code, stderr: stopped.stderr }).toMatchObject({ code: 0 });
             expect(onlyRecord(box)?.reason).toContain(`(pid ${other.pid}) is gone`);
             await until("the gate's processes to end", () => !pids.some(pidAlive));
             expect(pidAlive(other.pid)).toBe(true);

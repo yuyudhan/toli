@@ -3,9 +3,10 @@
 // state/gates/<project>/; a passed one is never run again, a running one is attached to, never started twice. A pass
 // carries a proof only this installation's runner can write (src/forge/gate-record.ts): a pre-push hook asks
 // `bin/toli gate check` for it, so an environment variable set by hand never skips anything. The gate itself runs
-// under a detached runner (`bin/toli gate runner <record>`, src/forge/gate-runner.ts) that outlives a caller who comes
-// back (a hook timing out, ssh dropping, a retried push), but stops once every caller has been gone for a minute
-// (src/forge/gate-caller.ts), and has no fixed time limit: it stops a gate that made no progress for the stall minutes
+// under a detached runner (`bin/toli gate runner <record>`, src/forge/gate-runner.ts) that outlives its callers (a
+// hook timing out, ssh dropping, the starting process exiting: a recipe already running runs on to its end, T4418; one
+// still waiting in line for a slot leaves it once every caller has been gone for a minute, src/forge/gate-caller.ts),
+// and has no fixed time limit: it stops a gate that made no progress for the stall minutes
 // (config/machine.json capacity.gateStallMinutes): its log did not grow, its checkout did not change and its process
 // tree burned almost no CPU (the jawan stall check, src/jawans/progress.ts), and one that runs away (over 3 times the
 // longest of its recent passes, or printing failures for 30 minutes, src/forge/gate-supervise.ts). A build that links

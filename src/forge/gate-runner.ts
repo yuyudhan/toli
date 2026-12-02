@@ -1,7 +1,8 @@
 // A gate's detached runner (`bin/toli gate runner <record>`, started by src/forge/gate.ts): it runs the recipe in one
-// heavy-build slot and records the outcome. It outlives a caller that comes back (a hook timing out, ssh dropping,
-// a retried push attaches again), but not all of them: once every process waiting on the gate has been gone for
-// CALLER_GRACE_MINUTES (src/forge/gate-caller.ts), it leaves the slot's line, or stops its recipe and frees the slot.
+// heavy-build slot and records the outcome. It outlives every caller (a hook timing out, ssh dropping, the starting
+// process exiting): once every process waiting on the gate has been gone for CALLER_GRACE_MINUTES
+// (src/forge/gate-caller.ts), a runner still waiting in line leaves it, but a recipe already running runs on to its
+// end and records its result for `gate check` (T4418). Only a stall, a runaway or `gate stop` stops a running recipe.
 import { appendFileSync } from "node:fs";
 import { filesTree, headSha, treeSha } from "../core/git.ts";
 import { now, ToliError } from "../core/util.ts";
@@ -83,21 +84,32 @@ function recordNeverRan(file: string, reason: string): void {
 
 /**
  * The detached runner: in one heavy-build slot (cargo via `just` too) and that slot's memory-capped systemd scope where
- * the host has one, run the recipe; stop it only when it stalls, runs away or nothing waits on it any more. While it
- * waits in line, a caller that runs inside a slot and attached to it lends it that slot (`callerSlot`, T2948): the
- * caller only waits on the gate, so the gate runs there instead of waiting behind it. A recipe whose scope
- * systemd-run could not make never ran: it runs once more without the scope, after one warning line.
+ * the host has one, run the recipe; stop it only when it stalls or runs away. Waiting in line, it leaves the line once
+ * nothing waits on it any more; running, it runs on to its end, so the result is there for `gate check` and the lead
+ * whichever process started it. While it waits in line, a caller that runs inside a slot and attached to it lends it
+ * that slot (`callerSlot`, T2948): the caller only waits on the gate, so the gate runs there instead of waiting behind
+ * it. A recipe whose scope systemd-run could not make never ran: it runs once more without the scope, after one
+ * warning line.
  */
 export async function runGateProcess(file: string): Promise<void> {
     const record = readRecord(file);
     if (record === null) throw new ToliError(`gate record ${file} is gone`);
-    // A closed terminal or dropped ssh session never stops a gate by itself; silence, SIGTERM/SIGINT or every caller
-    // staying gone does.
+    // A closed terminal or dropped ssh session never stops a gate by itself; silence or SIGTERM/SIGINT does.
     process.on("SIGHUP", () => {});
     const callersGone = new AbortController();
+    let recipeStarted = false;
     const endWatch = watchCallers(file, (reason) => {
-        logDecision(record, "callers-gone", `${record.recipe} at ${short(record.sha)}: ${reason}`);
-        callersGone.abort(reason);
+        const what = `${record.recipe} at ${short(record.sha)}: ${reason}`;
+        if (recipeStarted) {
+            logDecision(
+                record,
+                "unattended",
+                `${what}; its recipe runs on to its end and \`gate check\` reads the result`,
+            );
+            return;
+        }
+        logDecision(record, "callers-gone", `${what}; it left the line for a heavy-build slot`);
+        callersGone.abort(`${reason}; it left the line for a heavy-build slot`);
     });
     try {
         // The recipe may run the project's browser tests against its local stack: keep that stack running (T1492).
@@ -107,6 +119,7 @@ export async function runGateProcess(file: string): Promise<void> {
             record.stallMinutes,
             async ({ env: slotEnv, scope }) => {
                 if (callersGone.signal.aborted) return recordNeverRan(file, String(callersGone.signal.reason));
+                recipeStarted = true;
                 // The runaway limit (src/forge/gate-supervise.ts) follows the recipe's passes up to the moment it starts.
                 const estimateMs = recipeEstimateMs(record.project, record.recipe);
                 const supervised = updateRecord(file, (entry) => {
@@ -116,12 +129,11 @@ export async function runGateProcess(file: string): Promise<void> {
                 const recipe: Argv = ["sh", "-c", record.recipe];
                 const env = { ...process.env, ...slotEnv };
                 const launch = launchInScope(scope, recipe);
-                const stop = callersGone.signal;
-                let run = await superviseRecipe(file, supervised, launch.argv, { ...env, ...launch.env }, stop);
+                let run = await superviseRecipe(file, supervised, launch.argv, { ...env, ...launch.env });
                 launch.stopSccache();
                 if (launch.scopeFailed() && run.stopped === null) {
                     appendFileSync(record.log, `${scopeFailedWarning(run.end.code ?? 1)}\n`);
-                    run = await superviseRecipe(file, supervised, recipe, env, stop);
+                    run = await superviseRecipe(file, supervised, recipe, env);
                 }
                 const final = updateRecord(file, (entry) => recordOutcome(entry, run));
                 logDecision(final, final.status, outcomeText(final));
