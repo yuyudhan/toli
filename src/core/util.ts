@@ -94,7 +94,7 @@ export function isJsonObject(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Write via temp file + rename so readers never observe a half-written file. */
+/** Write via temp file + rename so readers never observe a half-written file; a failed write leaves no temp file. */
 export function writeJsonAtomic(path: string, value: unknown): void {
     writeTextAtomic(path, `${JSON.stringify(value, null, 4)}\n`);
 }
@@ -102,8 +102,14 @@ export function writeJsonAtomic(path: string, value: unknown): void {
 export function writeTextAtomic(path: string, text: string, options: { mode?: number } = {}): void {
     mkdirSync(dirname(path), { recursive: true });
     const temp = `${path}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
-    writeFileSync(temp, text, { mode: options.mode });
-    renameSync(temp, path);
+    try {
+        writeFileSync(temp, text, { mode: options.mode });
+        renameSync(temp, path);
+    } catch (error) {
+        // A full disk (ENOSPC): the previous file stays as it was, and this write's temp file goes with the error.
+        rmSync(temp, { force: true });
+        throw error;
+    }
 }
 
 const LOCK_STALE_MS = 30_000;
@@ -181,35 +187,6 @@ export function run(cmd: string[], options: RunOptions = {}): RunResult & { time
         stderr: proc.stderr.toString(),
         timedOut: proc.exitedDueToTimeout === true,
     };
-}
-
-/** Run a program asynchronously with stdout and stderr captured into one interleaved stream; `onStart` gets its pid. */
-export async function runCombined(
-    cmd: string[],
-    options: RunOptions & { onStart?: (pid: number) => void } = {},
-): Promise<{ code: number; output: string }> {
-    const program = cmd[0];
-    if (program === undefined) throw new Error("runCombined: empty command");
-    const resolved = program.includes("/") ? program : Bun.which(program, { PATH: process.env.PATH ?? "" });
-    if (!resolved) return { code: 127, output: `${program}: command not found\n` };
-    const chunks: string[] = [];
-    const proc = Bun.spawn([resolved, ...cmd.slice(1)], {
-        cwd: options.cwd ?? process.cwd(),
-        env: { ...process.env, ...options.env },
-        stdin: options.stdin === undefined ? "ignore" : Buffer.from(options.stdin),
-        stdout: "pipe",
-        stderr: "pipe",
-        ...(options.timeoutMs === undefined ? {} : { timeout: options.timeoutMs }),
-    });
-    options.onStart?.(proc.pid);
-    const pump = async (stream: ReadableStream<Uint8Array>): Promise<void> => {
-        const decoder = new TextDecoder();
-        for await (const chunk of stream) chunks.push(decoder.decode(chunk, { stream: true }));
-        chunks.push(decoder.decode());
-    };
-    await Promise.all([pump(proc.stdout), pump(proc.stderr)]);
-    const code = await proc.exited;
-    return { code, output: chunks.join("") };
 }
 
 export type AsyncRunResult = RunResult & { timedOut: boolean };

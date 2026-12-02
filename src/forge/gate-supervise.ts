@@ -6,7 +6,7 @@
 // (T4418).
 import { type ChildProcess, spawn as spawnChild } from "node:child_process";
 import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
-import { now } from "../core/util.ts";
+import { now, warn } from "../core/util.ts";
 import { busySlots } from "../fleet/build-queue.ts";
 import { DEFERRED_SLOT_ENV, slotRequestFile } from "../fleet/heavy-step-slot.ts";
 import { watchStall } from "../jawans/progress.ts";
@@ -161,6 +161,7 @@ export async function superviseRecipe(
                 `${RUNAWAY_QUIET_MINUTES} minutes; stopped its whole process group`,
         );
     };
+    const stampOutput = outputStamp(file);
     const output = setInterval(() => {
         const at = Date.now();
         // Time spent waiting in line for a heavy-build slot is the machine's queue, not the recipe running away.
@@ -168,15 +169,14 @@ export async function superviseRecipe(
         lastPoll = at;
         const current = statSync(record.log).size;
         if (current === size) {
+            stampOutput(null);
             overrun(at);
             return;
         }
         const text = readFrom(record.log, size, current);
         size = current;
         lastOutputMs = at;
-        updateRecord(file, (entry) => {
-            entry.lastOutputAt = now().toISOString();
-        });
+        stampOutput(now().toISOString());
         const lines = (partial + decoder.decode(text, { stream: true })).split("\n");
         partial = lines.pop() ?? "";
         if (!lines.some(failureLine)) return;
@@ -233,4 +233,38 @@ function readFrom(path: string, start: number, end: number): Uint8Array {
     } finally {
         closeSync(fd);
     }
+}
+
+/**
+ * The record's `lastOutputAt` writer for one supervised run: called on every poll with when the log grew (null: it did
+ * not). A write the disk refuses (ENOSPC, or any other file-system error) keeps the previous record and the stamp, and
+ * is retried on the next poll, with one stderr line (the gate's log) per failing stretch; the runner runs on.
+ */
+function outputStamp(file: string): (seenAt: string | null) => void {
+    let pending: string | null = null;
+    let failing = false;
+    return (seenAt) => {
+        if (seenAt !== null) pending = seenAt;
+        if (pending === null) return;
+        const stamp = pending;
+        try {
+            updateRecord(file, (entry) => {
+                entry.lastOutputAt = stamp;
+            });
+        } catch (error) {
+            const code = (error as NodeJS.ErrnoException).code;
+            if (code === undefined) throw error;
+            if (!failing) {
+                failing = true;
+                try {
+                    warn(`toli: could not update gate record ${file} (${code}); kept the previous one, retrying`);
+                } catch {
+                    // The gate's log sits on the same full disk: the retry goes on without the line.
+                }
+            }
+            return;
+        }
+        pending = null;
+        failing = false;
+    };
 }
