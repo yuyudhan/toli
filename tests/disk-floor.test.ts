@@ -1,36 +1,10 @@
 // The disk keeper's floor, its use probes on Linux, its deletion order, its pause marker's expiry, and its skips.
 import { describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { floorText, type KeepReport, keepDisk } from "../src/fleet/disk.ts";
-import { age, buildOutput, dfLine, holdLock, keeperBox, keeperTest, setCapacity } from "./disk-fixture.ts";
-import { inProcess, type Sandbox, tempDir, withProject } from "./helpers.ts";
-
-/** A sandbox with registered projects, each clone holding cargo-like build output; returns the resolved clones. */
-function clones(box: Sandbox, names: string[]): string[] {
-    box.ok(["init", "--name", "m1", "--role", "coordinator"]);
-    box.stub("docker", "exit 1");
-    box.stub("sccache", "exit 2");
-    return names.map((name) => {
-        const clone = realpathSync(withProject(box, name));
-        buildOutput(box, clone);
-        return clone;
-    });
-}
-
-/** Age a clone's build output folders and their direct children, which is what the keeper's "last used" reads. */
-function ageOutput(clone: string, minutes: number): void {
-    for (const dir of ["target", "web/node_modules", "web/dist"]) {
-        for (const path of [join(clone, dir, "debug"), join(clone, dir, "pkg"), join(clone, dir, "app.js")])
-            if (existsSync(path)) age(path, minutes);
-        age(join(clone, dir), minutes);
-    }
-}
-
-function keep(box: Sandbox, args: string[], env: Record<string, string> = {}): KeepReport {
-    const options = { env: { TOLI_DRY_RUN: "0", ...env } };
-    return JSON.parse(box.ok(["disk", "keep", ...args, "--json"], options)) as KeepReport;
-}
+import { age, ageOutput, clones, dfLine, holdLock, keep, keeperBox, keeperTest, setCapacity } from "./disk-fixture.ts";
+import { inProcess, tempDir } from "./helpers.ts";
 
 describe("the disk keeper's floor", () => {
     keeperTest("capacity.diskKeepGB above 15% of the disk is capped there, so a small disk is not emptied", () => {

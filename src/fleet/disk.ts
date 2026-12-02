@@ -13,7 +13,7 @@
 //      still under the floor after 2, each held checkout's target is trimmed (stale-sweep.ts `trim`, T3133);
 //   2. `node_modules/` and `dist/` of those idle checkouts, except a project main clone's `node_modules/` (builds run
 //      there between jobs and cannot reinstall dependencies themselves; cargo rebuilds a wiped `target/` on its own).
-//      One deleted within 6 h that grew back stays over the emergency level: it frees nothing (T2122, disk-state.ts);
+//      One deleted within 6 h that grew back to under 2 GB stays over the emergency level (T2122, disk-regrown.ts);
 //   3. Docker build cache and unused images, not while a pull or build runs and not every minute (docker-prune.ts);
 //   4. sccache past min(its own cap, capacity.sccacheCapGB), then Go's build cache unless a go build is live;
 // Under the emergency level (max(5 GB, 3% of the disk), at most the floor) it goes on, re-checking free disk after
@@ -44,6 +44,7 @@ import { containerUseOnce } from "./container-mounts.ts";
 import { diskKeepSetting } from "./disk-alert.ts";
 import { playwrightBrowsers, shrinkCompilerCaches } from "./disk-caches.ts";
 import { currentDiskHold, endKeeperRun, foldersInUse, type InUse, releaseDiskHold } from "./disk-hold.ts";
+import { RecentDeletions } from "./disk-regrown.ts";
 import {
     type BuildDir,
     buildDirs,
@@ -67,7 +68,6 @@ import {
     machineFloor,
     PAUSE_EXPIRY_MS,
     pauseHold,
-    RecentDeletions,
     releaseKeeper,
 } from "./disk-state.ts";
 import { pruneDocker } from "./docker-prune.ts";
@@ -385,7 +385,7 @@ export function keepDisk(options: KeepOptions = {}): KeepReport {
         if (unsaved !== null) say(unsaved);
         report.freeAfterGB = free();
         if (report.freeAfterGB < floorGB) report.inUseLeft = foldersInUse(dirs, done, kept);
-        endKeeperRun(machine.name, report, backBefore && done.size === 0, say);
+        endKeeperRun(machine.name, report, backBefore && done.size === 0, recent.leftAlone(done), say);
         report.jobsPaused = currentDiskHold() !== null;
     } finally {
         if (claim.kind === "claimed") releaseKeeper();

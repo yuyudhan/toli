@@ -1,9 +1,19 @@
 // Cargo-like build output and sandboxes for the disk keeper's tests (tests/disk*.test.ts).
 import { dlopen, FFIType } from "bun:ffi";
 import { expect, test } from "bun:test";
-import { closeSync, mkdirSync, openSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import {
+    closeSync,
+    existsSync,
+    mkdirSync,
+    openSync,
+    readFileSync,
+    realpathSync,
+    utimesSync,
+    writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
-import { type Sandbox, sandbox, tempDir } from "./helpers.ts";
+import type { KeepReport } from "../src/fleet/disk.ts";
+import { type Sandbox, sandbox, tempDir, withProject } from "./helpers.ts";
 
 /**
  * A keeper test: each builds origin repos and clones with git and runs bin/toli several times. That real I/O takes
@@ -51,6 +61,33 @@ export function buildOutput(box: Sandbox, clone: string): void {
     writeFileSync(join(clone, "web", "node_modules", "pkg", "index.js"), "1\n");
     mkdirSync(join(clone, "web", "dist"), { recursive: true });
     writeFileSync(join(clone, "web", "dist", "app.js"), "1\n");
+}
+
+/** A sandbox with registered projects, each clone holding cargo-like build output; returns the resolved clones. */
+export function clones(box: Sandbox, names: string[]): string[] {
+    box.ok(["init", "--name", "m1", "--role", "coordinator"]);
+    box.stub("docker", "exit 1");
+    box.stub("sccache", "exit 2");
+    return names.map((name) => {
+        const clone = realpathSync(withProject(box, name));
+        buildOutput(box, clone);
+        return clone;
+    });
+}
+
+/** Age a clone's build output folders and their direct children, which is what the keeper's "last used" reads. */
+export function ageOutput(clone: string, minutes: number): void {
+    for (const dir of ["target", "web/node_modules", "web/dist"]) {
+        for (const path of [join(clone, dir, "debug"), join(clone, dir, "pkg"), join(clone, dir, "app.js")])
+            if (existsSync(path)) age(path, minutes);
+        age(join(clone, dir), minutes);
+    }
+}
+
+/** `bin/toli disk keep <args> --json` in `box`, no dry run, with `env` added; returns its report. */
+export function keep(box: Sandbox, args: string[], env: Record<string, string> = {}): KeepReport {
+    const options = { env: { TOLI_DRY_RUN: "0", ...env } };
+    return JSON.parse(box.ok(["disk", "keep", ...args, "--json"], options)) as KeepReport;
 }
 
 /** A running jawan run of `project` working in `cwd`, its supervisor this (live) test process. */

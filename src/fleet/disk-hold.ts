@@ -37,10 +37,16 @@ export type InUse = { path: string; reason: string };
 
 /**
  * The end of a keeper run on `machine`: its `done` line (still under the floor, naming each build folder and
- * cargo-target Docker volume left in use; `notMine`: free disk came back before the keeper freed anything), then,
- * unless a dry run, the hold settled (settleDiskHold) and its line.
+ * cargo-target Docker volume left in use, then `leftAlone`, the regrown folders left alone; `notMine`: free disk came
+ * back before the keeper freed anything), then, unless a dry run, the hold settled (settleDiskHold) and its line.
  */
-export function endKeeperRun(machine: string, report: KeepReport, notMine: boolean, say: (line: string) => void): void {
+export function endKeeperRun(
+    machine: string,
+    report: KeepReport,
+    notMine: boolean,
+    leftAlone: string,
+    say: (line: string) => void,
+): void {
     const { freeAfterGB, floorGB, emergencyGB } = report;
     const volumesInUse = freeAfterGB < floorGB ? targetVolumesInUse(report.dockerVolumes) : [];
     const inUse = [...report.inUseLeft, ...volumesInUse].map((left) => `${left.path} (${left.reason})`).join(", ");
@@ -49,7 +55,7 @@ export function endKeeperRun(machine: string, report: KeepReport, notMine: boole
     say(
         freeAfterGB >= floorGB
             ? `done: ${freed}${notMine ? ", freed by another process meanwhile, not the keeper" : ""}`
-            : `done, still under the floor: ${freed}; nothing more is rebuildable and free right now${leftText}`,
+            : `done, still under the floor: ${freed}; nothing more is rebuildable and free right now${leftText}${leftAlone}`,
     );
     if (report.dryRun) return;
     const held = settleDiskHold(machine, { freeGB: freeAfterGB, emergencyGB, floorGB }, report.inUseLeft, volumesInUse);

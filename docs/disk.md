@@ -269,14 +269,21 @@ them (never sudo)`).
    reinstall dependencies on their own, while cargo rebuilds a wiped `target/` by itself.
 
     A `target/`, `node_modules/` or `dist/` folder steps 1 and 2 deleted within the last 6 h that has grown back
-    since is left alone while free disk is over the emergency level (`skipped <path>: the keeper deleted it N min ago
- and it grew back; ...`). A build that refills a folder at once means deleting it frees next to nothing, so with
-    free disk just under the floor the keeper would otherwise delete the same folder every minute and cost that build
-    its cache each time (T2122: a main clone's 0.6 GB `target/` went 71 times in one day, free disk 33.7 GB against a
-    floor of 34). Each real deletion of those steps is recorded with its time in `state/disk-keep.deleted.json`
+    since, to under 2 GB, is left alone while free disk is over the emergency level (`skipped <path>: the keeper deleted
+ it N min ago and it grew back to 0.6 GB, under 2.0 GB; left alone for 6 h (until <time> UTC) ...`). A build that refills a
+    small folder at once means deleting it frees next to nothing, so with free disk just under the floor the keeper
+    would otherwise delete the same folder every minute and cost that build its cache each time (T2122: a main clone's
+    0.6 GB `target/` went 71 times in one day, free disk 33.7 GB against a floor of 34). A regrown folder of 2 GB or
+    more (`du -sk`, read only for a folder deleted within the 6 h) goes again like any idle one: deleting it frees a
+    real share of the gap to the floor, and the rule had left idle cargo targets of 6.6 GB to 21 GB alone for hours
+    on machines under the floor. 2 GB is over 3x the T2122 folder and under a third of the smallest of those. A run
+    that ends under the floor names each folder it left alone this way, with its size and when the 6 h end
+    (`done, still under the floor: ...; left alone as regrown: <path> (0.6 GB, until <time> UTC), ...`). Each real
+    deletion of those steps is recorded with its time in `state/disk-keep.deleted.json`
     (entries drop after 6 h; a file that cannot be read or written holds nothing back). Such a folder is never one in
     use: when free disk falls under the emergency level, in that run (before step 5) or a later one, it goes like any
-    idle folder (`(step 1: idle target, under the emergency level)`), and it never counts toward pausing new jobs.
+    idle folder (`(step 1: idle target, under the emergency level)`), and it never counts toward pausing new jobs. A
+    folder in use is never deleted, whatever its size.
 
 3. Docker: `docker builder prune -af`, then `docker image prune -f` (dangling images only); under the emergency level
    (see 6) `docker image prune -af`, every image no container uses. This step never touches volumes or containers
