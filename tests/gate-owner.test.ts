@@ -245,6 +245,18 @@ describe("gate owners (in process)", () => {
         expect(liveOwner(gate(["a"]), loop)).toBeNull();
     });
 
+    test("a run that hit its time limit keeps no gate past it, whoever continues it (T4662)", () => {
+        const capped = [run("a", "time-limit", { maxMinutes: 180, resumedBy: "b" }), run("b", "running")];
+        expect(liveOwner(gate(["a"]), capped)).toBeNull();
+        const lead = [
+            run("a", "time-limit", { maxMinutes: 180, resumedBy: "b" }),
+            run("b", "done", { resumedBy: "c" }),
+        ];
+        expect(liveOwner(gate(["a"]), [...lead, run("c", "queued")])).toBeNull();
+        // A continuation that joined the gate itself owns it in its own right.
+        expect(liveOwner(gate(["a", "b"]), capped)?.id).toBe("b");
+    });
+
     test("a stop claims the gate under its lock only while it still runs with the owners the stop saw", () => {
         const dir = tempDir("gate-claim");
         const file = join(dir, "t-h.json");

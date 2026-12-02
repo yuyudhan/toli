@@ -4,7 +4,8 @@
 // the cores. It waits holding no slot, its ticket naming the run it gives way to, so the release's own builds pass it
 // while the run lasts and no build that came later passes it once the run ends (T2321). Builds of the run itself (its
 // TOLI_RUN_ID, inherited by its cargo, gate and push) and builds in that project's clone or task worktrees never wait; a
-// run whose supervisor is gone (a crashed or killed run) holds nobody back.
+// run whose supervisor is gone (a crashed or killed run) holds nobody back. A release run also keeps gates out of the
+// checkout it works in, whatever the project's priority (releaseTrainIn, src/forge/gate.ts, T4662).
 import { realpathSync } from "node:fs";
 import { sep } from "node:path";
 import { paths } from "../core/paths.ts";
@@ -88,6 +89,33 @@ export function priorityReleaseRunning(id: string): boolean {
     const priority = priorityProjects();
     if (priority.size === 0) return false;
     return readRunRecords().some((run) => run.id === id && livePriorityRelease(run, priority));
+}
+
+/** A project's release train working in a checkout: its run id and task (null: a run on no task). */
+export type TrainHolder = { id: string; task: string | null };
+
+/**
+ * `project`'s release train working in checkout `dir`, or null (T4662): a live `--work release` run of the project
+ * (running, its supervisor alive) whose working directory is `dir`, whether or not the project has release priority.
+ * Never the caller's own run (`TOLI_RUN_ID`) or a run of the caller's task (`ownTask`, else `TOLI_TASK`), so the
+ * train's own gates and its task's helpers pass. A gate started there would hold the train out of its own clone.
+ */
+export function releaseTrainIn(project: string, dir: string, ownTask: string | null = null): TrainHolder | null {
+    const here = realOrNull(dir);
+    if (here === null) return null;
+    const task = ownTask ?? (process.env.TOLI_TASK || null);
+    const run = readRunRecords().find(
+        (candidate) =>
+            candidate.work === "release" &&
+            candidate.project === project &&
+            candidate.id !== process.env.TOLI_RUN_ID &&
+            (task === null || candidate.task !== task) &&
+            RUNNING.includes(candidate.status) &&
+            candidate.supervisorPid !== null &&
+            pidAlive(candidate.supervisorPid) &&
+            realOrNull(candidate.cwd) === here,
+    );
+    return run === undefined ? null : { id: run.id, task: run.task };
 }
 
 /** The one line a heavy build prints when it starts waiting for `run`. */

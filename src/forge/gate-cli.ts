@@ -34,9 +34,10 @@ async function gateRun(argv: string[]): Promise<number> {
     const project = args.pos(0, "project");
     const recipe = requireRecipe(args);
     const stallMinutes = parseStall(args.str("stall"));
-    const dir = toliSelfCheckout(project) ?? workDir(project, args.str(TASK_FLAG)).dir;
+    const task = args.str(TASK_FLAG);
+    const dir = toliSelfCheckout(project) ?? workDir(project, task).dir;
     const json = args.bool("json");
-    const record = await runGate({ project, dir, recipe, stallMinutes, json });
+    const record = await runGate({ project, dir, recipe, stallMinutes, task, json });
     if (json) printJson(record);
     if (record.status === "passed") return 0;
     warn(`toli: gate ${outcomeText(record)}`);

@@ -200,9 +200,11 @@ more: ... is gone ...; its recipe never ran`), and a `callers-gone` line goes to
   keeps failing without stopping.
 - A gate started by a `bin/toli spawn` jawan belongs to that jawan: the record lists the runs that started or joined
   it (`owners`). When the last of them ends (it finished, failed, was killed with `bin/toli run kill`, or its session
-  ended) and no run continues it (an automatic resume after a stall, time limit or network fault, or the run that
-  replaced it with `spawn --replace`; a later `bin/toli resume` comes too late to keep it), nobody waits on the gate
-  any more, so toli stops its runner and every process the runner started: SIGTERM, then SIGKILL after 20 seconds.
+  ended) and no run continues it (an automatic resume after a stall or network fault, or the run that replaced it with
+  `spawn --replace`; a later `bin/toli resume` comes too late to keep it), nobody waits on the gate any more, so toli
+  stops its runner and every process the runner started: SIGTERM, then SIGKILL after 20 seconds. A run that hit its
+  `--max-time` limit ends its gate with it even when it is resumed: no continuation, automatic or the lead's, carries
+  a gate past the cap the run was given (T4662); a continuation that needs the gate runs `gate run` again.
   Before it signals anything it re-reads the record under its lock: if a jawan joined the gate since, it leaves the
   gate running; otherwise it marks it `stopping` in that same write. A `gate run` that finds a `stopping` gate never
   joins it: it says so, waits for it to end and then starts its own. It records the gate `killed` with the reason
@@ -228,6 +230,12 @@ more: ... is gone ...; its recipe never ran`), and a `callers-gone` line goes to
   or Vitest directly (through `just`, without toli's cargo shim) cannot take every core. A live-stack project's gate
   skips the slot, still at one slot's share, and pauses the project's stack auto-rebuild while it runs
   ([projects.md](projects.md#pausing-the-stack-during-a-build)).
+- A gate is never started in a checkout its project's release train works in: a live `--work release` run of that
+  project (its supervisor alive) whose working directory is the checkout. `gate run` and `push --gate` refuse there,
+  naming the train's run and task, unless the caller is the train itself (`TOLI_RUN_ID`) or works for its task
+  (`--task`, `TOLI_TASK`): a pre-push gate in the train's clone held the train out of it for hours (T4662). Run the
+  gate in the task's own worktree, on another machine (`bin/toli delegate`), or after the train's run ended. A gate
+  already running there is joined as usual.
 - `push --gate "<recipe>"` runs the gate this way first and pushes only if it passed on HEAD's tree. In a shared
   same-branch clone the checkout differs from HEAD whenever another jawan has an edit it has not committed yet, and a
   gate run on that tree proves nothing about the commit: a pushed file may lean on an edit that is not in it (a new

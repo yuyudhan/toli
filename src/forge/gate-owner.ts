@@ -1,6 +1,7 @@
 // The gate runners toli starts for its own jawans. A gate record names the `bin/toli spawn` runs that started or
 // joined it (GateRecord.owners, src/forge/gate.ts); once every one of them has ended and none continues in a resumed or
-// replacing run, nothing waits on the gate, so toli stops its runner and everything the runner started: when the run's
+// replacing run (a run that hit its `--max-time` limit is never continued for its gate, T4662), nothing waits on the
+// gate, so toli stops its runner and everything the runner started: when the run's
 // supervisor finishes (src/jawans/supervise.ts) and, for a run whose supervisor died, on the minute tick
 // (src/jobs/tick.ts). `bin/toli gate stop` stops one such gate by hand. A gate anyone else started or joined (a
 // person, the lead, a hook outside a jawan) has no owners and is never stopped here.
@@ -49,7 +50,10 @@ export function joinGate(record: GateRecord, run: string | null): void {
 
 /**
  * The first owner of `record` still at work, or the active run that continues one (`resumedBy`, `replacedBy`); null
- * when every owner has ended. A gate without owners has none to end: undefined.
+ * when every owner has ended. A run that hit its `--max-time` limit (`time-limit`) ends its gate with it: no
+ * continuation, automatic or the lead's `bin/toli resume`, carries a gate past the cap the run was given (T4662: a
+ * pre-push gate held a release train's clone past its 180-minute cap). A gate without owners has none to end:
+ * undefined.
  */
 export function liveOwner(record: GateRecord, runs: JawanRun[]): JawanRun | null | undefined {
     if (record.owners === undefined) return undefined;
@@ -62,6 +66,7 @@ export function liveOwner(record: GateRecord, runs: JawanRun[]): JawanRun | null
             const run = byId.get(id);
             if (run === undefined) break;
             if (ACTIVE.includes(run.status)) return run;
+            if (run.status === "time-limit") break;
             id = run.resumedBy ?? run.replacedBy;
         }
     }

@@ -11,7 +11,8 @@
 // tree burned almost no CPU (the jawan stall check, src/jawans/progress.ts), and one that runs away (over 3 times the
 // longest of its recent passes, or printing failures for 30 minutes, src/forge/gate-supervise.ts). A build that links
 // silently for a long time keeps its gate alive through its CPU use. A gate only `bin/toli spawn` jawans started or
-// joined is stopped by toli once all of them ended (src/forge/gate-owner.ts).
+// joined is stopped by toli once all of them ended (src/forge/gate-owner.ts). A gate is never started in a checkout
+// its project's release train works in (releaseTrainIn, T4662).
 import { spawn as spawnChild } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readSync, statSync } from "node:fs";
 import { bunCommand } from "../core/bun-argv.ts";
@@ -20,6 +21,7 @@ import { checkoutDirty, filesTree, git, headSha, treeSha } from "../core/git.ts"
 import { paths } from "../core/paths.ts";
 import { now, out, pidAlive, ToliError, warn, withLock, writeJsonAtomic } from "../core/util.ts";
 import { diskBeforeGate } from "../fleet/disk-before-work.ts";
+import { releaseTrainIn } from "../fleet/release-priority.ts";
 import { runMinuteMs } from "../jawans/runs.ts";
 import { addCaller, thisCaller } from "./gate-caller.ts";
 import { currentRun, joinGate } from "./gate-owner.ts";
@@ -114,7 +116,8 @@ function startRunner(file: string, record: GateRecord): GateRecord {
  * `stallMinutes` left out: config/machine.json capacity.gateStallMinutes (default 30). `waitUntil` (epoch ms): a
  * checkout that differs from HEAD is waited on until then (untilExactHead) instead of refused at once. `files`: run on
  * the checkout's files as they are, uncommitted changes included (`bin/toli check` before a commit), keyed on their
- * tree (filesTree), instead of refusing a checkout that is not exactly HEAD.
+ * tree (filesTree), instead of refusing a checkout that is not exactly HEAD. `task`: the task the caller acts for
+ * (`--task`), whose own release train may start gates in its clone (releaseTrainIn; else TOLI_TASK).
  */
 export type GateRun = {
     project: string;
@@ -123,6 +126,7 @@ export type GateRun = {
     stallMinutes?: number | undefined;
     waitUntil?: number;
     files?: true;
+    task?: string | undefined;
     json: boolean;
 };
 
@@ -224,6 +228,14 @@ export async function runGate(input: GateRun): Promise<GateRecord> {
         provenPass(existing, input.project, tree, input.recipe) ||
         (existing !== null && existing.pid !== null && inProgress(existing.status) && pidAlive(existing.pid));
     if (!joinable) {
+        const train = releaseTrainIn(input.project, input.dir, input.task ?? null);
+        if (train !== null)
+            throw new ToliError(
+                `refusing to run the gate ${input.recipe} in ${input.dir}: ${input.project}'s release train ${train.id}` +
+                    `${train.task === null ? "" : ` (${train.task})`} works in this checkout, and a gate here would ` +
+                    "hold the train out of its own clone for hours; run it in the task's own worktree " +
+                    "(`--task <T-id>`), on another machine (`bin/toli delegate`), or once the train's run ended",
+            );
         const refusal = diskBeforeGate(say);
         if (refusal !== null)
             throw new ToliError(`refusing to run the gate ${input.recipe} in ${input.dir}: ${refusal}`);
