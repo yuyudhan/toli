@@ -171,11 +171,13 @@ toli itself never uses worktrees.
   `kept: <path>: N unlanded commits / M dirty files`, which goes at a later prune once it is landed or pushed, and
   clean.
 - After the worktrees, `workspace prune` deletes the clone's landed local branches of this machine's own: toli's task
-  branches (`toli/…` and the project's `--task-branch` pattern with this machine's name) and its
+  branches (`toli/<machine>/…` and the project's `--task-branch` pattern with this machine's name; the legacy
+  `toli/<id>-…`, or a pattern without `<machine>`, only for a task in this machine's own task list) and its
   `<project>/<machine>/…` work branches, never the project's main, working, base, landing or release branches nor
-  anyone else's. It fetches origin's default, base, working and landing branches (within the same 60 s), and a branch
-  goes only when origin's copy of one of them holds its content: its tip is an ancestor, or it has no merge commit
-  and every commit has an equivalent patch there (`git cherry` shows only `-`, as after a squash or rebase merge). It
+  another machine's. It fetches origin's default, base, working and landing branches (within the same 60 s), and a
+  branch goes only when origin's copy of one of them holds its content: its tip is an ancestor, or it has no merge
+  commit and every commit has an equivalent patch there (`git cherry` shows only `-`, as after a squash or rebase
+  merge). It
   keeps a branch checked out in the clone or in any worktree (with or without uncommitted changes), one a live task
   records, and one with a commit origin lacks. Each deleted branch is first saved as a verified bundle,
   `data/projects/<p>/branch-bundles/<branch, / as __>-<sha>.bundle`, holding only what origin's branch may lack;

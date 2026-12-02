@@ -1,8 +1,9 @@
 // Landed local branches of a project clone (T4579): after the task worktrees, `bin/toli workspace prune`
 // (workspace-command.ts) deletes this machine's own branches whose content origin's main or working branch already
-// holds, so they stop piling up and stop counting as unpushed work. Own branches: toli-made task branches (`toli/...`
-// and the project's `--task-branch` pattern for this machine) and the machine's own `<project>/<machine>/...` work
-// branches; never the project's main, working, base, landing or release branches. A branch goes only when its tip is
+// holds, so they stop piling up and stop counting as unpushed work. Own branches: this machine's toli-made task
+// branches (`toli/<machine>/...`, the project's `--task-branch` pattern, and the legacy `toli/<id>-...` only for a task
+// in this machine's own task list) and its own `<project>/<machine>/...` work branches; never another machine's, nor
+// the project's main, working, base, landing or release branches. A branch goes only when its tip is
 // an ancestor of origin's copy of one of those, or when it holds no merge commit and `git cherry` finds an equivalent
 // patch there for every one of its commits. Never one checked out in the clone or any worktree (dirty or clean), one
 // a live task records, or one with a commit origin lacks. Each deleted branch is first saved as a verified bundle under
@@ -15,7 +16,7 @@ import { checkoutDirty, git, isGitRepo } from "../core/git.ts";
 import { paths } from "../core/paths.ts";
 import { loadBacklog } from "../records/backlog.ts";
 import { originDefault, refExists } from "./base-branch.ts";
-import { branchPatternRegExp, escapeRegExp, isReleaseBranch } from "./commit-branch.ts";
+import { branchPatternRegExp, escapeRegExp, isReleaseBranch, PLAIN_TASK_BRANCH } from "./commit-branch.ts";
 import type { Project } from "./projects.ts";
 import { DEFAULT_TASK_BRANCH } from "./strategy.ts";
 import { gitWorktrees } from "./workspace.ts";
@@ -37,13 +38,29 @@ export function landingBranches(project: Project, clone: string): string[] {
     return [...new Set(names.filter((name): name is string => typeof name === "string" && name !== ""))];
 }
 
-/** Whether `branch` is one of this machine's own branches of the project that the prune may consider. */
-function ownBranch(project: Project, machine: string, branch: string, landing: readonly string[]): boolean {
+/** Captures a task id (`T12`) inside a task-branch pattern. */
+const TASK_ID = "([Tt]\\d+)";
+
+/**
+ * Whether `branch` is one of this machine's own branches of the project that the prune may consider: `toli/<machine>/…`
+ * and `<project>/<machine>/…` for this machine, the project's `--task-branch` pattern with this machine's name, and a
+ * branch without a machine in its name (the legacy `toli/<id>-<slug>`, a pattern with no `<machine>`) only when its
+ * task id is one of `ownTasks`, this machine's own tasks of the project. Another machine's branch is never one.
+ */
+function ownBranch(
+    project: Project,
+    machine: string,
+    branch: string,
+    landing: readonly string[],
+    ownTasks: ReadonlySet<string>,
+): boolean {
     if (landing.includes(branch) || isReleaseBranch(branch, project.releaseBranches)) return false;
-    if (branch.startsWith("toli/") || branch.startsWith(`${project.name}/${machine}/`)) return true;
-    const pattern = project.taskBranch ?? DEFAULT_TASK_BRANCH;
-    const parts = { project: escapeRegExp(project.name), machine: escapeRegExp(machine), id: "[^/]+", slug: ".+" };
-    return branchPatternRegExp(pattern, parts).test(branch);
+    if (branch.startsWith(`toli/${machine}/`) || branch.startsWith(`${project.name}/${machine}/`)) return true;
+    const parts = { project: escapeRegExp(project.name), machine: escapeRegExp(machine), id: TASK_ID, slug: ".+" };
+    return [project.taskBranch ?? DEFAULT_TASK_BRANCH, PLAIN_TASK_BRANCH].some((pattern) => {
+        const id = branchPatternRegExp(pattern, parts).exec(branch)?.[1];
+        return id !== undefined && (pattern.includes("<machine>") || ownTasks.has(id.toUpperCase()));
+    });
 }
 
 /** How `tip` landed on one of `targets` (origin refs), or null when it did not: the ref and a line saying how. */
@@ -145,16 +162,20 @@ export function pruneLandedBranches(project: Project, dryRun: boolean): PruneRes
     const machine = loadMachine().name;
     const worktrees = gitWorktrees(clone);
     const liveTasks = new Map<string, string>();
-    for (const task of loadBacklog().tasks)
-        if (task.project === project.name && LIVE.includes(task.status) && task.workspace?.branch)
+    const ownTasks = new Set<string>();
+    for (const task of loadBacklog().tasks) {
+        if (task.project !== project.name) continue;
+        ownTasks.add(task.id.toUpperCase());
+        if (LIVE.includes(task.status) && task.workspace?.branch)
             liveTasks.set(task.workspace.branch, `task ${task.id} is ${task.status}`);
+    }
     const refs = git(clone, ["for-each-ref", "--format=%(refname:lstrip=2)%09%(objectname)", "refs/heads"]);
     if (refs.code !== 0)
         return [pruneResult("kept", project.name, "branches", `git for-each-ref failed: ${refs.stderr.trim()}`)];
     const results: PruneResult[] = [];
     for (const line of refs.stdout.split("\n")) {
         const [branch = "", tip = ""] = line.split("\t");
-        if (branch === "" || !ownBranch(project, machine, branch, landing)) continue;
+        if (branch === "" || !ownBranch(project, machine, branch, landing, ownTasks)) continue;
         const id = `branch ${branch}`;
         const holder = worktrees.find((worktree) => worktree.branch === branch);
         if (holder !== undefined) {

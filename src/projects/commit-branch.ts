@@ -15,7 +15,7 @@ import { requireTaskBranch } from "./task-branch.ts";
 import { workDir } from "./workspace.ts";
 
 /** The task-branch shape toli has always recognised besides the project's own pattern. */
-const PLAIN_TASK_BRANCH = "toli/<id>-<slug>";
+export const PLAIN_TASK_BRANCH = "toli/<id>-<slug>";
 
 export const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 

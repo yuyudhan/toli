@@ -44,9 +44,15 @@ describe("landed branch prune", () => {
         const worktree = join(box.root, "elsewhere", "wt");
         box.git(clone, ["worktree", "add", "--quiet", "-b", "toli/m1/T14-dirty", worktree, "main"]);
         writeFileSync(join(worktree, "wip.txt"), "wip\n");
-        // Landed, but not this machine's own: another machine's work branch and a hand-made one.
+        // Landed, but not this machine's own: other machines' branches (toli-made too), a legacy `toli/T<n>-…` branch
+        // of a task this machine has no record of, and a hand-made one.
         box.git(clone, ["branch", "app/m2/T15-elsewhere", "main"]);
+        box.git(clone, ["branch", "toli/m2/T1-x", "main"]);
+        box.git(clone, ["branch", "toli/T99-unknown", "main"]);
         box.git(clone, ["branch", "feature/by-hand", "main"]);
+        // Landed legacy `toli/T<n>-…` branch of one of this machine's own tasks.
+        box.ok(["task", "add", "app", "Legacy"]);
+        box.git(clone, ["branch", "toli/T1-legacy", "main"]);
         // Landed and checked out in the clone itself.
         box.git(clone, ["switch", "--quiet", "-c", "toli/m1/T13-here"]);
 
@@ -71,16 +77,21 @@ describe("landed branch prune", () => {
             /kept\tapp\tbranch toli\/m1\/T14-dirty\tchecked out in [^\t\n]+ with uncommitted changes/,
         );
         expect(pruned).not.toContain("T15-elsewhere");
+        expect(pruned).not.toContain("toli/m2/T1-x");
+        expect(pruned).not.toContain("toli/T99-unknown");
         expect(pruned).not.toContain("feature/by-hand");
+        expect(pruned).toContain("deleted\tapp\tbranch toli/T1-legacy\tancestor of origin/main");
         expect(branchExists(box, clone, "toli/m1/T10-ancestor")).toBe(false);
         expect(branchExists(box, clone, "app/m1/T11-patch")).toBe(false);
-        for (const kept of ["toli/m1/T12-open", "toli/m1/T13-here", "toli/m1/T14-dirty", "app/m2/T15-elsewhere"])
-            expect(branchExists(box, clone, kept)).toBe(true);
+        const kept = ["toli/m1/T12-open", "toli/m1/T13-here", "toli/m1/T14-dirty", "app/m2/T15-elsewhere"];
+        for (const branch of [...kept, "toli/m2/T1-x", "toli/T99-unknown"])
+            expect(branchExists(box, clone, branch)).toBe(true);
         expect(existsSync(join(worktree, "wip.txt"))).toBe(true);
 
         // Each bundle restores its branch at the deleted tip.
         expect(readdirSync(bundles).sort()).toEqual([
             `app__m1__T11-patch-${patch}.bundle`,
+            expect.stringMatching(/^toli__T1-legacy-[0-9a-f]{40}\.bundle$/),
             `toli__m1__T10-ancestor-${ancestor}.bundle`,
         ]);
         for (const [branch, sha] of [
