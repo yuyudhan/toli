@@ -8,7 +8,7 @@ import { currentBranch, git, gitOk } from "../core/git.ts";
 import { addressName } from "../core/persona.ts";
 import { run, ToliError } from "../core/util.ts";
 import { loadBacklog, type Task, type TaskWorkspace } from "../records/backlog.ts";
-import { refExists } from "./base-branch.ts";
+import { namesTask, refExists } from "./base-branch.ts";
 import type { Project } from "./projects.ts";
 import { DEFAULT_TASK_BRANCH } from "./strategy.ts";
 
@@ -116,11 +116,6 @@ export function followBranch(
     if (renamedFrom(dir, head, recorded)) return { branch: head, how: "renamed", why: null };
     const why = notRecut(dir, head, recorded, base);
     return why === null ? { branch: head, how: "re-cut", why: null } : stay(why);
-}
-
-/** Whether `branch` names task `id` as a whole token (`shop/m1/T375-e2e`, `t375`, never `T3750`). */
-export function namesTask(branch: string, id: string): boolean {
-    return new RegExp(`(^|[^a-z0-9])${id}($|[^0-9])`, "i").test(branch);
 }
 
 /**

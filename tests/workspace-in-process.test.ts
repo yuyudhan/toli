@@ -166,19 +166,20 @@ describe("workspace in process", () => {
         });
     });
 
-    test("cuts task branches from origin's fetched default branch, never the clone's checked-out branch", () => {
+    test("cuts task branches from origin's fetched default branch while the clone is on a task's own branch", () => {
         const box = coordinator();
         const clone = withProject(box, "app");
         const set = commandIn(box.root, projectSetCommand);
         const task = commandIn(box.root, taskCommand);
         const workspace = commandIn(box.root, workspaceCommand);
         set(["app", "--workspace", "worktree-per-task"]);
-        // The clone sits on a nightly branch of its own, with no record of origin's HEAD.
-        box.git(clone, ["switch", "-c", "nightly"]);
-        writeFileSync(join(clone, "nightly.txt"), "nightly\n");
-        box.git(clone, ["add", "nightly.txt"]);
-        box.git(clone, ["commit", "-m", "nightly work"]);
-        box.git(clone, ["push", "origin", "nightly"]);
+        // The clone sits on an earlier task's branch, with no record of origin's HEAD.
+        task(["add", "app", "Old fix"]);
+        box.git(clone, ["switch", "-c", "fix/T1-old-fix"]);
+        writeFileSync(join(clone, "fix.txt"), "fix\n");
+        box.git(clone, ["add", "fix.txt"]);
+        box.git(clone, ["commit", "-m", "old fix"]);
+        box.git(clone, ["push", "origin", "fix/T1-old-fix"]);
         box.git(clone, ["remote", "set-head", "origin", "--delete"]);
         // Origin's main moves on after this clone last fetched it.
         const other = join(box.root, "other");
@@ -190,16 +191,16 @@ describe("workspace in process", () => {
         const originMain = box.git(other, ["rev-parse", "HEAD"]);
 
         task(["add", "app", "Build API"]);
-        expect(JSON.parse(workspace(["prepare", "T1", "--json"]))).toMatchObject({ base: "main" });
-        const worktree = join(box.root, "projects", ".worktrees", "app", "T1");
+        expect(JSON.parse(workspace(["prepare", "T2", "--json"]))).toMatchObject({ base: "main" });
+        const worktree = join(box.root, "projects", ".worktrees", "app", "T2");
         expect(box.git(worktree, ["rev-parse", "HEAD"])).toBe(originMain);
 
         // Without origin's HEAD it falls back to origin's main, here as last fetched (origin unreachable).
         box.git(clone, ["remote", "set-head", "origin", "--delete"]);
         box.git(clone, ["remote", "set-url", "origin", join(box.root, "gone.git")]);
         task(["add", "app", "Draft docs"]);
-        expect(JSON.parse(workspace(["prepare", "T2", "--json"]))).toMatchObject({ base: "main" });
-        expect(box.git(join(box.root, "projects", ".worktrees", "app", "T2"), ["rev-parse", "HEAD"])).toBe(originMain);
+        expect(JSON.parse(workspace(["prepare", "T3", "--json"]))).toMatchObject({ base: "main" });
+        expect(box.git(join(box.root, "projects", ".worktrees", "app", "T3"), ["rev-parse", "HEAD"])).toBe(originMain);
     });
 
     test("holdersText names each holder's status and branch", () => {

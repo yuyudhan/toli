@@ -20,6 +20,13 @@ queues`, `fleet check`, `pick`, `delegate` and the digest no longer probe a pair
 
 ### Fixed
 
+- `bin/toli workspace prepare` (and `spawn --task`) starts a task branch or worktree from the project's working branch
+  as this clone has it when it is at or ahead of origin's copy, so a catch-up merged here and not pushed yet is no
+  longer left out; origin's copy only when the local branch is missing or strictly behind it, and the local branch
+  with a warning naming both shas when the two have diverged. A project with no `--branch` or `--base-branch` starts
+  tasks from the branch its clone is checked out on (unless that is a task's own branch) instead of origin's default
+  branch (docs/projects.md "Workspace strategy", T768).
+
 - toli's cargo shim no longer loops through a wrapper that calls it back (T467). A throwaway `cargo` wrapper first on
   PATH that exec'd `bin/shims/cargo` became the shim's "real" cargo, so `cargo build` looped shim -> `build-slot` ->
   wrapper -> shim, spawning processes for an hour at load 511 with 15 of 15 GB RAM used, and rustc never ran. The shim

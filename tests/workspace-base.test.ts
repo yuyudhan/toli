@@ -63,6 +63,83 @@ describe("task workspaces across machines", () => {
     });
 });
 
+// T768: a task starts from the project's working branch as this clone has it, unless origin's copy is strictly ahead.
+describe("the ref a task branch starts from", () => {
+    /** Commit `file` in `dir` and return the new HEAD. */
+    function commit(box: Sandbox, dir: string, file: string): string {
+        writeFileSync(join(dir, file), `${file}\n`);
+        box.git(dir, ["add", file]);
+        box.git(dir, ["commit", "--quiet", "-m", file]);
+        return box.git(dir, ["rev-parse", "HEAD"]);
+    }
+
+    /** A second clone of the project's origin that pushes `file` to origin's `branch`; returns the pushed sha. */
+    function pushElsewhere(box: Sandbox, clone: string, branch: string, file: string): string {
+        const other = join(box.root, "other");
+        if (!existsSync(other))
+            box.git(box.root, ["clone", "--quiet", box.git(clone, ["remote", "get-url", "origin"]), other]);
+        box.git(other, ["switch", "--quiet", "-C", branch, "origin/main"]);
+        const sha = commit(box, other, file);
+        box.git(other, ["push", "--quiet", "origin", `HEAD:${branch}`]);
+        return sha;
+    }
+
+    const worktreeHead = (box: Sandbox): string =>
+        box.git(join(box.root, "projects", ".worktrees", "app", "T1"), ["rev-parse", "HEAD"]);
+
+    test("local ahead of origin: the worktree starts at the local branch", () => {
+        const { box, clone } = project("worktree-per-task", "Build API");
+        box.ok(["project", "set", "app", "--branch", "main"]);
+        const local = commit(box, clone, "caught-up.txt");
+        const run = box.toli(["workspace", "prepare", "T1"]);
+        expect(run.code).toBe(0);
+        expect(worktreeHead(box)).toBe(local);
+        expect(run.stderr).not.toContain("diverged");
+    });
+
+    test("local missing: the worktree starts at origin's branch", () => {
+        const { box, clone } = project("worktree-per-task", "Build API");
+        box.ok(["project", "set", "app", "--base-branch", "nightly"]);
+        const pushed = pushElsewhere(box, clone, "nightly", "nightly.txt");
+        expect(box.git(clone, ["branch", "--list", "nightly"])).toBe("");
+        expect(box.ok(["workspace", "prepare", "T1"])).toContain("from nightly");
+        expect(worktreeHead(box)).toBe(pushed);
+    });
+
+    test("local behind origin: the worktree starts at origin's branch", () => {
+        const { box, clone } = project("worktree-per-task", "Build API");
+        box.ok(["project", "set", "app", "--branch", "main"]);
+        const pushed = pushElsewhere(box, clone, "main", "fleet.txt");
+        const run = box.toli(["workspace", "prepare", "T1"]);
+        expect(run.code).toBe(0);
+        expect(worktreeHead(box)).toBe(pushed);
+        expect(run.stderr).not.toContain("diverged");
+    });
+
+    test("diverged: the worktree starts at the local branch, with a warning naming both shas", () => {
+        const { box, clone } = project("worktree-per-task", "Build API");
+        box.ok(["project", "set", "app", "--branch", "main"]);
+        const local = commit(box, clone, "local.txt");
+        const pushed = pushElsewhere(box, clone, "main", "fleet.txt");
+        const run = box.toli(["workspace", "prepare", "T1"]);
+        expect(run.code).toBe(0);
+        expect(worktreeHead(box)).toBe(local);
+        expect(run.stderr).toContain(
+            `warning: main ${local.slice(0, 12)} and origin/main ${pushed.slice(0, 12)} have diverged in ${clone}`,
+        );
+    });
+
+    test("no fixed branch: the worktree starts at the clone's checked-out branch, not origin's default", () => {
+        const { box, clone } = project("worktree-per-task", "Build API");
+        box.git(clone, ["switch", "--quiet", "-c", "nightly"]);
+        commit(box, clone, "nightly.txt");
+        box.git(clone, ["push", "--quiet", "origin", "nightly"]);
+        const local = commit(box, clone, "caught-up.txt");
+        expect(JSON.parse(box.ok(["workspace", "prepare", "T1", "--json"]))).toMatchObject({ base: "nightly" });
+        expect(worktreeHead(box)).toBe(local);
+    });
+});
+
 // T1804: a task prepared while its project was briefly toggled to another strategy keeps that record; `--reset`
 // re-derives it from the current strategy when the recorded workspace holds none of the task's own work.
 describe("workspace prepare --reset", () => {

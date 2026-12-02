@@ -20,12 +20,12 @@ import { paths } from "../core/paths.ts";
 import { addressName } from "../core/persona.ts";
 import { ToliError, warn, withLock } from "../core/util.ts";
 import { loadBacklog, type Task, type TaskWorkspace, updateTask } from "../records/backlog.ts";
-import { baseBranch, baseRef, refExists } from "./base-branch.ts";
+import { baseBranch, baseRef, namesTask, refExists } from "./base-branch.ts";
 import { isBuiltinProject } from "./builtin.ts";
 import { excludeFromIndexing } from "./indexing.ts";
 import { findProject, type Project, projectCloneDir } from "./projects.ts";
 import { perTask } from "./strategy.ts";
-import { type FollowedBranch, followBranch, followMovedWorktree, namesTask, taskBranch } from "./task-branch.ts";
+import { type FollowedBranch, followBranch, followMovedWorktree, taskBranch } from "./task-branch.ts";
 import { LIVE, refuseWhileToggled } from "./workspace-toggle.ts";
 
 /** `git status --porcelain` of a checkout: "" when clean. */

@@ -1,20 +1,35 @@
 // The base a per-task strategy's task branches start from (src/projects/workspace.ts): which branch, and which ref of
-// it, fetched from origin first (docs/projects.md "Workspace strategy").
-import { git } from "../core/git.ts";
+// it, the local branch or origin's copy fetched first (docs/projects.md "Workspace strategy").
+import { currentBranch, git, resolveSha } from "../core/git.ts";
 import { ToliError, warn } from "../core/util.ts";
+import { loadBacklog } from "../records/backlog.ts";
 import type { Project } from "./projects.ts";
 
 export function refExists(dir: string, ref: string): boolean {
     return git(dir, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).code === 0;
 }
 
+/** Whether `branch` names task `id` as a whole token (`shop/m1/T375-e2e`, `t375`, never `T3750`). */
+export function namesTask(branch: string, id: string): boolean {
+    return new RegExp(`(^|[^a-z0-9])${id}($|[^0-9])`, "i").test(branch);
+}
+
 /**
- * The branch task branches start from and PR/MRs target: the project's `baseBranch`, else its `branch`, else origin's
- * default branch. Never the branch the clone happens to be checked out on.
+ * The branch task branches start from and PR/MRs target: the project's `baseBranch`, else its `branch`, else the
+ * branch the clone is checked out on, unless that is a task's own branch (one a task records or one naming a task of
+ * the project), else origin's default branch.
  */
 export function baseBranch(project: Project, clone: string): string {
     if (project.baseBranch) return project.baseBranch;
     if (project.branch) return project.branch;
+    const head = currentBranch(clone);
+    if (
+        head !== null &&
+        !loadBacklog().tasks.some(
+            (task) => task.project === project.name && (task.workspace?.branch === head || namesTask(head, task.id)),
+        )
+    )
+        return head;
     const base = originDefault(clone);
     if (base !== null) return base;
     throw new ToliError(
@@ -38,9 +53,9 @@ export function originDefault(clone: string): string | null {
 }
 
 /**
- * Start point for a new task branch: origin's base branch, fetched first, so a task starts from what the fleet has
- * pushed even when this clone's own base branch is behind; the local base branch only when origin has none (no
- * remote, offline before its first fetch).
+ * Start point for a new task branch, after fetching origin's base: the local base branch when it is at or ahead of
+ * origin's copy (a local catch-up merge not pushed yet counts), origin's copy when the local branch is missing or
+ * strictly behind it, and the local branch with a warning when the two have diverged.
  */
 export function baseRef(clone: string, base: string): string {
     const fetched = git(clone, ["fetch", "--quiet", "origin", `+refs/heads/${base}:refs/remotes/origin/${base}`]);
@@ -48,10 +63,21 @@ export function baseRef(clone: string, base: string): string {
         warn(
             `warning: git fetch origin ${base} failed in ${clone} (${(fetched.stderr || fetched.stdout).trim()}); the task branch starts from the last fetched base`,
         );
-    if (refExists(clone, `refs/remotes/origin/${base}`)) return `refs/remotes/origin/${base}`;
-    if (refExists(clone, `refs/heads/${base}`)) {
+    const localRef = `refs/heads/${base}`;
+    const remoteRef = `refs/remotes/origin/${base}`;
+    const local = resolveSha(clone, localRef);
+    const remote = resolveSha(clone, remoteRef);
+    if (local === null && remote === null)
+        throw new ToliError(`base branch ${base} exists neither locally nor on origin in ${clone}`);
+    if (remote === null) {
         warn(`warning: origin has no ${base} in ${clone}; the task branch starts from the local ${base}`);
-        return `refs/heads/${base}`;
+        return localRef;
     }
-    throw new ToliError(`base branch ${base} exists neither locally nor on origin in ${clone}`);
+    if (local === null) return remoteRef;
+    if (git(clone, ["merge-base", "--is-ancestor", remote, local]).code === 0) return localRef;
+    if (git(clone, ["merge-base", "--is-ancestor", local, remote]).code === 0) return remoteRef;
+    warn(
+        `warning: ${base} ${local.slice(0, 12)} and origin/${base} ${remote.slice(0, 12)} have diverged in ${clone}; the task branch starts from the local ${base}`,
+    );
+    return localRef;
 }
