@@ -46,7 +46,11 @@ ${Object.values(SPECS)
   esac
 fi
 before=$(tmux capture-pane -p -t "$id" | cksum)
-submit_text "$id" "$key" "$text" "$deadline" || echo "@@pending"
+submit_text "$id" "$key" "$text" "$deadline"
+case $? in
+  1) echo "@@pending" ;;
+  2) echo "@@shell $name: the shell $(pane_shell "$id") is in front of $harness, so nothing was sent"; exit 0 ;;
+esac
 echo "@@sent $name"
 sleep 2
 tmux capture-pane -p -t "$id" | tr -s ' ' | tr -d '\\n' | grep -F -q "$(printf '%s' "$probe" | tr -s ' ')" && echo "@@seen"
@@ -59,6 +63,7 @@ type SayOutcome =
     | "received"
     | "typed, not submitted"
     | "typed, not confirmed"
+    | "harness not running"
     | "no lead in tmux"
     | "skipped"
     | "unreachable";
@@ -83,6 +88,8 @@ export function sayResult(outcome: ScriptOutcome): SayResult {
     const sent = outcome.sections.find((entry) => entry.name === "sent");
     const skip = outcome.sections.find((entry) => entry.name === "skip");
     if (skip !== undefined) return result(outcome.machine, "skipped", skip.arg);
+    const shell = outcome.sections.find((entry) => entry.name === "shell");
+    if (shell !== undefined) return result(outcome.machine, "harness not running", shell.arg);
     if (sent === undefined) return result(outcome.machine, "no lead in tmux", "no ready harness pane in the toli root");
     const screen =
         (section(outcome.sections, "screen") ?? "")

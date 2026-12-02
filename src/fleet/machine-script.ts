@@ -185,18 +185,33 @@ lead_panes() {
 /**
  * Shell functions for typing into a harness in tmux (`fleet say`, `fleet start`), after LEAD_PANES_SH:
  *
+ * `pane_shell <pane>`: prints the shell in front of the pane (its `pane_current_command`, a login shell's leading `-`
+ * dropped) and succeeds when the pane's foreground process is a shell: no harness runs there (it exited, e.g. omp
+ * could not reach its sign-in service at boot, T4600), and every key typed would go to that shell.
+ *
  * `harness_drawn <pane> <binary>`: whether the harness has drawn its status bar (a `────────` line) below the
  * shell's echo of the command line that started it. A powerline prompt draws such a line too, and keys typed while
  * only the prompt shows go to the shell's line buffer and land unsent in the harness's editor (T2086). With no such
  * echo on screen (scrolled off, or started as `omp -c`), only the harness's own bottom counts: its `drawnInput` line
- * last, right under a bar line that is no two-line prompt's `╭─` top; never a bar line anywhere in the pane.
+ * last, right under a bar line that is no two-line prompt's `╭─` top; never a bar line anywhere in the pane. Never
+ * while a shell is in front: a harness that exited leaves its echo, then the next prompt's bar below it (T4600).
  *
  * `submit_text <pane> <key> <text> <deadline>`: type the text, then press the submit key until the text has left the
- * input at the bottom of the pane, every 3 s until `<deadline>` (epoch seconds); fails when it is still there. omp
- * draws its bar before it takes a message, so on a slow start the first press leaves the text in its editor (T2086).
+ * input at the bottom of the pane, every 3 s until `<deadline>` (epoch seconds); fails (1) when it is still there.
+ * omp draws its bar before it takes a message, so on a slow start the first press leaves the text in its editor
+ * (T2086). Before every key it checks the pane, and stops (2) once a shell is in front (T4600).
  */
 export const TYPE_INTO_LEAD_SH = `
+pane_shell() {
+  front=$(tmux display -p -t "$1" '#{pane_current_command}' 2>/dev/null)
+  front=\${front#-}
+  case "$front" in
+    sh|ash|bash|dash|zsh|fish|ksh|mksh|csh|tcsh) printf '%s' "$front" ;;
+    *) return 1 ;;
+  esac
+}
 harness_drawn() {
+  pane_shell "$1" >/dev/null && return 1
   case "$2" in
 ${Object.values(SPECS)
     .map((spec) => `    ${shellQuote(spec.binary)}) input=${shellQuote(spec.drawnInput ?? "")} ;;`)
@@ -212,10 +227,12 @@ ${Object.values(SPECS)
     }'
 }
 submit_text() {
+  pane_shell "$1" >/dev/null && return 2
   tmux send-keys -t "$1" -l "$3"
   sleep 1
   end=$(printf '%s' "$3" | tr -d ' \\n' | tail -c 8)
   while :; do
+    pane_shell "$1" >/dev/null && return 2
     tmux send-keys -t "$1" "$2"
     sleep 3
     tmux capture-pane -p -t "$1" | grep -v '^[[:space:]]*$' | tail -n 1 | tr -d ' ' | grep -F -q -- "$end" || return 0

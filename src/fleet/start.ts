@@ -6,6 +6,8 @@
 // submitted with the harness's submit key (SPECS submitKey; omp: Ctrl+S, never Enter, T1960, T2086; `--key`
 // overrides) once the harness has drawn its status bar: a bar line below the shell's echo of the harness command,
 // since a powerline prompt draws one too and keys typed before the harness is up land unsent in its editor (T2086).
+// A harness that exits back to the shell (omp could not reach its sign-in service at boot) gets nothing typed: that
+// machine's line says the shell is in front (T4600).
 // The HTTPS peer listener is the lead service's (src/peer/supervise.ts ensureListener): a second supervisor fights it
 // for the listener lock (T1946).
 import { Args } from "../core/args.ts";
@@ -57,21 +59,26 @@ else
   ready=0
   for _ in $(seq 1 45); do
     sleep 2
+    pane_shell "$target" >/dev/null && break
     harness_drawn "$target" ${shellQuote(SPECS[options.harness].binary)} && ready=$((ready + 1))
     [ "$ready" -ge 2 ] && break
   done
-  if [ "$ready" -lt 2 ]; then
+  shell=$(pane_shell "$target")
+  if [ -n "$shell" ]; then
+    echo "@@failed ${SPECS[options.harness].binary} is not running in $target: the shell $shell is in front, so nothing was typed"
+  elif [ "$ready" -lt 2 ]; then
     echo "@@failed ${SPECS[options.harness].binary} drew no status bar in 90 s in $target"
   else
     ${
         options.message === null
             ? `echo "@@started $target"`
             : `sleep 3
-    if submit_text "$target" ${shellQuote(options.key ?? SPECS[options.harness].submitKey)} ${shellQuote(options.message)} $(( $(date +%s) + ${SUBMIT_SECONDS} )); then
-      echo "@@started $target"
-    else
-      echo "@@failed started in $target, but the first message still sits in its input after ${SUBMIT_SECONDS} s"
-    fi`
+    submit_text "$target" ${shellQuote(options.key ?? SPECS[options.harness].submitKey)} ${shellQuote(options.message)} $(( $(date +%s) + ${SUBMIT_SECONDS} ))
+    case $? in
+      0) echo "@@started $target" ;;
+      2) echo "@@failed ${SPECS[options.harness].binary} exited in $target: the shell $(pane_shell "$target") is in front, so the first message was not sent" ;;
+      *) echo "@@failed started in $target, but the first message still sits in its input after ${SUBMIT_SECONDS} s" ;;
+    esac`
     }
   fi
 fi`;
