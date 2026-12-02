@@ -28,6 +28,7 @@ describe("wiping a target between build steps", () => {
             cargos: () => machine.cargos,
             buildTools: () => machine.buildTools,
             builds: () => [],
+            slots: () => [],
         };
     }
 

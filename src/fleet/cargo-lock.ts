@@ -126,7 +126,7 @@ function useBesideLocks(target: string, probes: UseProbes): string | null {
     return (
         cargoRunsIn(dirname(target), probes.cargos) ??
         liveBuildUse(target, probes.builds()) ??
-        targetUse(target, probes.processes, probes.buildTools) ??
+        targetUse(target, probes.processes, probes.buildTools, probes.slots) ??
         openIn(target, probes)
     );
 }

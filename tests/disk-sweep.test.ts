@@ -20,6 +20,7 @@ function machine(...processes: ProcessUse[]): UseProbes {
         cargos: () => [],
         buildTools: () => [],
         builds: () => [],
+        slots: () => [],
     };
 }
 

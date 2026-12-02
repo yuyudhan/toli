@@ -214,7 +214,13 @@ it`; a done or dropped task's old jawan tag holds nothing, since that subagent l
     machine's own build tools (`capacity.diskBuildTools`, below) working in, above, or naming that workspace; when a
     cargo process (`cargo`, `cargo-clippy`, `cargo-nextest`, ...) runs in the folder holding the target (`cargo test`
     drops its locks before it runs the test binaries one after
-    another); or when any process holds a file under it open. A process table it cannot read counts as in use. A
+    another); or when any process holds a file under it open. A build tool whose working directory cannot be read
+    (Linux hides `/proc/<pid>/cwd` of a process whose group differs from the keeper's) is placed where it was started:
+    its own or its nearest ancestor's `--cwd` argument (a relative one taken from where that ancestor's parent runs),
+    or the readable working directory of its nearest such ancestor, else the folder a heavy-build slot held by it or
+    an ancestor builds in; it uses the target when that folder is in, above or on the workspace, or its command line
+    could run from the target (as for an uninspected process, below). Only one that cannot be placed anywhere but `/`
+    or the home folder counts as using every target. A process table it cannot read counts as in use. A
     process of the user's that cannot be inspected (lsof leaves out one caught mid-exec; Linux hides the files of one
     that is not dumpable, such as `systemd --user`, or one in a container) counts as in use only when its command
     line could run from the target: the command line names the target or its workspace, or its program is a file in
