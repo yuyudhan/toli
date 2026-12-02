@@ -10,6 +10,7 @@ import { fullText } from "./full.ts";
 import { outsideBuildText } from "./outside-builds.ts";
 import {
     briefHash,
+    buildMemoryReason,
     busyCloneReason,
     duplicateOf,
     duplicateText,
@@ -79,10 +80,11 @@ export type PickResult = {
 };
 
 /**
- * What one unit of work needs from a machine: its project (and whether its git URL is known here), its shape, and
- * whether it is verify work (`delegate --verify`), which a machine verify-only for the project takes.
+ * What one unit of work needs from a machine: its project (and whether its git URL is known here), its shape, whether
+ * it is verify work (`delegate --verify`), which a machine verify-only for the project takes, and the MB one build of
+ * the project needs (`project set --build-memory`; absent: none declared, or left out by `pick --force`).
  */
-export type Work = { name: string; urlKnown: boolean; shape?: Shape; verify?: boolean };
+export type Work = { name: string; urlKnown: boolean; shape?: Shape; verify?: boolean; buildMemoryMB?: number };
 
 /** Why a machine that marked `project` verify-only gets no ship work for it (pick, delegate, the balancing offers). */
 export function verifyOnlyText(project: string): string {
@@ -109,8 +111,9 @@ export function declines(resources: Resources, project: string): boolean {
  * that applies, in this order: its lead said it is full (`lead full`); with a project, it declined it (`lead
  * decline`, whatever the shape); for ship work (builds and verifies) it is a release rail (`lead rail`) for every
  * project or the project; with a project, it marked it verify-only (ship work that is not verify work), it has no
- * clone and the project's URL is not known here, or a live jawan holds its branch-per-task clone; then its free
- * memory under its own floor or free disk under its own emergency level (src/fleet/placement.ts). `pick` and
+ * clone and the project's URL is not known here, or a live jawan holds its branch-per-task clone, or its RAM less its
+ * memory floor cannot fit one build of the project (`buildMemoryMB`); then its free memory under its own floor or free
+ * disk under its own emergency level (src/fleet/placement.ts). `pick` and
  * `delegate` both ask; `delegate` passes `rail: false` because it sends to a rail with a warning, never a refusal.
  */
 export function refusalOf(resources: Resources, project?: Work, checks: { rail?: boolean } = {}): string | null {
@@ -132,6 +135,10 @@ export function refusalOf(resources: Resources, project?: Work, checks: { rail?:
             return `no clone of ${project.name}, and its git URL is not registered here`;
         const busy = busyCloneReason(resources, project.name);
         if (busy !== null) return busy;
+        if (project.buildMemoryMB !== undefined) {
+            const memory = buildMemoryReason(resources, project.name, project.buildMemoryMB);
+            if (memory !== null) return memory;
+        }
     }
     return thresholdReason(resources);
 }
@@ -190,10 +197,20 @@ export function rankMachines(entries: FleetEntry[], project?: Work): PickResult 
     };
 }
 
-/** The Work of project `name`, its URL looked up in this machine's registry (`pick`, `delegate`). */
+/**
+ * The Work of project `name`, its URL and build memory need looked up in this machine's registry (`pick`,
+ * `delegate`).
+ */
 export function workOf(name: string, shape: Shape, verify: boolean): Work {
     const known = loadProjects().find((entry) => entry.name === name);
-    return { name, urlKnown: Boolean(known?.url), shape, verify };
+    const need = known?.buildMemoryMB;
+    return {
+        name,
+        urlKnown: Boolean(known?.url),
+        shape,
+        verify,
+        ...(need === undefined ? {} : { buildMemoryMB: need }),
+    };
 }
 
 /**
@@ -223,6 +240,7 @@ function noCandidateText(pick: PickResult): string {
  * machine; exit 2 with each machine's reasons when none qualifies. With a title or brief, work another machine already
  * has open (the same ticket key or brief, src/fleet/placement.ts) or a ticket a machine's release ledger holds
  * (src/fleet/ledger.ts) is not placed again: exit 2 naming that machine and task or ledger entry, unless `--force`.
+ * `--force` also places the project's work on a machine that cannot fit its build memory need.
  */
 export async function pickCommand(argv: string[]): Promise<number> {
     const args = new Args(argv, {
@@ -239,7 +257,9 @@ export async function pickCommand(argv: string[]): Promise<number> {
     if (briefFile !== undefined && !existsSync(briefFile)) throw new ToliError(`no brief at ${briefFile}`);
     const brief = briefFile === undefined ? null : readFileSync(briefFile, "utf8");
     const entries = await fleetStatus();
-    const pick = rankMachines(entries, project === undefined ? undefined : workOf(project, shape, verify));
+    const work = project === undefined ? undefined : workOf(project, shape, verify);
+    if (work !== undefined && args.bool("force")) delete work.buildMemoryMB;
+    const pick = rankMachines(entries, work);
     const placing: Placing = {
         project: project ?? DEFAULT_PROJECT,
         shape,

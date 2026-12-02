@@ -63,8 +63,8 @@ the reason on stderr, 2 an unknown command or, for `pick`, no machine reachable 
     project set <name> [--mode <m>] [--branch <b>|none] [--base-branch <b>|none] [--task-branch <pattern>|none] [--release-branches <glob>[,<glob>...]|none]
                 [--forge github|gitlab|bitbucket|none] [--forge-host <h>|none] [--workspace same-branch|branch-per-task|worktree-per-task] [--standing-push yes|no]
                 [--standing-pr yes|no] [--live-stack yes|no] [--role full|verify-only] [--release-priority yes|no] [--slot-at-heavy-step yes|no]
-                [--hook-timeout <seconds>|none|default] [--check <command>|none] [--catch-up yes|no|default] [--catch-up-checks <command>|none] [--catch-up-push yes|no]
-                [--catch-up-trailer '<Key>: <text>'|none] [--pause-during-builds <names>|none] [--stop-during-builds <names>|none]
+                [--hook-timeout <seconds>|none|default] [--build-memory <MB>|none] [--check <command>|none] [--catch-up yes|no|default] [--catch-up-checks <command>|none]
+                [--catch-up-push yes|no] [--catch-up-trailer '<Key>: <text>'|none] [--pause-during-builds <names>|none] [--stop-during-builds <names>|none]
                 [--integration-branch <b>|none] [--rail <machine>|none] [--pr-only yes|no] [--keep]
     project set --all --workspace <strategy> [--keep]
     project drop <name> [--delete-clone] [--delete-data] | import [--dir projects]
@@ -86,7 +86,11 @@ the reason on stderr, 2 an unknown command or, for `pick`, no machine reachable 
   heavy step and hold one from there to their end ([fleet.md](fleet.md#heavy-build-slots)).
   `--hook-timeout <seconds>|none|default` sets how long each of the
   project's commit hooks may run under `bin/toli commit` (`none`: no limit; `default`: back to the machine's
-  `capacity.commitHookTimeoutSeconds`, 300 s when unset; [projects.md](projects.md#git-hooks)). `--check "<command>"`
+  `capacity.commitHookTimeoutSeconds`, 300 s when unset; [projects.md](projects.md#git-hooks)). `--build-memory <MB>`
+  declares the memory one heavy build of the project needs, for a project whose single compile unit outgrows a
+  machine's `capacity.buildMemoryMax`: its builds' slots get it instead of the cap, a machine that cannot give it
+  refuses them up front, and `pick`/`delegate` pass such machines over (`none` clears it;
+  [projects.md](projects.md#build-memory)). `--check "<command>"`
   declares the project's build check, the command that proves it builds (`none` clears it;
   [projects.md](projects.md#build-check)). `--catch-up no` stops
   the release catch-up for the project on this machine (`default`: on again), and `--catch-up-checks "<command>"` names

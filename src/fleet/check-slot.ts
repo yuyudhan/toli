@@ -29,6 +29,7 @@ import {
 import { idleWatch, sampleIdle } from "./idle-slots.ts";
 import { pauseLiveStacks, resumeLiveStacks, whileStackInUse } from "./live-stack-pause.ts";
 import { processTable, treeRunning } from "./outside-builds.ts";
+import { projectAt } from "./release-priority.ts";
 import { capacityWhileWaiting } from "./slot-capacity.ts";
 import { pauseDevStacks } from "./stack-pause.ts";
 
@@ -122,7 +123,7 @@ async function withSlotAtHeavyStep<T>(
     const lock = flock();
     if (lock === null || enclosingSlot() !== null || liveStackProjectAt(cwd) !== null)
         return await withBuildSlot(cwd, stackUser, body);
-    const { memoryMaxMB } = slotSizing();
+    const { memoryMaxMB } = slotSizing(stackUser ?? projectAt(cwd));
     const run = process.pid;
     clearSlotRequest(run);
     const state: { ended: boolean; held: { index: number; fd: number } | null } = { ended: false, held: null };

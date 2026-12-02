@@ -512,6 +512,29 @@ push` leaves that pass behind). no-mistakes runs push through its own gate: its 
   project among those that need setup. Setup only suggests: the user confirms the command, nothing is enforced
   silently.
 
+## Build memory
+
+Each heavy build runs in a slot capped at the machine's `capacity.buildMemoryMax`
+([fleet.md](fleet.md#heavy-build-slots)). A project whose single compile unit needs more than that cap (one rustc
+alone peaking at 12 GB where a machine caps builds at 6 GB) would be killed at the cap on every such machine. It
+declares what one of its builds needs instead:
+
+    bin/toli project set <p> --build-memory <MB>      (none: clears it)
+
+shown as `build-memory=<MB>MB` in `bin/toli project list` (`buildMemoryMB` in `--json`, null when unset). It is kept in
+this machine's `data/projects.json`, so each machine that builds the project sets it there. With it set:
+
+- **A slot of the project's build** (a `bin/toli build-slot --` or cargo shim build in its clone or a task worktree, a
+  gate or push check of it) gets the larger of the need and the machine's cap, when the machine can afford it: its RAM
+  less its own memory floor (`capacity.minMemAvailableMB`). A cap of 0 (no cap) stays no cap. A machine that cannot
+  afford it refuses the build before it waits or starts, naming the need, its RAM, its floor and its cap, never
+  starting it only for it to be killed at the cap. A cargo that bypasses the shim and is caught by toli's rustc
+  wrapper runs without a scope, so the need does not apply there.
+- **Placement.** `pick --project <p>` and `delegate` pass over a machine whose RAM less its published floor cannot fit
+  the need, as a placement check ([sardars.md](sardars.md#queues-decide-where-work-goes)); `--force` places it anyway.
+
+Unset, nothing changes: every build gets the machine's cap and placement ignores build memory.
+
 ## Setting up an existing project
 
 Projects registered before the interview, imported clones, and notes that drifted get the same treatment:

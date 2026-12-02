@@ -607,7 +607,11 @@ work, its ticket key and its brief hash), and `ledger` (its release ledger, belo
 under its floor or free disk under its
 emergency level, or (with `--project`) whose clone of the project is busy, is passed over by `pick`, which moves on to
 the next machine, and refused by `delegate`, naming the next machine by queue (`fleet queues` lists it after the
-machines that take work). A machine on an older toli publishes none of these and passes these checks. A release rail
+machines that take work). So is one that cannot fit one build of a project that declares its build memory need
+(`bin/toli project set <p> --build-memory <MB>`, as registered on the machine placing the work,
+[projects.md](projects.md#build-memory)): its RAM (`memTotalMB`) less its published `minMemAvailableMB` (0 when it
+publishes none) is under the need; `pick --force` and `delegate --force` place it anyway. A machine on an older toli
+publishes none of the queue fields and passes the checks that need them. A release rail
 (below) is one more check on the same path: `pick` passes it over for ship work, while `delegate` only warns, whatever
 `--force` says, and `--rail-ok` silences the warning.
 

@@ -96,6 +96,16 @@ export function parseCommand(value: string | undefined, flag: string): string | 
     return value?.trim();
 }
 
+/** `--build-memory`: the MB one heavy build of the project needs, a positive whole number, or `none` (null) to clear it. */
+export function parseBuildMemory(value: string | undefined): number | null | undefined {
+    if (value === undefined) return undefined;
+    if (value === "none") return null;
+    const parsed = /^\d+$/.test(value) ? Number(value) : 0;
+    if (parsed <= 0 || !Number.isSafeInteger(parsed))
+        throw new ToliError(`--build-memory must be a positive whole number of MB or none, got "${value}"`);
+    return parsed;
+}
+
 /**
  * `--catch-up-trailer`: one `Key: text` git trailer line the catch-up merge message ends with, its text free to use
  * `{tag}`, `{base}` and `{branch}`; or `none` (null) to drop it.

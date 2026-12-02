@@ -129,7 +129,8 @@ function nextByQueue(entries: FleetEntry[], work: Work, skip: string): string {
 
 /**
  * The placement checks of `target` for `work` (src/fleet/pick.ts refusalOf: full, declines, verify-only, a busy
- * branch-per-task clone, memory or disk past its own thresholds), of the whole fleet for the same work already open on
+ * branch-per-task clone, a build memory need it cannot fit, memory or disk past its own thresholds), of the whole fleet
+ * for the same work already open on
  * another machine (src/fleet/placement.ts duplicateOf), and of every machine's release ledger, this one's included, for
  * a ticket of `keys` already on a release line (ledgeredOf); all only when `checks.refuse` (not `--force`).
  * `refusal`: why the work must not go there, with the machine `pick` would choose instead when the target is the
@@ -311,8 +312,17 @@ export async function delegateCommand(argv: string[]): Promise<number> {
     let unanswered: string | undefined;
     const checks = { refuse: !force, rail: shape === "ship" && !args.bool("rail-ok") };
     if (checks.refuse || checks.rail) {
-        // The clone is the receiving lead's to make (its task's notes name the command), so no clone check here.
-        const work: Work = { name: project ?? DEFAULT_PROJECT, urlKnown: true, shape, verify };
+        // The clone is the receiving lead's to make (its task's notes name the command), so no clone check here. The
+        // project's build memory need, as registered here, must fit the target (`project set --build-memory`).
+        const name = project ?? DEFAULT_PROJECT;
+        const need = loadProjects().find((entry) => entry.name === name)?.buildMemoryMB;
+        const work: Work = {
+            name,
+            urlKnown: true,
+            shape,
+            verify,
+            ...(need === undefined ? {} : { buildMemoryMB: need }),
+        };
         const check = await placementCheck(
             target,
             work,

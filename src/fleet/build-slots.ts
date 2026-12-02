@@ -31,6 +31,7 @@ import { type Argv, inBuildScope } from "../jawans/scope.ts";
 import { stopTree } from "../jawans/stop.ts";
 import { loadProjects } from "../projects/projects.ts";
 import { slotWaiters } from "./build-line.ts";
+import { buildMemoryNeed, slotMemoryMB } from "./build-memory.ts";
 import { checkBuildPlace } from "./build-place.ts";
 import { busyBuildSlots, slotHolder, takeInTurn } from "./build-queue.ts";
 import { flock, LOCK_UN } from "./cargo-lock.ts";
@@ -261,12 +262,17 @@ export function stackUserOf(cwd: string, command: string[]): string | null {
     return /^cargo(-[\w-]+)?$/.test(basename(command[0] ?? "")) ? null : projectAt(cwd);
 }
 
-/** This machine's slots, compile jobs per slot and each build's memory cap in MB (0: none). */
-export function slotSizing(): { capacity: Capacity; memoryMaxMB: number } {
+/**
+ * This machine's slots, compile jobs per slot and each build's memory cap in MB (0: none), raised to the build memory
+ * need of `project` (null: none registered), or refused when this machine cannot give it (src/fleet/build-memory.ts).
+ */
+export function slotSizing(project: string | null = null): { capacity: Capacity; memoryMaxMB: number } {
     // Readable before `init`: an uninitialised machine gets the default slots, never a failed build.
     const machine: Machine = hasMachine() ? loadMachine() : { name: "", role: "coordinator" };
     const capacity = capacityFor(machine, availableParallelism());
-    return { capacity, memoryMaxMB: buildMemoryMaxMB(machine, Math.floor(totalmem() / MB)) };
+    const totalMB = Math.floor(totalmem() / MB);
+    const box = { capMB: buildMemoryMaxMB(machine, totalMB), totalMB, floorMB: capacity.minMemAvailableMB };
+    return { capacity, memoryMaxMB: slotMemoryMB(box, buildMemoryNeed(project)) };
 }
 
 /**
@@ -280,7 +286,8 @@ export function slotSizing(): { capacity: Capacity; memoryMaxMB: number } {
  * while it runs (`whileLiveStacksPaused`, `pauseDevStacks`), except the stack of `stackUser` (null: none), the project
  * whose local stack `body`'s command uses, which is kept running (`whileStackInUse`). While it waits in line,
  * `borrowed` may name a slot held for a process that waits on `body` (a gate's caller inside a slot, T2948): it then
- * leaves the line and runs in that slot as a nested build does.
+ * leaves the line and runs in that slot as a nested build does. Its scope is sized for the project of `stackUser`, else
+ * of `cwd` (`slotSizing`), and a build that project's need does not fit here is refused before it waits or starts.
  */
 export async function withBuildSlot<T>(
     cwd: string,
@@ -296,7 +303,7 @@ export async function withBuildSlot<T>(
         await waitForLentBuilds(enclosing);
         return await body({ env: slotMarker(enclosing), scope: null });
     }
-    const { capacity, memoryMaxMB } = slotSizing();
+    const { capacity, memoryMaxMB } = slotSizing(stackUser ?? projectAt(cwd));
     const share: Record<string, string> = { ...slotShareEnv(process.env, capacity.cargoJobs) };
     const capped = { ...share, ...nodeHeapEnv(process.env, memoryMaxMB) };
     if (runSlot !== null) {

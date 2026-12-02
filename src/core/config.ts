@@ -53,7 +53,8 @@ export type CapacityConfig = {
     buildSlots?: number;
     /**
      * Memory cap, in MB, of each heavy build's own systemd user scope on Linux (`MemoryMax`, src/fleet/build-slots.ts;
-     * default each build's min(58% of RAM, max(RAM - 6144, RAM / 2)); 0: no cap, still its own scope).
+     * default each build's min(58% of RAM, max(RAM - 6144, RAM / 2)); 0: no cap, still its own scope). A project's
+     * larger `project set --build-memory` need raises it for that project's builds (src/fleet/build-memory.ts).
      */
     buildMemoryMax?: number;
     /**

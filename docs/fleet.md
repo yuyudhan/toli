@@ -565,7 +565,10 @@ link step needs most of a cap at once):
 
 that is 58% of the RAM, but leaving at least 6 GB for the system and one project's test stack where that still
 leaves the build half the RAM: 18411 on a 31 GB machine, 38010 on 64 GB, 6144 on 12 GB, 4096 on 8 GB. An explicit
-`capacity.buildMemoryMax` always wins. A Node tool the build runs (a bundler, a type checker, a test runner) gets
+`capacity.buildMemoryMax` always wins, except for a project that declares a larger build memory need (`bin/toli
+project set <p> --build-memory <MB>`, [projects.md](projects.md#build-memory)): its builds' scopes get that need when
+the machine's RAM less its `capacity.minMemAvailableMB` can hold it, and are refused before they start when it
+cannot. A Node tool the build runs (a bundler, a type checker, a test runner) gets
 `NODE_OPTIONS=--max-old-space-size=<half the cap>`, added to the caller's `NODE_OPTIONS` unless they already set a
 heap size (`--max-old-space-size` or `--max_old_space_size`); Node sizes its heap from the machine's RAM, not the
 cap, so without it a heap grows until the cap's out-of-memory kill takes it. No cap, no heap size. A live-stack

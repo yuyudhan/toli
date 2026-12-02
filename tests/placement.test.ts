@@ -127,6 +127,29 @@ describe("pick: placement checks per machine", () => {
         expect(pick.machine).toBe("m1");
         expect(box.ok(["pick"], { env: ENV })).toBe("m2");
     });
+
+    test("a project's build memory need passes over a machine whose RAM less its floor cannot fit it; --force not", () => {
+        // m2: 16000 MB of RAM less its 2048 MB floor leaves 13952 MB for one build; m3 has room.
+        const box = withX(m2(queue({ minMemAvailableMB: 2048 })), true);
+        m3Answers(
+            box,
+            remoteSnapshot("m3", { projects: ["x"], memTotalMB: 64_000, ...queue({ minMemAvailableMB: 2048 }) }),
+        );
+        box.ok(["project", "set", "x", "--build-memory", "14000"]);
+        const pick = pickJson(box, ["--project", "x"]);
+        expect(pick.rejected).toContainEqual({
+            machine: "m2",
+            reasons: [
+                "x needs 14000 MB for one build (project set x --build-memory), more than its 16000 MB of RAM less its 2048 MB floor leaves (13952 MB)",
+            ],
+        });
+        expect(pick.machine).toBe("m3");
+        expect(box.ok(["pick", "--project", "x", "--force"], { env: ENV })).toBe("m2");
+        // Another project, or a need that fits, places on m2 again.
+        expect(box.ok(["pick"], { env: ENV })).toBe("m2");
+        box.ok(["project", "set", "x", "--build-memory", "13952"]);
+        expect(box.ok(["pick", "--project", "x"], { env: ENV })).toBe("m2");
+    });
 });
 
 describe("resources --json publishes what the checks read with its queue", () => {

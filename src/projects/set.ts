@@ -1,7 +1,7 @@
 // `bin/toli project set`: record the user's delivery, base branch, forge, workspace strategy, task-branch pattern,
 // release-branch patterns, standing-grant, live-stack, role, release-priority, slot-at-heavy-step, commit-hook
-// time-limit, build check, release catch-up, landing (integration branch, rail, PR only) answers and the dev-stack
-// containers heavy builds pause or stop.
+// time-limit, build memory, build check, release catch-up, landing (integration branch, rail, PR only) answers and the
+// dev-stack containers heavy builds pause or stop.
 import { Args } from "../core/args.ts";
 import { addressName } from "../core/persona.ts";
 import { now, out, ToliError, withLock } from "../core/util.ts";
@@ -12,6 +12,7 @@ import { loadProjects, type Project, parseMode, updateProjects } from "./project
 import {
     parseBaseBranch,
     parseBranch,
+    parseBuildMemory,
     parseCatchUp,
     parseCatchUpTrailer,
     parseCommand,
@@ -85,6 +86,7 @@ function setAll(args: Args): void {
         "release-priority",
         "slot-at-heavy-step",
         "hook-timeout",
+        "build-memory",
         "check",
         "catch-up",
         "catch-up-checks",
@@ -129,6 +131,7 @@ export function projectSetCommand(argv: string[]): void {
             "release-priority",
             "slot-at-heavy-step",
             "hook-timeout",
+            "build-memory",
             "check",
             "catch-up",
             "catch-up-checks",
@@ -163,6 +166,7 @@ export function projectSetCommand(argv: string[]): void {
     const releasePriority = parseYesNo(args.str("release-priority"), "--release-priority");
     const slotAtHeavyStep = parseYesNo(args.str("slot-at-heavy-step"), "--slot-at-heavy-step");
     const hookTimeout = parseHookTimeout(args.str("hook-timeout"));
+    const buildMemory = parseBuildMemory(args.str("build-memory"));
     const check = parseCommand(args.str("check"), "--check");
     const catchUp = parseCatchUp(args.str("catch-up"));
     const catchUpChecks = parseCommand(args.str("catch-up-checks"), "--catch-up-checks");
@@ -192,6 +196,7 @@ export function projectSetCommand(argv: string[]): void {
             releasePriority,
             slotAtHeavyStep,
             hookTimeout,
+            buildMemory,
             check,
             catchUp,
             catchUpChecks,
@@ -210,7 +215,7 @@ export function projectSetCommand(argv: string[]): void {
                 "--forge-host <h>|none, --workspace <s>, --standing-push yes|no, --standing-pr yes|no, " +
                 "--live-stack yes|no, --role full|verify-only, --release-priority yes|no, " +
                 "--slot-at-heavy-step yes|no, --pause-during-builds <names>|none, --stop-during-builds <names>|none, " +
-                "--hook-timeout <seconds>|none|default, --check <command>|none or " +
+                "--hook-timeout <seconds>|none|default, --build-memory <MB>|none, --check <command>|none or " +
                 "--catch-up yes|no|default, --catch-up-checks <command>|none, " +
                 "--catch-up-push yes|no, --catch-up-trailer '<Key>: <text>'|none, --integration-branch <b>|none, " +
                 "--rail <machine>|none, --pr-only yes|no (or --all --workspace <s>)",
@@ -263,6 +268,8 @@ export function projectSetCommand(argv: string[]): void {
             else if (slotAtHeavyStep === false) delete project.slotAtHeavyStep;
             if (hookTimeout === null) delete project.hookTimeoutSeconds;
             else if (hookTimeout !== undefined) project.hookTimeoutSeconds = hookTimeout;
+            if (buildMemory === null) delete project.buildMemoryMB;
+            else if (buildMemory !== undefined) project.buildMemoryMB = buildMemory;
             if (check === null) delete project.check;
             else if (check !== undefined) project.check = check;
             if (catchUp === null) delete project.catchUp;

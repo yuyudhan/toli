@@ -169,6 +169,21 @@ export function busyCloneReason(resources: Resources, project: string): string |
         : `projects/${project} is busy: ${busy.holder} on another task branch (branch-per-task: a new task waits for it)`;
 }
 
+/**
+ * Why `resources`' machine cannot fit one build of `project`, which needs `needMB` (`project set --build-memory`): its
+ * RAM less its own memory floor (none published: no floor) is less (src/fleet/build-memory.ts); null when it fits. A
+ * machine that could not measure its memory (total 0) is not judged by it.
+ */
+export function buildMemoryReason(resources: Resources, project: string, needMB: number): string | null {
+    if (resources.memTotalMB <= 0) return null;
+    const floor = resources.queue?.minMemAvailableMB ?? 0;
+    const affordable = resources.memTotalMB - floor;
+    return needMB <= affordable
+        ? null
+        : `${project} needs ${needMB} MB for one build (project set ${project} --build-memory), more than its ` +
+              `${resources.memTotalMB} MB of RAM less its ${floor} MB floor leaves (${affordable} MB)`;
+}
+
 /** Another machine's open task that is the same work as `work`; `ticket`: the key both name, when matched by it. */
 export type Duplicate = { machine: string; open: OpenWork; by: "ticket" | "brief"; ticket?: string };
 

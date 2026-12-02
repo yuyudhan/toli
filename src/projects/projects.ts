@@ -53,6 +53,9 @@ export type HookTimeout = number | "none";
  * end (src/fleet/heavy-step-slot.ts).
  * `hookTimeoutSeconds`: how long each of the project's commit hooks may run under `bin/toli commit` (`none`: no
  * limit); absent, the machine's capacity.commitHookTimeoutSeconds applies (src/projects/commit-hooks.ts).
+ * `buildMemoryMB`: the MB one heavy build of the project needs; a slot of its build gets it when it is more than the
+ * machine's capacity.buildMemoryMax, and `pick`/`delegate` pass over a machine that cannot fit it
+ * (src/fleet/build-memory.ts).
  * `check`: the project's build check, the command that proves it builds (`project set --check`, project-check.ts).
  * `catchUp`: whether a new release tag starts a catch-up jawan here (absent: on; docs/projects.md "Release catch-up");
  * `catchUpChecks`: the quick checks that jawan runs after each merge (absent: the ones the project's notes name);
@@ -87,6 +90,7 @@ export type Project = {
     releasePriority?: true;
     slotAtHeavyStep?: true;
     hookTimeoutSeconds?: HookTimeout;
+    buildMemoryMB?: number;
     check?: string;
     catchUp?: boolean;
     catchUpChecks?: string;
@@ -128,6 +132,7 @@ export function loadProjects(): Project[] {
             releasePriority,
             slotAtHeavyStep,
             hookTimeoutSeconds,
+            buildMemoryMB,
             check,
             catchUp,
             catchUpChecks,
@@ -157,6 +162,9 @@ export function loadProjects(): Project[] {
             ...(releasePriority === true ? { releasePriority: true as const } : {}),
             ...(slotAtHeavyStep === true ? { slotAtHeavyStep: true as const } : {}),
             ...(hookTimeoutSeconds === undefined ? {} : { hookTimeoutSeconds }),
+            ...(typeof buildMemoryMB === "number" && Number.isInteger(buildMemoryMB) && buildMemoryMB > 0
+                ? { buildMemoryMB }
+                : {}),
             ...(check ? { check } : {}),
             ...(typeof catchUp === "boolean" ? { catchUp } : {}),
             ...(catchUpChecks ? { catchUpChecks } : {}),

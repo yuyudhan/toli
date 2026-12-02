@@ -10,8 +10,9 @@ import { standingText } from "./strategy.ts";
 /**
  * `branch=`, `base-branch=`, `task-branch=`, `release-branches=`, `forge=`, `forge-host=`, `standing=`, `live-stack=`,
  * `pause-during-builds=`, `stop-during-builds=`, `role=`, `release-priority=`, `slot-at-heavy-step=`, `hook-timeout=`,
- * `check=`, `catch-up=`, `catch-up-checks=`, `catch-up-push=`, `catch-up-trailer=`, `integration-branch=`, `rail=`,
- * `pr-only=` labels for the fields set. A container set both ways is listed as stopped only, as builds treat it.
+ * `build-memory=`, `check=`, `catch-up=`, `catch-up-checks=`, `catch-up-push=`, `catch-up-trailer=`,
+ * `integration-branch=`, `rail=`, `pr-only=` labels for the fields set. A container set both ways is listed as stopped
+ * only, as builds treat it.
  */
 export function overrideLabels(project: Project): string[] {
     const stop = project.duringBuilds?.stop ?? [];
@@ -33,6 +34,7 @@ export function overrideLabels(project: Project): string[] {
         ...(project.hookTimeoutSeconds === undefined
             ? []
             : [`hook-timeout=${project.hookTimeoutSeconds === "none" ? "none" : `${project.hookTimeoutSeconds}s`}`]),
+        ...(project.buildMemoryMB === undefined ? [] : [`build-memory=${project.buildMemoryMB}MB`]),
         ...(project.check ? [`check=${JSON.stringify(project.check)}`] : []),
         ...(project.catchUp === undefined ? [] : [`catch-up=${project.catchUp ? "yes" : "no"}`]),
         ...(project.catchUpChecks ? [`catch-up-checks=${JSON.stringify(project.catchUpChecks)}`] : []),
@@ -62,6 +64,7 @@ export function projectListCommand(argv: string[]): void {
                 releasePriority: entry.releasePriority === true,
                 slotAtHeavyStep: entry.slotAtHeavyStep === true,
                 hookTimeoutSeconds: entry.hookTimeoutSeconds ?? null,
+                buildMemoryMB: entry.buildMemoryMB ?? null,
                 check: entry.check ?? null,
                 catchUp: entry.catchUp ?? null,
                 catchUpChecks: entry.catchUpChecks ?? null,
