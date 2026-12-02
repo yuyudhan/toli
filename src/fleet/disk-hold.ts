@@ -9,8 +9,10 @@ import { loadMachine } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
 import { now, readJson, writeJsonAtomic } from "../core/util.ts";
 import { addInboxItem } from "../records/inbox.ts";
+import type { KeepReport } from "./disk.ts";
 import { type BuildDir, within } from "./disk-scan.ts";
 import { DiskLog, describe, gb, machineFloor } from "./disk-state.ts";
+import { targetVolumesInUse } from "./docker-targets.ts";
 import { targetsInUse } from "./live-builds.ts";
 import { measureVolume } from "./resources.ts";
 
@@ -30,19 +32,41 @@ export function currentDiskHold(): DiskHold | null {
 /** `new jobs paused (since <time>): <reason>`. */
 export const diskHoldText = (hold: DiskHold): string => `new jobs paused (since ${hold.since}): ${hold.reason}`;
 
-/** A build folder the keeper left because it is in use, and why. */
+/** A build folder the keeper left because it is in use, and why; for a Docker volume, `docker volume <name> (<size>)`. */
 export type InUse = { path: string; reason: string };
 
 /**
- * After a keeper run: under the emergency level with build folders in use left, hold new jobs (renewing a live hold;
- * a new one posts an inbox item naming the folders); over the emergency level, lift any hold. Returns the line for
- * the keeper's log, or null when nothing changed. A failed write is reported in the line, never thrown: disk never
- * stops the keeper.
+ * The end of a keeper run on `machine`: its `done` line (still under the floor, naming each build folder and
+ * cargo-target Docker volume left in use; `notMine`: free disk came back before the keeper freed anything), then,
+ * unless a dry run, the hold settled (settleDiskHold) and its line.
  */
-export function settleDiskHold(
+export function endKeeperRun(machine: string, report: KeepReport, notMine: boolean, say: (line: string) => void): void {
+    const { freeAfterGB, floorGB, emergencyGB } = report;
+    const volumesInUse = freeAfterGB < floorGB ? targetVolumesInUse(report.dockerVolumes) : [];
+    const inUse = [...report.inUseLeft, ...volumesInUse].map((left) => `${left.path} (${left.reason})`).join(", ");
+    const leftText = inUse === "" ? "" : `; left in use: ${inUse}`;
+    const freed = `free ${gb(report.freeBeforeGB)} -> ${gb(freeAfterGB)}`;
+    say(
+        freeAfterGB >= floorGB
+            ? `done: ${freed}${notMine ? ", freed by another process meanwhile, not the keeper" : ""}`
+            : `done, still under the floor: ${freed}; nothing more is rebuildable and free right now${leftText}`,
+    );
+    if (report.dryRun) return;
+    const held = settleDiskHold(machine, { freeGB: freeAfterGB, emergencyGB, floorGB }, report.inUseLeft, volumesInUse);
+    if (held !== null) say(held);
+}
+
+/**
+ * After a keeper run: under the emergency level with build folders in use left, hold new jobs (renewing a live hold;
+ * a new one posts an inbox item naming the folders, and the cargo-target Docker volumes running containers use,
+ * `volumesInUse`); over the emergency level, lift any hold. Returns the line for the keeper's log, or null when
+ * nothing changed. A failed write is reported in the line, never thrown: disk never stops the keeper.
+ */
+function settleDiskHold(
     machine: string,
     disk: { freeGB: number; emergencyGB: number; floorGB: number },
     inUseLeft: readonly InUse[],
+    volumesInUse: readonly InUse[],
 ): string | null {
     if (disk.freeGB >= disk.emergencyGB) return releaseDiskHold(`free ${gb(disk.freeGB)} is over the emergency level`);
     if (inUseLeft.length === 0) return null;
@@ -59,11 +83,20 @@ export function settleDiskHold(
         return `new jobs not paused: cannot write ${paths.diskHold()} (${error instanceof Error ? error.message : String(error)})`;
     }
     if (live !== null) return null;
-    const folders = inUseLeft.map((left) => `- ${left.path}: ${left.reason}`).join("\n");
+    const list = (left: readonly InUse[]): string => left.map((item) => `- ${item.path}: ${item.reason}`).join("\n");
+    const volumes =
+        volumesInUse.length === 0
+            ? []
+            : [
+                  "",
+                  "Docker volumes of cargo build output that running containers use (never emptied while in use):",
+                  list(volumesInUse),
+              ];
     const body = [
         `Free disk on ${machine} is ${gb(disk.freeGB)}, under the emergency level ${gb(disk.emergencyGB)} (floor ${gb(disk.floorGB)}).`,
         "The keeper deleted every build folder nothing uses; these are in use, and a folder in use is never deleted:",
-        folders,
+        list(inUseLeft),
+        ...volumes,
         "",
         "New jobs are paused: queued jawan runs stay queued, new ones queue, and no scheduled job starts. Running work",
         "goes on; as it ends, the keeper frees its folders and lifts the pause once free disk is over the emergency level.",

@@ -91,20 +91,19 @@ export function freeCacheVolumes(
     return freeVolumes(step, context, say, docker);
 }
 
-/**
- * What a build cache's root holds (T2232 round 3: `<x>_target` also names a sync or export destination): a cargo
- * target's `CACHEDIR.TAG`, `.rustc_info.json` or a profile's `.fingerprint`; node_modules' `.package-lock.json` (npm),
- * `.modules.yaml` (pnpm) or `.yarn-state.yml` (yarn). Any one of these is enough.
- */
-const MARKERS: readonly string[] = [
+/** What a cargo target's root holds: `CACHEDIR.TAG`, `.rustc_info.json` or a profile's `.fingerprint`. */
+export const CARGO_TARGET_MARKERS: readonly string[] = [
     "CACHEDIR.TAG",
     ".rustc_info.json",
     "debug/.fingerprint",
     "release/.fingerprint",
-    ".package-lock.json",
-    ".modules.yaml",
-    ".yarn-state.yml",
 ];
+/**
+ * What a build cache's root holds (T2232 round 3: `<x>_target` also names a sync or export destination): a cargo
+ * target's markers (CARGO_TARGET_MARKERS); node_modules' `.package-lock.json` (npm), `.modules.yaml` (pnpm) or
+ * `.yarn-state.yml` (yarn). Any one of these is enough.
+ */
+const MARKERS: readonly string[] = [...CARGO_TARGET_MARKERS, ".package-lock.json", ".modules.yaml", ".yarn-state.yml"];
 /** Markers that make a volume a cache only together: a cargo registry's layout, cargo's git checkouts'. */
 const PAIRS: readonly (readonly [string, string])[] = [
     ["index", "cache"],

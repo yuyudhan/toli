@@ -81,7 +81,8 @@ nothing on its own; `bin/toli disk keep` run by hand still works as below, and s
 disk only alerts: before a jawan start and in every tick toli reads free disk, and when it is under 10 GB (or the
 emergency level, when that is higher) it posts one inbox item, at most once per machine every 6 hours
 (`state/disk-alert.stamp`), titled `disk low on <machine>`, naming the biggest build folders (those of no-mistakes
-run worktrees too, each with its run and status) so that machine's own
+run worktrees too, each with its run and status) and every cargo-target Docker volume with its size and who uses it
+(see "Cargo targets in Docker volumes") so that machine's own
 lead decides what goes ([sardars.md](sardars.md#each-machines-disk-is-its-own-leads-job)); it is not forwarded to the
 coordinator. The tick posts it from a detached `bin/toli disk alert`, so sizing the
 folders never holds the tick up; `bin/toli disk alert` by hand posts it at once. Any value but `true` or `false` also
@@ -329,7 +330,9 @@ stopped container <c> mounts it and its image postgres:16 keeps data`, `... it a
 <dest>`) and the keeper moves on. Like step 3 it never runs while a `docker pull`, `build`,
    `buildx`, `compose up` or `load` runs (`docker volumes: skipped (pid N ... is running)`). Docker's build cache
    already went in step 3. On macOS Docker Desktop keeps volumes in its VM disk image, so the host may get the space
-   back only later; the keeper logs what free space actually gained.
+   back only later; the keeper logs what free space actually gained. Then, still under the emergency level, a
+   cargo-target volume that only stopped containers mount and that could not go whole is emptied in place (see
+   "Cargo targets in Docker volumes").
 6. The last resort, only when free space is still under the emergency level after steps 1 to 5: max(5 GB, 3% of the
    disk), never above the floor (6.8 GB on a 228 GB disk, 14 GB on a 468 GB one). Under the floor but over that
    level the keeper stops after step 4 (`done, still under the floor`). Under it, Playwright's downloaded browsers go
@@ -339,7 +342,39 @@ stopped container <c> mounts it and its image postgres:16 keeps data`, `... it a
 stay`, `deleted <path>, freed X GB (step 6: last resort)`); `--json` sets `lastResort`. Docker's build cache
    already went in step 3, its idle build volumes in step 5. Build output in use stays even here, as does a folder a
    live container mounts (see "What it never deletes"). A run that still ends under the floor names every folder it
-   left in use (`left in use: <path> (<why>), ...`, `--json`: `inUseLeft`).
+   left in use and every cargo-target Docker volume a running container uses (`left in use: <path> (<why>), ...,
+docker volume <name> (<size>) (container <c> (running) uses it)`, `--json`: `inUseLeft` for the folders).
+
+### Cargo targets in Docker volumes
+
+A compose stack often builds its cargo `target/` into a Docker named volume (`<project>_backend_cargo_target`) rather
+than a host folder, where the folder scan never sees it. A volume counts as a cargo target when its name contains
+`cargo_target` or ends in `_target`, never when its name may hold data (the data words of step 5) and never an
+anonymous one. Every keeper run under the floor lists each with its size (from `docker system df -v`, asked once per
+run) and who mounts it, largest first:
+
+- `docker volume <name> (130.4 GB): in use: container <c> (running) uses it`: a running, paused, restarting or
+  just-created container mounts it. It is never emptied or removed, at any step. A run that ends under the floor
+  names it beside the folders in use, and the `disk full on <machine>` alert lists it under `Docker volumes of cargo
+build output that running containers use`;
+- `docker volume <name> (4.7 GB): idle: only stopped container <c> (exited) mounts it`, or `idle: no container
+mounts it`.
+
+`--json` gives them as `dockerVolumes` (`name`, `sizeGB`, and `inUse`: who uses it, `null` when idle). An idle one
+frees space at the existing steps: one no container mounts goes whole in step 1 (its name matches
+`capacity.diskCacheVolumes`, as the default `target` and `cargo_target` do) or 5; one a stopped container holding
+only build output mounts goes whole with that container in step 5. One whose stopped container holds more (a bind
+mount of the sources beside the target volume, as a dev stack's backend usually does), which step 5 keeps, is then
+emptied in place, still under the emergency level only: a throwaway `busybox:latest` container (never pulled, no
+network) deletes everything in the volume, and the
+volume and its containers stay, so the stack starts as before and its next build fills the target again (`emptied
+docker volume <name> (4.7 GB), freed X GB (step 5: idle cargo-target volume, emptied in place; container <c>
+(exited) keeps it)`). Just before, the keeper reads the containers again and looks inside the volume, read-only: a
+container that started meanwhile, a stopped database's container (its image as in step 5) or a volume without
+cargo's markers (`CACHEDIR.TAG`, `.rustc_info.json`, `debug/.fingerprint` or `release/.fingerprint`) keeps it whole
+(`kept docker volume <name> whole: <why>`). Like the rest of step 5 it never runs while a `docker pull`, `build` or
+`compose up` runs, and a dry run says `would empty docker volume ...`. No `docker`, or a daemon this account cannot
+reach: nothing is listed and nothing said.
 
 ### When only folders in use are left
 

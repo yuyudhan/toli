@@ -18,7 +18,8 @@
 //   4. sccache past min(its own cap, capacity.sccacheCapGB), then Go's build cache unless a go build is live;
 // Under the emergency level (max(5 GB, 3% of the disk), at most the floor) it goes on, re-checking free disk after
 // each item and stopping once it is over that level:
-//   5. Docker volumes of idle build output that no running container uses, never one that may hold data;
+//   5. Docker volumes of idle build output that no running container uses, never one that may hold data, then idle
+//      cargo-target volumes emptied in place; every run lists those volumes with their users (docker-targets.ts);
 //   6. last resort: Playwright's browser cache, unless a process holds a file in it open.
 // A build folder in use never goes whole (a held checkout's target is only trimmed); nothing goes of one under cargo's
 // locks or a live build (live-builds.ts), or holding open files. A run ending under the emergency level with only such
@@ -42,7 +43,7 @@ import { wipeNow } from "./cargo-lock.ts";
 import { containerUseOnce } from "./container-mounts.ts";
 import { diskKeepSetting } from "./disk-alert.ts";
 import { playwrightBrowsers, shrinkCompilerCaches } from "./disk-caches.ts";
-import { currentDiskHold, foldersInUse, type InUse, releaseDiskHold, settleDiskHold } from "./disk-hold.ts";
+import { currentDiskHold, endKeeperRun, foldersInUse, type InUse, releaseDiskHold } from "./disk-hold.ts";
 import {
     type BuildDir,
     buildDirs,
@@ -70,7 +71,8 @@ import {
     releaseKeeper,
 } from "./disk-state.ts";
 import { pruneDocker } from "./docker-prune.ts";
-import { freeBuildVolumes } from "./docker-volumes.ts";
+import { freeIdleVolumes, sayTargetVolumes, sizesOnce, type TargetVolumeReport } from "./docker-targets.ts";
+import { hostDocker } from "./docker-volumes.ts";
 import { targetsInUse } from "./live-builds.ts";
 import { freeRunWorktrees } from "./no-mistakes-runs.ts";
 import { removeTree } from "./remove-tree.ts";
@@ -107,6 +109,8 @@ export type KeepReport = {
     lastResort: boolean;
     /** Build folders left in use, with why, when the run ended still under the floor; else empty. */
     inUseLeft: InUse[];
+    /** Cargo-target Docker volumes found when the run started, with sizes and who uses them (docker-targets.ts). */
+    dockerVolumes: TargetVolumeReport[];
     /** True when new jobs are paused after this run: under the emergency level with only folders in use left. */
     jobsPaused: boolean;
     /** False when capacity.diskKeep is false (or invalid): toli deletes nothing on its own, only this run by hand. */
@@ -148,6 +152,7 @@ export function keepDisk(options: KeepOptions = {}): KeepReport {
         ran: false,
         lastResort: false,
         inUseLeft: [],
+        dockerVolumes: [],
         jobsPaused: false,
         automatic: diskKeepSetting(machine) === true,
         lines: [],
@@ -208,6 +213,8 @@ export function keepDisk(options: KeepOptions = {}): KeepReport {
         say(`free ${gb(freeBeforeGB)} < ${floorText(report)}: freeing build output until free space is back there`);
         if (claim.kind === "unwritable")
             say(`cannot write ${paths.lock(KEEPER_LOCK)} (${claim.reason}): freeing without the keeper lock`);
+        const docker = sizesOnce(hostDocker); // `docker system df -v` is slow: the volume steps share its sizes.
+        report.dockerVolumes = sayTargetVolumes(docker, say);
         const checkouts = projectCheckouts();
         const dirs = checkouts.flatMap(buildDirs).sort((a, b) => a.mtimeMs - b.mtimeMs);
         const backBefore = enough(); // Listing build folders takes minutes under load; space may come back (T1901).
@@ -313,7 +320,7 @@ export function keepDisk(options: KeepOptions = {}): KeepReport {
         // 1, before any checkout's build folder: Docker volumes of build caches no container uses, running or stopped
         // (T2232: a release lane's 120 GB target went twice while an unused 112 GB cargo-target volume stayed).
         const cache = { names: cacheVolumeNames(machine.capacity?.diskCacheVolumes), machine: machine.name };
-        if (!enough() && freeCacheVolumes({ dryRun, free, stop: enough, simulate }, say, cache) > 0) log.open();
+        if (!enough() && freeCacheVolumes({ dryRun, free, stop: enough, simulate }, say, cache, docker) > 0) log.open();
         // 1 and 2: idle checkouts. Stale artifacts of idle targets go before any whole target, which goes only while
         // free disk is still under the floor after the sweep; both take cargo's locks, for builds run from elsewhere.
         const sweep = keeperSweep(machine, { dryRun, mounted, simulate, opened: () => log.open(), say });
@@ -346,7 +353,8 @@ export function keepDisk(options: KeepOptions = {}): KeepReport {
         const over = (): boolean => free() >= report.emergencyGB;
         // 1 and 2 again: a regrown folder left alone over the emergency level goes now that free disk is under it.
         recent.underEmergency(over);
-        if (!enough() && !over() && freeBuildVolumes({ dryRun, free, stop: over, simulate }, say) > 0) log.open();
+        const toOver = { dryRun, free, stop: over, simulate };
+        if (!enough() && !over() && freeIdleVolumes(toOver, say, docker) > 0) log.open();
         // 1 again, after the idle build volumes of 5: a held clone's target (softHold) is trimmed again, by atime only,
         // never its warm cache by mtime (T4023); it goes whole only if that is not enough (docs/disk.md).
         for (const dir of softHeld) {
@@ -377,19 +385,7 @@ export function keepDisk(options: KeepOptions = {}): KeepReport {
         if (unsaved !== null) say(unsaved);
         report.freeAfterGB = free();
         if (report.freeAfterGB < floorGB) report.inUseLeft = foldersInUse(dirs, done, kept);
-        const inUse = report.inUseLeft.map((left) => `${left.path} (${left.reason})`).join(", ");
-        const leftText = inUse === "" ? "" : `; left in use: ${inUse}`;
-        const notMine = backBefore && done.size === 0 ? ", freed by another process meanwhile, not the keeper" : "";
-        say(
-            report.freeAfterGB >= floorGB
-                ? `done: free ${gb(freeBeforeGB)} -> ${gb(report.freeAfterGB)}${notMine}`
-                : `done, still under the floor: free ${gb(freeBeforeGB)} -> ${gb(report.freeAfterGB)}; nothing more is rebuildable and free right now${leftText}`,
-        );
-        if (!dryRun) {
-            const disk = { freeGB: report.freeAfterGB, emergencyGB: report.emergencyGB, floorGB };
-            const held = settleDiskHold(machine.name, disk, report.inUseLeft);
-            if (held !== null) say(held);
-        }
+        endKeeperRun(machine.name, report, backBefore && done.size === 0, say);
         report.jobsPaused = currentDiskHold() !== null;
     } finally {
         if (claim.kind === "claimed") releaseKeeper();

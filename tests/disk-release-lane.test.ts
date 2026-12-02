@@ -53,6 +53,7 @@ function fakeDocker(
             removed.push(name);
             return null;
         },
+        emptyVolume: (name) => `the test refuses to empty ${name}`,
     };
 }
 

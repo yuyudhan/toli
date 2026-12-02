@@ -113,13 +113,14 @@ describe("the disk keeper's floor", () => {
             free(20);
             expect(keep(box, []).lines.join("\n")).toContain(`deleted ${target}, freed `);
             // Free disk falls under the emergency level later in a run that left a regrown target alone (from the
-            // second docker call on, after step 1's cache-volume check and steps 1 and 2): the target goes under the
-            // emergency rule then, never counted as a folder in use that pauses new jobs.
+            // third docker call on, after the cargo-target volume listing, step 1's cache-volume check and steps 1
+            // and 2): the target goes under the emergency rule then, never counted as a folder in use that pauses new
+            // jobs.
             regrow();
             const marker = join(box.root, "fell-under-emergency");
             box.stub(
                 "docker",
-                `if [ -e "${marker}.asked" ]; then touch "${marker}"; else touch "${marker}.asked"; fi; exit 1`,
+                `if [ -e "${marker}.asked2" ]; then touch "${marker}"; elif [ -e "${marker}.asked" ]; then touch "${marker}.asked2"; else touch "${marker}.asked"; fi; exit 1`,
             );
             box.stub(
                 "df",

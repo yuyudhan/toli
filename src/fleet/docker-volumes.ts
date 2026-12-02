@@ -32,7 +32,7 @@ const BUILD_MOUNT = /\/(?:target|node_modules)\/?$|cargo/i;
 export const DATA =
     /pg|postgres|sql|maria|mongo|redis|valkey|data|db|upload|media|minio|elastic|opensearch|clickhouse|kafka|rabbit|backup|storage|vault|secret/i;
 /** An image that keeps data in its container (a database, queue or object store): such a container is never removed. */
-const DATA_IMAGE =
+export const DATA_IMAGE =
     /postgres|postgis|timescale|mysql|maria|percona|mongo|clickhouse|redis|valkey|keydb|memcache|elastic|opensearch|minio|rabbitmq|kafka|zookeeper|cassandra|scylla|couch|neo4j|influx|etcd|consul|vault|nats|pulsar|cockroach|surreal|questdb|meilisearch|typesense|qdrant|weaviate|milvus|registry|gitea|gitlab|nextcloud|wordpress|ghost/i;
 /** An anonymous volume's name: 64 hex digits Docker chose. */
 export const ANONYMOUS = /^[0-9a-f]{64}$/;
@@ -205,7 +205,22 @@ export type DockerApi = {
     removeContainer(id: string): string | null;
     /** Remove a volume; why not, when Docker refused. */
     removeVolume(name: string): string | null;
+    /**
+     * Delete everything inside volume `name` from a throwaway container of a local image (never pulled), keeping the
+     * volume and every container that mounts it; why not, when it could not.
+     */
+    emptyVolume(name: string): string | null;
 };
+
+/** Why the throwaway image cannot run here (it is never pulled), or null when it can; `purpose` says for what. */
+function noThrowaway(purpose: string): string | null {
+    const image = ["docker", "image", "inspect", "--format", "{{.Id}}", THROWAWAY_IMAGE];
+    if (run(image, { timeoutMs: DOCKER_LIST_TIMEOUT_MS }).code === 0) return null;
+    return `no local ${THROWAWAY_IMAGE} image ${purpose} (never pulled)`;
+}
+
+/** `docker run` of a throwaway `sh` with no network, never pulling its image. */
+const THROWAWAY_RUN = ["docker", "run", "--rm", "--pull", "never", "--network", "none", "--entrypoint", "sh"];
 
 /** The host's `docker` CLI. */
 export const hostDocker: DockerApi = {
@@ -228,13 +243,11 @@ export const hostDocker: DockerApi = {
         return parseVolumeSizes(run(["docker", "system", "df", "-v"], { timeoutMs: DOCKER_DF_TIMEOUT_MS }).stdout);
     },
     volumeHas(name, paths) {
-        const image = ["docker", "image", "inspect", "--format", "{{.Id}}", THROWAWAY_IMAGE];
-        if (run(image, { timeoutMs: DOCKER_LIST_TIMEOUT_MS }).code !== 0)
-            return `no local ${THROWAWAY_IMAGE} image to look with (never pulled)`;
+        const missing = noThrowaway("to look with");
+        if (missing !== null) return missing;
         const script = 'for p in "$@"; do [ -e "/v/$p" ] && echo "$p"; done; exit 0';
         const mount = `type=volume,source=${name},target=/v,readonly`;
-        const look = ["docker", "run", "--rm", "--pull", "never", "--network", "none", "--entrypoint", "sh"];
-        const looked = run([...look, "--mount", mount, THROWAWAY_IMAGE, "-c", script, "sh", ...paths], {
+        const looked = run([...THROWAWAY_RUN, "--mount", mount, THROWAWAY_IMAGE, "-c", script, "sh", ...paths], {
             timeoutMs: DOCKER_LIST_TIMEOUT_MS,
         });
         if (looked.code !== 0) return `docker run failed: ${firstLine(looked.stderr || looked.stdout)}`;
@@ -248,6 +261,18 @@ export const hostDocker: DockerApi = {
     removeVolume(name) {
         const gone = run(["docker", "volume", "rm", name], { timeoutMs: DOCKER_REMOVE_TIMEOUT_MS });
         return gone.code === 0 ? null : firstLine(gone.stderr || gone.stdout);
+    },
+    emptyVolume(name) {
+        const missing = noThrowaway("to empty it with");
+        if (missing !== null) return missing;
+        // Every entry of the volume's root, dot files included; a pattern that matches nothing stays literal and
+        // `rm -f` ignores it.
+        const script = "rm -rf /v/* /v/.[!.]* /v/..?*";
+        const mount = `type=volume,source=${name},target=/v`;
+        const emptied = run([...THROWAWAY_RUN, "--mount", mount, THROWAWAY_IMAGE, "-c", script], {
+            timeoutMs: DOCKER_REMOVE_TIMEOUT_MS,
+        });
+        return emptied.code === 0 ? null : `docker run failed: ${firstLine(emptied.stderr || emptied.stdout)}`;
     },
 };
 
