@@ -8,6 +8,12 @@
 # shim (its second line starts "# toli's cargo shim"), so a shim never calls itself or another shim. It marks its
 # environment (TOLI_CARGO_SHIM_ACTIVE) for whatever it execs, so a wrapper placed after it that looks for its own real
 # cargo (a project's own build guard) knows to skip this shim instead of looping.
+#
+# Loop guard (T467): a "real" cargo that calls this shim back (a wrapper first on PATH that execs the shim) would loop
+# shim -> build-slot -> wrapper -> shim without end. The shim drops CARGO from what it hands on, and a real cargo
+# sets CARGO for everything it starts (build scripts, tests, subcommands), so an entry with the shim's marks set and
+# CARGO unset came back without a cargo running in between. Such an entry stops with an error naming the looping cargo
+# when it would hand the command to the same cargo again from the process it handed it to, or after max_hops entries.
 shims=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P) || exit 127
 
 real=""
@@ -33,6 +39,38 @@ if [ -z "$real" ]; then
     echo "toli: cargo not found on PATH (outside $shims)" >&2
     exit 127
 fi
+
+max_hops=4
+hops=1
+chain=$real
+if [ -z "${CARGO-}" ] && [ -n "${TOLI_CARGO_SHIM_HOPS-}" ]; then
+    case $TOLI_CARGO_SHIM_HOPS in
+    *[!0-9]*) ;;
+    *)
+        hops=$((TOLI_CARGO_SHIM_HOPS + 1))
+        chain="${TOLI_CARGO_SHIM_CHAIN-} -> $real"
+        ;;
+    esac
+    back=""
+    if [ "${TOLI_CARGO_SHIM_REAL-}" = "$real" ]; then
+        case ${TOLI_CARGO_SHIM_PID-} in
+        "$$" | "$PPID") back=1 ;;
+        esac
+    fi
+    if [ -n "$back" ] || [ "$hops" -gt "$max_hops" ]; then
+        echo "toli: cargo shim loop: $real calls toli's cargo shim ($shims/cargo) back instead of running cargo" >&2
+        echo "  (entry $hops of the shim with no cargo run in between; the cargos it chose: $chain)." >&2
+        echo "  Make that wrapper run the real cargo itself (\$CARGO_HOME/bin/cargo, or call cargo with its own folder" >&2
+        echo "  dropped from PATH), or put it after $shims on PATH and skip the shim when TOLI_CARGO_SHIM_ACTIVE is set." >&2
+        exit 1
+    fi
+fi
+unset CARGO
+TOLI_CARGO_SHIM_HOPS=$hops
+TOLI_CARGO_SHIM_CHAIN=$chain
+TOLI_CARGO_SHIM_REAL=$real
+TOLI_CARGO_SHIM_PID=$$
+export TOLI_CARGO_SHIM_HOPS TOLI_CARGO_SHIM_CHAIN TOLI_CARGO_SHIM_REAL TOLI_CARGO_SHIM_PID
 
 TOLI_CARGO_SHIM_ACTIVE=1
 export TOLI_CARGO_SHIM_ACTIVE

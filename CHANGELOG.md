@@ -4,6 +4,18 @@ Every toli release is an annotated git tag `vX.Y.Z` (semver) with a section here
 from the commits since the previous tag; `bin/toli upgrade` prints the sections between your version and the new
 one. See docs/releasing.md.
 
+## Unreleased
+
+### Fixed
+
+- toli's cargo shim no longer loops through a wrapper that calls it back (T467). A throwaway `cargo` wrapper first on
+  PATH that exec'd `bin/shims/cargo` became the shim's "real" cargo, so `cargo build` looped shim -> `build-slot` ->
+  wrapper -> shim, spawning processes for an hour at load 511 with 15 of 15 GB RAM used, and rustc never ran. The shim
+  now drops `CARGO` from what it hands on (a real cargo sets it for everything it starts) and records where it handed
+  the command; an entry that comes back to the same cargo from the process it handed it to, or the fifth entry with no
+  cargo run in between, stops with `toli: cargo shim loop: <wrapper> calls toli's cargo shim back` and the chain of
+  cargos it chose. Normal use is unchanged.
+
 ## v0.7.6 - 2026-12-01
 
 ### Added

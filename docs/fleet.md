@@ -570,7 +570,11 @@ commands (`build`, `check`, `test`, `clippy`, `nextest`, `run`, `bench`, `doc`, 
 their one-letter aliases) through `bin/toli build-slot`, inside a slot too, and runs everything else (`cargo
 --version`, `metadata`, `fmt`, ...) straight away, with the first real cargo on PATH after the shim. `build-slot`
 first refuses a build outside the clones, toli's task worktrees and toli's checkout
-([disk.md](disk.md#builds-outside-the-clones)); inside a slot it then runs the command at once.
+([disk.md](disk.md#builds-outside-the-clones)); inside a slot it then runs the command at once. A "real" cargo that
+calls the shim back (a wrapper first on PATH that execs `bin/shims/cargo`) stops at once with `toli: cargo shim loop:
+<wrapper> calls toli's cargo shim back`, instead of looping shim, `build-slot`, wrapper, shim without end (T467): the
+shim drops `CARGO` from what it hands on (a real cargo sets it again for everything it starts), so an entry that finds
+its own marks but no `CARGO` came back without a cargo running. Such a wrapper runs `$CARGO_HOME/bin/cargo` itself.
 
 Only cargo/Rust builds take a slot (T3257, the user's rule of 2026-11-26): Go, TypeScript, Vitest, Jest, tsc, QA and
 verify work never wait on one. Bun never does: `bun test`, `bun run` and every other bun command run straight away
