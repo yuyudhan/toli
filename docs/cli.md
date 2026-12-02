@@ -208,7 +208,7 @@ says so; a title or body with nothing useful left after redaction is refused ([r
 
 ### Landing work
 
-    commit <project> [--task T<n>] [--branch <b>] -m "<message>"... [--merge <ref> [--resolved]] [--patch <file>]... [--allow-revert <sha>]... [--patch-out <file>] [-- <path>...]
+    commit <project> [--task T<n>] [--branch <b> [--from <base>]] -m "<message>"... [--merge <ref> [--resolved]] [--patch <file>]... [--allow-revert <sha>]... [--patch-out <file>] [-- <path>...]
       (--resolved -- [<conflicted paths>] [<merged paths you fix>]: fixes land in the merge, as Merge-amended: trailers; a clean merge too)
     branch <project> <branch>
     catch-up scan [<project>] [--no-fetch] | merge <project> --tag <vX.Y.Z> [--task T<n>] [--json] | undo <project> --branch <b> --merge <sha>
@@ -236,6 +236,13 @@ says so; a title or body with nothing useful left after redaction is refused ([r
   origin's default branch unless the project's mode is `commit` (or it is the project's fixed `--branch`); toli's own
   `main` always. Each refusal names the flag to pass ([projects.md](projects.md#committing-on-another-branch)). From a
   task's per-task workspace, `--branch` naming another branch than the task's is refused: one task per branch.
+  `--branch <new> --from <base>` instead creates `<new>` from `<base>` (`origin/main`, say) holding one commit: the
+  named paths' working-tree change against the checkout's HEAD (deletions included) and any `--patch` hunks, applied
+  onto `<base>`'s tree, with every check above (the revert guard against `<base>`'s history) and the project's
+  declared check. The checkout's branch, shared index and working tree are untouched, so it suits one same-branch
+  clone shared by several fixers. It refuses an existing `<new>` (or one created meanwhile), a `<base>` that names no
+  commit, a change that does not apply onto `<base>` (naming both), a project's default branch as `<new>` unless its
+  mode is `commit`, `--merge`, `--patch-out`, and toli's own checkout.
 - `branch` creates a new branch in the clone and switches to it.
 - `workspace prepare T<n> --rebase-to <branch> --new-branch` rebuilds a per-task task's own commits (those its
   recorded base lacks) onto `<branch>` (fetched from origin first; a new nightly, say) on a fresh

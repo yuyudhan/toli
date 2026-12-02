@@ -68,6 +68,12 @@ When the project has a fixed working branch (`branch` in `bin/toli project list`
 other branch. Nobody switches, creates, or reconfigures branches to get past it: tell the user which branch the clone is
 on and ask how to proceed (the refusal message lists the options).
 
+When the brief asks for the work as its own branch cut from a base (the clone is on a nightly or another jawan's
+branch, the fix must go out from `origin/main`), commit the named paths onto that new branch instead of switching the clone
+or reaching for git plumbing: `bin/toli commit <project> --branch <new> --from origin/main -m "<message>" -- <paths>`.
+It runs every commit check, leaves the clone's branch, index and working tree alone, and refuses a change that does not
+apply onto the base.
+
 ## Strategy: branch-per-task / worktree-per-task
 
 Each task already has its own `toli/<T-id>-<slug>` branch, prepared by `bin/toli spawn --task` or

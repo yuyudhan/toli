@@ -48,6 +48,16 @@ describe("one task, one branch", () => {
         expect(shown(box).workspace?.branch).toBe(RECORDED);
     });
 
+    test("commit --branch <new> --from <base> from a task's workspace is refused too: one task per branch", () => {
+        const { box, work } = setup();
+        const result = commit(box, work, "lens.txt", ["--branch", "PROJ-2-lens", "--from", "origin/main"]);
+        expect(result.code).toBe(1);
+        expect(result.stderr).toContain(
+            `T1 follows one branch, "${RECORDED}", and --branch names "PROJ-2-lens": one task per branch`,
+        );
+        expect(box.git(work, ["for-each-ref", "refs/heads/PROJ-2-lens"])).toBe("");
+    });
+
     test("a re-cut over a deleted branch and renames back and forth each leave a note on the task", () => {
         const { box, work } = setup();
         box.git(work, ["switch", "--no-track", "-c", "PROJ-2-lens", "origin/main"]);

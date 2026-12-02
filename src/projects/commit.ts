@@ -21,6 +21,8 @@
 // `git merge --quit`. Any other commit is refused while it is in progress, since it would drop the merged parent.
 // `--patch-out` (toli's own checkout, e.g. a release install detached at a tag) runs the same build on HEAD in a
 // private object directory and returns it as `git format-patch` text; no ref, index, working tree or runtime moves.
+// `--branch <new> --from <base>` (commit-from.ts) runs it on <base> with the named paths' working-tree change against
+// HEAD and creates <new> there; the checkout's branch, index and working tree stay as they are.
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -31,8 +33,9 @@ import { paths } from "../core/paths.ts";
 import { out, ToliError, warn } from "../core/util.ts";
 import { activeRuntime, syncRuntime } from "../release/runtime.ts";
 import { toliSelfCheckout } from "./builtin.ts";
-import { commitTarget } from "./commit-branch.ts";
+import { commitTarget, fromTarget } from "./commit-branch.ts";
 import { buildCommit } from "./commit-build.ts";
+import { commitFrom } from "./commit-from.ts";
 import { type HookLimit, hookLimit } from "./commit-hooks.ts";
 import { adoptsMerge } from "./commit-merge.ts";
 import { syncCommittedWorktree } from "./commit-worktree.ts";
@@ -267,28 +270,43 @@ function writePatch(exported: PatchExport, file: string): void {
 }
 
 /**
- * `toli commit <project> [--task T<n>] [--branch <b>] -m "<message>"... [--merge <ref> [--resolved]] [--patch
- * <file>]... [--allow-revert <sha>]... [--patch-out <file>] [-- <path>...]`; repeated `-m` values become separate
- * paragraphs, as with `git commit`, and repeated `--patch` files all apply, in the order given. `--branch` names the
- * branch the checkout must be on (commitTarget). `--patch-out` (toli's own checkout only) writes the commit as `git
- * format-patch` text to `<file>`, with its sha256 in `<file>.sha256`, instead of committing.
+ * `toli commit <project> [--task T<n>] [--branch <b> [--from <base>]] -m "<message>"... [--merge <ref> [--resolved]]
+ * [--patch <file>]... [--allow-revert <sha>]... [--patch-out <file>] [-- <path>...]`; repeated `-m` values become
+ * separate paragraphs, as with `git commit`, and repeated `--patch` files all apply, in the order given. `--branch`
+ * names the branch the checkout must be on (commitTarget), or with `--from` the new branch cut from `<base>`
+ * (commitFrom). `--patch-out` (toli's own checkout only) writes the commit as `git format-patch` text to `<file>`, with
+ * its sha256 in `<file>.sha256`, instead of committing.
  */
 export function commitCommand(argv: string[]): void {
     const args = new Args(argv, {
         booleans: ["resolved"],
-        values: ["message", "task", "branch", "patch", "allow-revert", "merge", "patch-out"],
+        values: ["message", "task", "branch", "from", "patch", "allow-revert", "merge", "patch-out"],
     });
     args.maxPositional(1);
     const name = args.pos(0, "project");
     const patchOut = args.str("patch-out");
     const named = args.str("branch");
+    const from = args.str("from");
+    const merge = args.str("merge");
+    if (from !== undefined && named === undefined)
+        throw new ToliError(
+            '--from <base> needs --branch <new>, the branch to create from it: toli commit <project> --branch <new> --from <base> -m "..." -- <path>...',
+        );
+    if (from !== undefined && patchOut !== undefined)
+        throw new ToliError("--patch-out builds on HEAD: drop --from (git am applies the patch on any branch)");
+    if (from !== undefined && (merge !== undefined || args.bool("resolved")))
+        throw new ToliError("--from cannot carry a merge: it commits the named paths' change onto <base>");
     const toliRoot = patchOut === undefined ? null : toliSelfCheckout(name);
     if (patchOut !== undefined && toliRoot === null)
         throw new ToliError("--patch-out is for toli's own checkout: bin/toli commit toli --patch-out <file> ...");
     if (patchOut !== undefined && named !== undefined)
         throw new ToliError("--patch-out builds on HEAD: drop --branch (the patch names no branch; git am applies it)");
     const target: { dir: string; branch?: string } =
-        toliRoot === null ? commitTarget(name, args.str("task"), named) : { dir: toliRoot };
+        from !== undefined && named !== undefined
+            ? fromTarget(name, args.str("task"), named)
+            : toliRoot === null
+              ? commitTarget(name, args.str("task"), named)
+              : { dir: toliRoot };
     const { dir } = target;
     const paragraphs = args.all("message");
     if (paragraphs.length === 0) throw new ToliError('commit needs -m "<message>"');
@@ -297,7 +315,6 @@ export function commitCommand(argv: string[]): void {
     const patches = args
         .all("patch")
         .map((file) => ({ name: file, diff: readFileSync(resolve(process.cwd(), file), "utf8") }));
-    const merge = args.str("merge");
     const check = commitCheck(name, args.str("task"), patchOut === undefined && merge === undefined);
     const request: CommitRequest = {
         dir,
@@ -313,6 +330,16 @@ export function commitCommand(argv: string[]): void {
     };
     if (patchOut !== undefined) {
         writePatch(exportPatch(request), resolve(process.cwd(), patchOut));
+        return;
+    }
+    if (from !== undefined && target.branch !== undefined) {
+        const created = commitFrom({ ...request, branch: target.branch, from });
+        out(created.sha);
+        if (created.check !== null) warn(coverText(created.check));
+        warn(
+            `toli: created ${created.branch} from ${from} (${created.base.slice(0, 12)}) with ${created.files.join(", ")}; ` +
+                `the checkout stays on HEAD ${created.source.slice(0, 12)} with its index and working tree unchanged`,
+        );
         return;
     }
     const committed = safeCommit(request);

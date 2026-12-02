@@ -2,7 +2,7 @@
 // besides them the branch `--branch <b>` names when the checkout is on it, the running task's own branch (the
 // project's task-branch pattern, or `toli/<id>-*`), and the project's declared release-branch patterns (`project set
 // --release-branches`). The default branch stays refused to those three unless the project's mode commits straight to
-// it.
+// it. `--branch <new> --from <base>` (fromTarget) names a new branch instead, which the checkout never switches to.
 import { currentBranch } from "../core/git.ts";
 import { addressName } from "../core/persona.ts";
 import { run, ToliError } from "../core/util.ts";
@@ -19,10 +19,15 @@ export const PLAIN_TASK_BRANCH = "toli/<id>-<slug>";
 
 export const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** `--branch <b>`: refuse an invalid name, a detached HEAD, and a checkout on any branch but `<b>`. */
-function requireNamedBranch(dir: string, actual: string | null, named: string): void {
+/** Refuse a `--branch` value git would not take as a branch name. */
+function requireValidBranchName(named: string): void {
     if (run(["git", "check-ref-format", "--branch", named]).code !== 0)
         throw new ToliError(`--branch "${named}" is not a valid branch name`);
+}
+
+/** `--branch <b>`: refuse an invalid name, a detached HEAD, and a checkout on any branch but `<b>`. */
+function requireNamedBranch(dir: string, actual: string | null, named: string): void {
+    requireValidBranchName(named);
     if (actual === named) return;
     throw new ToliError(
         `refusing: ${dir} is on ${actual === null ? "a detached HEAD" : `"${actual}"`}, but --branch names "${named}": ` +
@@ -216,4 +221,24 @@ export function commitTarget(name: string, taskId: string | undefined, named: st
         );
     requireWorkingBranch(project, target.dir, actual);
     return { dir: target.dir, branch: actual };
+}
+
+/**
+ * The checkout a `--branch <new> --from <base>` commit reads (the task's workspace for `--task`, else the clone),
+ * whatever branch it is on, and the new branch: a valid name, never a project's default branch unless its mode is
+ * `commit`, and never from a task's per-task workspace, which follows the task's one branch. toli's own checkout is
+ * refused: its work lands on `develop`, or as a `--patch-out` patch on a release install.
+ */
+export function fromTarget(name: string, taskId: string | undefined, named: string): CommitTarget {
+    if (toliSelfCheckout(name) !== null)
+        throw new ToliError(
+            "--from is for project clones: toli's own work lands on develop (bin/toli commit toli -m ... -- <paths>), " +
+                'or on a release install as a patch (bin/toli commit toli --patch-out <file> -m "<message>" -- <paths>)',
+        );
+    requireValidBranchName(named);
+    const target = workDir(name, taskId);
+    if (target.branch !== null) requireOneTaskBranch(target.task?.id ?? "the task", target.branch, named);
+    const { dir } = target;
+    requireNotDefaultBranch(findProject(name), dir, named);
+    return { dir, branch: named };
 }

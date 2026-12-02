@@ -91,7 +91,7 @@ const USAGE = `usage: bin/toli <command> [args]
   lead install|uninstall | status [--json] | run [--once] | attach | full [--status] [--json] | full --reason "..." [--until 30m|2h|<time>] [--by <who>] | full --stop [--reason "..."] [--by <who>] | full --clear | decline [<project> [--clear]] [--json] | rail [on|off] [--project <p>]... [--json]
   needs [--json] | needs --table [--batch <n>] [--size <n>] [--renumber]
   issue "<title>" (--body <text> | --body-file <file>) [--dry-run]
-  commit <project> [--task T<n>] [--branch <b>] -m "<message>"... [--merge <ref> [--resolved]] [--patch <file>]... [--allow-revert <sha>]... [--patch-out <file>] [-- <path>...]
+  commit <project> [--task T<n>] [--branch <b> [--from <base>]] -m "<message>"... [--merge <ref> [--resolved]] [--patch <file>]... [--allow-revert <sha>]... [--patch-out <file>] [-- <path>...]
     (--resolved -- [<conflicted paths>] [<merged paths you fix>]: fixes land in the merge, as Merge-amended: trailers; a clean merge too)
   catch-up scan [<project>] [--no-fetch] | merge <project> --tag <vX.Y.Z> [--task T<n>] [--json] | undo <project> --branch <b> --merge <sha>
   branch <project> <branch>

@@ -231,6 +231,17 @@ detached HEAD; and `main` or origin's default branch, by flag or release pattern
 merge). toli's own checkout takes `--branch <b>` too but never for `main`, and `--patch-out` takes none. Each refusal
 names the flag that lands the commit when the brief does name the branch the checkout is on.
 
+To offer work from a clone on another branch as a new branch cut from a base (several fixers sharing one same-branch
+clone, each sending its fix from `origin/main`), name the new branch and its base:
+
+    bin/toli commit app --branch wf/app-1234-fix --from origin/main -m "Fix the login redirect" -- src/login.ts
+
+It takes the named paths' working-tree change against the checkout's HEAD (not the branch's earlier commits), applies
+it onto `<base>`'s tree in a private index, runs every check of a plain commit on the result and creates the branch
+with that one commit; the checkout stays on its branch with its index and working tree untouched. A change that does
+not apply onto `<base>` (it touches lines only the clone's branch has) is refused, naming both, as is a branch that
+already exists: commit on an existing branch from a checkout on it.
+
 ## Live-stack mode
 
 A `same-branch` project whose dev stack rebuilds itself on save (a backend under a file watcher, a hot-reloading
