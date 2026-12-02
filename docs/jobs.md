@@ -84,7 +84,11 @@ claimed job is never run twice, and a run still marked running after 3 hours is 
 resumes. Each headless run is stopped at its job's deadline (`maxMinutes`, 30 minutes unless set; a rate-limit retry
 counts against the same deadline) and sooner when it shows no progress for `capacity.stallMinutes`. A run stopped at
 its deadline that never called `job finish` records the result `status: timed-out`, never `ok` (a slow or swapping
-machine once kept a 4-minute job running for 2 hours). A job whose
+machine once kept a 4-minute job running for 2 hours). A timed-out run is due again at once, one time: the retry's
+result says `- retry: yes`, `job list` shows `next=now (retry of a timed-out run)` until it starts, and a retry that
+times out too waits for the next scheduled window. On macOS each headless run holds a sleep assertion while it runs
+(`caffeinate -i -s -w <toli pid>`: no idle sleep, no system sleep on AC power, released when the run ends or toli
+exits), so a sleeping Mac never cuts a run off mid-way; closing the lid still sleeps it. A job whose
 `maxMinutes` is not a whole number of minutes (or `null`) is refused before it starts.
 
 Scheduled runs follow fixed rules: never push, merge, or open a PR, and never ask questions; anything that needs

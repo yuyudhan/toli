@@ -17,6 +17,7 @@ import { runMinuteMs } from "../jawans/runs.ts";
 import { HARNESS_STOP_GRACE_MS, type StopRoot, stopTree } from "../jawans/stop.ts";
 import { loadRetention } from "../records/prune.ts";
 import { type BegunRun, finishJob, type JobConfig, loadJobState, releaseJob } from "./jobs.ts";
+import { holdAwake } from "./keep-awake.ts";
 import { attemptWithinLimits, jobModel, type Outcome } from "./limit-pause.ts";
 
 /** A headless run's deadline when its job in config/jobs.json sets no `maxMinutes`. */
@@ -60,6 +61,8 @@ export async function runHeadless(job: JobConfig, begun: BegunRun): Promise<stri
     });
     // The tick starts toli with PATH alone; omp needs the login profile's provider keys.
     adoptLoginEnv();
+    // A Mac stays awake for the run, so sleep never cuts it off mid-way (src/jobs/keep-awake.ts).
+    const releaseAwake = holdAwake();
     const choice = jobModel(job);
     let model: string | null;
     let fallback: string;
@@ -116,6 +119,7 @@ export async function runHeadless(job: JobConfig, begun: BegunRun): Promise<stri
         };
         ({ result, model, fallback } = await attemptWithinLimits(job, choice, attempt));
     } finally {
+        releaseAwake();
         removeRun(begun.runId);
     }
     // omp stopped at startup because its auth broker is down: no run, the window stays due for the broker's return.

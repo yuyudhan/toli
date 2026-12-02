@@ -1,8 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Args } from "../core/args.ts";
-import { hasMachine, loadMachine, type Machine } from "../core/config.ts";
-import { cronFiredBetween, localTime, localTimeZone, parseCron } from "../core/cron.ts";
+import { loadMachine, type Machine } from "../core/config.ts";
+import { cronFiredBetween, parseCron } from "../core/cron.ts";
 import { paths } from "../core/paths.ts";
 import {
     now,
@@ -20,10 +20,11 @@ import {
 import { currentStop } from "../fleet/full.ts";
 import { parseOptionalTier, type Tier } from "../harness/models.ts";
 import { requireKnownProject } from "../projects/builtin.ts";
+import { list } from "./list.ts";
 import { deliverOutbox, queueOutbox } from "./outbox.ts";
 import { buildPrompt } from "./prompt.ts";
 import { resultSubcommands } from "./results.ts";
-import { nextRunAt, noteCron, OVERDUE_GRACE_MS, windowStart } from "./window.ts";
+import { noteCron, windowStart } from "./window.ts";
 
 export type JobShape = "scout" | "ship";
 export type Via = "session" | "headless";
@@ -46,8 +47,11 @@ export type JobConfig = {
     createdAt: string;
 };
 
-/** `previousRun`: the job's lastRun before this claim, restored when the run is released (releaseJob). */
-export type RunningRun = { runId: string; via: Via; startedAt: string; previousRun?: string };
+/**
+ * `previousRun`: the job's lastRun before this claim, restored when the run is released (releaseJob). `retry`: this run
+ * is the one retry of a timed-out run.
+ */
+export type RunningRun = { runId: string; via: Via; startedAt: string; previousRun?: string; retry?: boolean };
 
 export type JobState = {
     lastRun?: string;
@@ -55,6 +59,8 @@ export type JobState = {
     lastStatus?: RunStatus;
     lastFinished?: string;
     lastResult?: string;
+    /** The last run timed out and was no retry itself: due once more at once, then the schedule resumes. */
+    retryDue?: boolean;
     /** The cron this state's schedule window belongs to; a config edit that changes it is noticed against this. */
     cron?: string;
     /** When `cron` was first seen changed (or first recorded on older state): no earlier slot of it counts as missed. */
@@ -120,6 +126,7 @@ export function dueJobs(at: Date, machine: Machine): JobConfig[] {
             const since = windowStart(job, jobState, at);
             noteCron(job, jobState, at);
             if (jobState.running) return false;
+            if (jobState.retryDue) return true;
             return cronFiredBetween(parseCron(job.cron), since, at);
         }),
     );
@@ -152,7 +159,9 @@ export function beginJob(name: string, via: Via): BegunRun {
             via,
             startedAt: at.toISOString(),
             ...(jobState.lastRun === undefined ? {} : { previousRun: jobState.lastRun }),
+            ...(jobState.retryDue ? { retry: true } : {}),
         };
+        delete jobState.retryDue;
         jobState.lastRun = at.toISOString();
         noteCron(job, jobState, at);
         return id;
@@ -187,6 +196,7 @@ export function finishJob(name: string, runId: string, body: string, status: Run
             `- started: ${running.startedAt}`,
             `- finished: ${at.toISOString()}`,
             `- status: ${status}`,
+            ...(running.retry ? ["- retry: yes"] : []),
             ...(silent ? ["- quiet: yes"] : []),
         ].join("\n");
         writeTextAtomic(resultPath, `${header}\n\n${body.trimEnd()}\n`);
@@ -194,6 +204,8 @@ export function finishJob(name: string, runId: string, body: string, status: Run
         jobState.lastStatus = status;
         jobState.lastFinished = at.toISOString();
         jobState.lastResult = resultPath;
+        // A run cut off at its deadline (often by a sleeping machine) runs once more at once; a retry never retries.
+        if (status === "timed-out" && !running.retry) jobState.retryDue = true;
         return { path: resultPath, run: running };
     });
     if (!silent && machine.role === "worker" && machine.coordinator) {
@@ -215,6 +227,7 @@ export function releaseJob(name: string, runId: string): void {
         delete jobState.running;
         if (running.previousRun === undefined) delete jobState.lastRun;
         else jobState.lastRun = running.previousRun;
+        if (running.retry) jobState.retryDue = true;
     });
 }
 
@@ -261,68 +274,6 @@ function add(argv: string[]): void {
         state[name] = { cron };
     });
     out(`added job ${name} (${cron})`);
-}
-
-/** A job's next run as `job list` shows it: local time and zone, `(overdue)` once past the grace, or why none. */
-function nextRunText(job: JobConfig, jobState: JobState | undefined, here: string | null, at: Date): string {
-    if (job.machine && here !== null && job.machine !== here) return `next=on ${job.machine}`;
-    let next: Date | null;
-    try {
-        next = nextRunAt(job, jobState, at);
-    } catch (error) {
-        return `next=none (${error instanceof Error ? error.message : String(error)})`;
-    }
-    if (next === null) return "next=none within a year";
-    const overdue = !jobState?.running && next.getTime() + OVERDUE_GRACE_MS <= at.getTime();
-    return `next=${localTime(next)}${overdue ? " (overdue)" : ""}`;
-}
-
-function list(argv: string[]): void {
-    const args = new Args(argv, { booleans: ["json"] });
-    args.maxPositional(0);
-    const state = loadJobState();
-    const here = hasMachine() ? loadMachine().name : null;
-    const at = now();
-    const jobs = loadJobs();
-    if (args.bool("json")) {
-        const timeZone = localTimeZone();
-        printJson(
-            jobs.map((job) => {
-                const jobState = state[job.name];
-                const elsewhere = job.machine !== undefined && here !== null && job.machine !== here;
-                let next: Date | null = null;
-                if (!elsewhere)
-                    try {
-                        next = nextRunAt(job, jobState, at);
-                    } catch {
-                        // A cron that does not parse has no next run; the text listing and the sweep say why.
-                    }
-                return { ...job, state: jobState ?? {}, nextRun: next?.toISOString() ?? null, timeZone };
-            }),
-        );
-        return;
-    }
-    if (jobs.length === 0) {
-        out("no jobs");
-        return;
-    }
-    for (const job of jobs) {
-        const jobState = state[job.name] ?? {};
-        const paused = job.pausedAt === undefined ? "paused" : `paused since ${localTime(new Date(job.pausedAt))}`;
-        const parts = [
-            job.name,
-            job.enabled ? "active" : paused,
-            job.cron,
-            job.enabled ? nextRunText(job, jobState, here, at) : "",
-            job.tier ? `${job.shape} tier=${job.tier}` : job.shape,
-            job.project ? `project=${job.project}` : "",
-            job.machine ? `machine=${job.machine}` : "",
-            job.maxMinutes === undefined ? "" : `deadline=${job.maxMinutes === null ? "none" : `${job.maxMinutes}m`}`,
-            jobState.running ? `running since ${jobState.running.startedAt}` : "",
-            jobState.lastStatus ? `last=${jobState.lastStatus} ${jobState.lastFinished ?? ""}` : "",
-        ];
-        out(parts.filter((part) => part !== "").join("\t"));
-    }
 }
 
 function setEnabled(argv: string[], enabled: boolean): void {

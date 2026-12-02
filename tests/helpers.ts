@@ -120,8 +120,9 @@ export function sandbox(): Sandbox {
         "df",
         "printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\n/dev/x 2147483648 1 1073741824 50%% /\\n'",
     );
-    // Never the host's battery: a coordinator's tick on a laptop running the tests would post a low-battery alert.
+    // Never the host's battery (a tick on a test laptop would alert) nor its sleep assertion (src/jobs/keep-awake.ts).
     stub("pmset", "echo \"Now drawing from 'AC Power'\"");
+    stub("caffeinate", "exit 0");
     stub(
         "crontab",
         'if [ "$1" = "-l" ]; then echo "no crontab for test" >&2; else echo "crontab stub: writes refused" >&2; fi; exit 1',
