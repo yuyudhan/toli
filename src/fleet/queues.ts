@@ -1,7 +1,7 @@
 // `bin/toli fleet queues` and the lead service's balancing pass. Work goes to the machine with the shortest queue
 // (src/fleet/pick.ts rankMachines); between leads, a machine whose queue is `lead.balanceGap` deeper than the shortest
-// offers its queued work to that machine's lead, and a machine with an empty queue asks the deepest one for work
-// (docs/sardars.md "Queues decide where work goes").
+// offers its queued work to that machine's lead, and a machine with an empty queue asks the deepest one with queued
+// work it can take for work (docs/sardars.md "Queues decide where work goes").
 import { Args } from "../core/args.ts";
 import { fleetMachine, loadMachine, type Machine, otherFleetMachines } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
@@ -17,13 +17,15 @@ import {
     writeJsonAtomic,
 } from "../core/util.ts";
 import { sendToMachine } from "../jobs/outbox.ts";
+import type { Shape } from "../records/backlog.ts";
 import { addInboxItem } from "../records/inbox.ts";
 import { briefPath } from "../records/stale.ts";
 import { fleetStatus } from "./fleet-probe.ts";
 import { declines, declinesText, rankMachines, refusesShip, verifyOnlyText } from "./pick.ts";
-import { perSlot, type Queue, queueText, slotText, waitingTasks } from "./queue.ts";
+import type { OpenWork } from "./placement.ts";
+import { movable, perSlot, type Queue, queueText, slotText, waitingTasks } from "./queue.ts";
 import { type Rail, railCovers, railReason } from "./rail.ts";
-import type { FleetEntry } from "./resources.ts";
+import type { FleetEntry, Resources } from "./resources.ts";
 
 const DEFAULT_BALANCE_MINUTES = 30;
 const DEFAULT_BALANCE_GAP = 3;
@@ -224,34 +226,32 @@ function alreadyOffered(machine: string, ids: string[]): boolean {
 type OfferLine = { id: string; line: string };
 
 /**
+ * Whether the machine of `resources` (null: unknown, so only work of no project) takes `work` from the balancer: a
+ * project it has a clone of (its published `projects`: a machine that registered only some projects takes only those,
+ * and the balancer never asks it to clone one), not one it declined (`lead decline`: no work of it at all, whatever
+ * the shape), no ship work of a project it marked verify-only (verify work goes, with `--verify`), and no ship work,
+ * verify work included, of a project it is a release rail for (`lead rail on --project <p>`).
+ */
+function takes(resources: Resources | null, work: { project: string; shape: Shape; verify?: boolean }): boolean {
+    if (work.project === "") return true;
+    if (resources === null || !resources.projects.includes(work.project)) return false;
+    if (declines(resources, work.project)) return false;
+    if (work.shape !== "ship") return true;
+    if (work.verify !== true && refusesShip(resources, work.project)) return false;
+    return !railCovers(resources.queue?.rail, work.project);
+}
+
+/**
  * The delegate command for each of this machine's tasks waiting for a jawan that `target` can take, with its brief
- * when it has one. A task bound to this machine stays out: delegated here by another machine (work is never bounced
- * or delegated on by the balancer; this covers verify work `target` itself delegated), pinned here (`task pin`), of a
- * project `target` has no clone of (its published `projects`: a machine that registered only some projects takes
- * only those, and an unsolicited offer never asks it to clone one), of a project `target` declined (`lead decline`:
- * no work of it at all, whatever the shape), ship work of a project `target` marked verify-only (verify work goes,
- * with `--verify`), or ship work, verify work included, of a project `target` is a release rail for (`lead rail on
- * --project <p>`; a rail for every project gets no offer at all). A scout task's command keeps its shape. Each
- * command ends in `--for T<n>`, so taking the offer records the delegation on the local task: it leaves this
- * machine's queue (and `fleet check`'s waiting work) as delegated away, instead of being counted here and there.
+ * when it has one. A task bound to this machine stays out (`movable`: delegated here by another machine, which covers
+ * verify work `target` itself delegated, or pinned here), and so does one `target` does not take (`takes`; a rail for
+ * every project gets no offer at all). A scout task's command keeps its shape. Each command ends in `--for T<n>`, so
+ * taking the offer records the delegation on the local task: it leaves this machine's queue (and `fleet check`'s
+ * waiting work) as delegated away, instead of being counted here and there.
  */
 function delegateLines(target: FleetEntry): OfferLine[] {
-    const cloned = new Set(target.resources?.projects ?? []);
     return waitingTasks()
-        .filter(
-            (task) =>
-                task.delegatedBy === undefined &&
-                task.pinned === undefined &&
-                (task.project === "" || cloned.has(task.project)) &&
-                !(target.resources !== null && declines(target.resources, task.project)) &&
-                !(
-                    task.shape === "ship" &&
-                    task.verify !== true &&
-                    target.resources !== null &&
-                    refusesShip(target.resources, task.project)
-                ) &&
-                !(task.shape === "ship" && railCovers(target.resources?.queue?.rail, task.project)),
-        )
+        .filter((task) => movable(task) && takes(target.resources, task))
         .map((task) => {
             const brief = briefPath(task.project, task.id);
             const line = [
@@ -264,6 +264,38 @@ function delegateLines(target: FleetEntry): OfferLine[] {
             ].join(" ");
             return { id: task.id, line };
         });
+}
+
+/**
+ * The queued work `queue`'s machine publishes as offerable to other leads (its `offerable` ids, each in its
+ * `openWork`); null when its toli is too old to say.
+ */
+function offerableWork(queue: Queue): OpenWork[] | null {
+    if (queue.offerable === undefined) return null;
+    const ids = new Set(queue.offerable);
+    return (queue.openWork ?? []).filter((open) => ids.has(open.task));
+}
+
+/**
+ * The machine an empty queue asks for work: the deepest other queue at least `gap` deep with offerable work this
+ * machine (`self`) takes, and how many of its tasks that is; `takeable` is null for a machine too old to publish its
+ * offerable work, asked on its depth alone. Running jawans, held tasks and work pinned or delegated there count toward
+ * a depth but are never work to ask for.
+ */
+function askTarget(
+    others: Known[],
+    self: Resources | null,
+    gap: number,
+): { row: Known; takeable: number | null } | undefined {
+    const deepestFirst = [...others].sort((a, b) => b.queue.depth - a.queue.depth);
+    for (const row of deepestFirst) {
+        if (row.queue.depth < gap) return undefined;
+        const work = offerableWork(row.queue);
+        if (work === null) return { row, takeable: null };
+        const takeable = work.filter((open) => takes(self, open)).length;
+        if (takeable > 0) return { row, takeable };
+    }
+    return undefined;
 }
 
 /** The first other machine, lightest queue first, at least `gap` below `depth` that can take some queued task. */
@@ -289,9 +321,9 @@ function offerTarget(
  * least the gap above the shortest other known queue, it offers its queued work to the first machine, lightest queue
  * first, still at least the gap below it that can take some of it: an offer in its own inbox (waking its lead) with a
  * `bin/toli delegate` command per such task, posted once per change (the same task set offered to the same machine
- * last time is not posted again). When its queue is empty and another machine's is at least the gap deep, it asks
- * that machine's lead for work, unless this machine is full or a release rail for every project. Returns the line to
- * log.
+ * last time is not posted again). When its queue is empty it asks for work the lead of the deepest other machine at
+ * least the gap deep that publishes offerable queued work this machine takes (`askTarget`), unless this machine is
+ * full or a release rail for every project. Returns the line to log.
  */
 export async function balancePass(): Promise<string | null> {
     const machine = loadMachine();
@@ -304,8 +336,7 @@ export async function balancePass(): Promise<string | null> {
     const self = rows.find((row) => row.local);
     const others = rows.filter((row) => !row.local);
     const shortest = others[0];
-    const deepest = deepestQueue(others);
-    if (self === undefined || shortest === undefined || deepest === undefined) return null;
+    if (self === undefined || shortest === undefined) return null;
     const depth = self.queue.depth;
     if (depth === 0 && (self.queue.full !== undefined || self.queue.rail === true)) return null;
     if (depth >= shortest.queue.depth + gap) {
@@ -324,11 +355,16 @@ export async function balancePass(): Promise<string | null> {
         recordSent({ kind: "offer", machine: target.machine, at: now().toISOString() }, ids);
         return `queue: offered work to ${target.machine} (${machine.name} ${depth}, ${target.machine} ${target.queue.depth})`;
     }
-    if (depth !== 0 || deepest.queue.depth < gap) return null;
-    const verifyOnly = entries.find((entry) => entry.local)?.resources?.verifyOnly ?? [];
+    if (depth !== 0) return null;
+    const local = entries.find((entry) => entry.local)?.resources ?? null;
+    const ask = askTarget(others, local, gap);
+    if (ask === undefined) return null;
+    const { row: deepest, takeable } = ask;
+    const verifyOnly = local?.verifyOnly ?? [];
     const rail = self.queue.rail;
+    const takeText = takeable === null ? "" : `, ${takeable} of its queued tasks ${machine.name} can take`;
     const body = [
-        `${machine.name}'s queue is empty; ${deepest.machine}'s is ${deepest.queue.depth} deep (lead.balanceGap ${gap}).`,
+        `${machine.name}'s queue is empty; ${deepest.machine}'s is ${deepest.queue.depth} deep${takeText} (lead.balanceGap ${gap}).`,
         `Hand queued work over with: bin/toli delegate ${machine.name} "<title>" --brief <file> [--project <p>]`,
         ...verifyOnly.map((project) => `No ship work of ${project}: ${machine.name} is ${verifyOnlyText(project)}.`),
         ...(self.queue.declines ?? []).map(

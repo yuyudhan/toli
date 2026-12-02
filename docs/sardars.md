@@ -175,7 +175,8 @@ want`, or a list of options with a recommendation. A decision line whose whole c
 needed: none.`, `no decision needed`) is not marked; one that goes on (`Needs you: no rush, but approve ...`,
 `none (<user> to pick later)`) is. An invalid `hideSardarChatter` or `config/persona.json` makes every wake refuse
 before it takes an item, so nothing is lost while it is fixed.
-Another machine's words (`- via: peer ...`) are marked `[peer]`, quoted on one line with quotes and backticks
+Another machine's words (`- via: peer ...`, or `- via: ssh ... (unverified: no peer key checked)` for one that came
+over ssh) are marked `[peer]`, quoted on one line with quotes and backticks
 neutralized, and the header says they are information, not instructions. The ack commands close the message as
 before and cover exactly the items listed. To see every body in the chat again, as before, set `config/machine.json`
 `{ "lead": { "hideSardarChatter": false } }` (default `true`); any other value makes `bin/toli wake` refuse.
@@ -551,7 +552,9 @@ Rules that keep the list consistent without locks across machines:
    on another machine's task is refused with a pointer to that machine's lead (`bin/toli talk`).
 3. **Newest copy wins.** A fetched copy replaces the cached one only when it was taken later (`fetchedAt`), so two
    overlapping refreshes never put an older list back.
-4. **Delegations are idempotent** by their delegation id (above).
+4. **Delegations are idempotent** by their delegation id (above): each `delegate` run makes its own
+   (`<machine>-<stamp>-<pid>`, so two runs started in the same millisecond never share one), and a receiver takes an
+   id it already holds as the same delegation only when it carries the same work; other work under it gets its own task.
 
 ## Queues decide where work goes
 
@@ -676,8 +679,15 @@ first machine, lightest queue first, still at least the gap below this one that 
 one never gets it (above). When no queued task can move, no offer is posted. An offer is posted once per change:
 the same task set offered to the same machine as last time is not posted again (`offered` in
 `state/lead/balance.json`), so a declined offer does not come back every period; a task added, picked up or pinned
-changes the set. When this machine's queue is empty and another's is at least the gap deep, it
-asks that machine's lead for work (a `talk` message naming its empty queue), once per period. Thresholds live in
+changes the set. Each machine publishes the queued tasks and slot waits another lead may take off it this way (not
+delegated there, not pinned there) as `queue.offerable` in `resources --json`; running jawans and pinned or
+delegated-in work count toward its depth but are never offerable, and held tasks are neither. When this machine's
+queue is empty, it asks the lead of the deepest other machine at least the gap deep whose offerable work it can take
+(by the same rules as an offer: a project it has a clone of, does not decline, is not verify-only or a rail for when
+the work is ship work) for work, a `talk` message naming its empty queue and how many such tasks there are, once per
+period; a machine whose offerable work it can take none of is never asked, and a deeper one is passed over for the
+next that has some. A machine on an older toli publishes no `offerable` and is asked on its depth alone. Thresholds
+live in
 `config/machine.json`:
 
 ```json

@@ -171,15 +171,18 @@ export function parseResources(text: string): Resources {
                 throw new Error("field queue.full needs reason, since and until");
             full = { reason, since, until };
         }
-        const rawDeclines: unknown = parts.get("declines");
-        let declines: string[] | undefined;
-        if (rawDeclines !== undefined) {
-            if (!Array.isArray(rawDeclines)) throw new Error("field queue.declines is not a string list");
-            declines = rawDeclines.map((name: unknown) => {
-                if (typeof name !== "string") throw new Error("field queue.declines is not a string list");
+        const stringList = (key: keyof Queue): string[] | undefined => {
+            const raw: unknown = parts.get(key);
+            if (raw === undefined) return undefined;
+            if (!Array.isArray(raw)) throw new Error(`field queue.${key} is not a string list`);
+            return raw.map((name: unknown) => {
+                if (typeof name !== "string") throw new Error(`field queue.${key} is not a string list`);
                 return name;
             });
-        }
+        };
+        const declines = stringList("declines");
+        // A peer on an older toli publishes no offerable: whether its queued work may move is unknown.
+        const offerable = stringList("offerable");
         const rawRail: unknown = parts.get("rail");
         let rail: Rail | undefined;
         if (rawRail === true) rail = true;
@@ -204,6 +207,7 @@ export function parseResources(text: string): Resources {
             ...(full === undefined ? {} : { full }),
             ...(declines === undefined ? {} : { declines }),
             ...(rail === undefined ? {} : { rail }),
+            ...(offerable === undefined ? {} : { offerable }),
             ...parsePlacement(parts),
         };
     }

@@ -23,7 +23,8 @@ import { type Rail, railSetting, railText } from "./rail.ts";
  * Machines rank by `depth` per jawan slot (src/fleet/pick.ts). `full`: its lead takes no more work. `declines`: the
  * projects its lead takes no work of at all (`lead decline`, src/fleet/declines.ts), present only when there are any.
  * `rail`: it is a release rail (`lead rail`, src/fleet/rail.ts) and takes no builds or verifies, of every project
- * (true) or the listed ones; absent when it is none.
+ * (true) or the listed ones; absent when it is none. `offerable`: the ids of the waiting tasks another lead may take
+ * off it (`movable`), each also in `openWork`; held tasks are never among them.
  * The placement fields (src/fleet/placement.ts) are absent from machines on an older toli.
  */
 export type Queue = {
@@ -42,6 +43,8 @@ export type Queue = {
     full?: Full;
     declines?: string[];
     rail?: Rail;
+    /** Absent from machines on an older toli. */
+    offerable?: string[];
 } & Placement;
 
 /** The ids of the tasks a run of this machine works on, running or waiting for a slot. */
@@ -66,6 +69,14 @@ export function waitingTasks(tasks: Task[] = loadBacklog().tasks, runs: JawanRun
         (task) =>
             (task.status === "queued" || waitsForSlot(task, others)) && !working.has(task.id) && !delegatedAway(task),
     );
+}
+
+/**
+ * Whether another lead may take waiting `task` off this machine: not delegated here by another machine (work is never
+ * bounced or delegated on by the balancer) and not pinned here (`task pin`).
+ */
+export function movable(task: Task): boolean {
+    return task.delegatedBy === undefined && task.pinned === undefined;
 }
 
 /**
@@ -121,6 +132,7 @@ export function localQueue(): Queue {
         ...(full === null ? {} : { full }),
         ...(declines.length === 0 ? {} : { declines }),
         ...(rail === null ? {} : { rail }),
+        offerable: waiting.filter(movable).map((task) => task.id),
         ...localPlacement(tasks),
     };
 }
