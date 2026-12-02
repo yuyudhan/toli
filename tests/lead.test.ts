@@ -261,6 +261,37 @@ describe("lead run drains for a restart", () => {
         once(box);
         expect(calls(setup)).toHaveLength(1);
     }, 30_000);
+
+    test("a lead lock that times out under load is logged and retried next pass, never crashing the service", () => {
+        const setup = lead();
+        const { box } = setup;
+        mkdirSync(join(box.root, "state", "lead"), { recursive: true });
+        writeFileSync(
+            join(box.root, "state", "lead", "restart.json"),
+            JSON.stringify({ requestedAt: "2999-01-01T00:00:00.000Z", reason: "test", exit: true, until: null }),
+        );
+        // A live holder keeps the lead lock (fresh, so never stale) past three 10s lock waits (the start, a turn
+        // claim, a restart check), then releases it so the standing restart ends the loop cleanly. Detached, so it is
+        // reaped when it exits while this test blocks on the service.
+        const lock = join(box.root, "state", "lead.lock");
+        const hold = `echo $$ > '${lock}'; for i in $(seq 32); do touch '${lock}'; sleep 1; done; rm -f '${lock}'`;
+        const spawned = Bun.spawnSync(["sh", "-c", 'sh -c "$1" >/dev/null 2>&1 & echo $!', "sh", hold]);
+        const holder = Number(spawned.stdout.toString().trim());
+        try {
+            while (!existsSync(lock)) Bun.sleepSync(10);
+            const result = box.toli(["lead", "run"], { env: { TOLI_LEAD_POLL_MS: "100" }, timeoutMs: 60_000 });
+            const log = readFileSync(join(box.root, "logs", "lead.log"), "utf8");
+            expect(result.code).toBe(0);
+            expect(log).toContain("restart check failed: timed out waiting for lock");
+            expect(log).toContain("a restart was asked for (test)");
+        } finally {
+            try {
+                process.kill(holder);
+            } catch {
+                // Already exited after releasing the lock.
+            }
+        }
+    }, 70_000);
 });
 
 describe("lead status and attach", () => {

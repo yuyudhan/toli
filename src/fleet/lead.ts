@@ -173,23 +173,36 @@ async function superviseListener(interval: number): Promise<() => void> {
 
 /**
  * A restart request that asks this service (started at `startedAt`) to exit, as a log line; null when there is none.
- * The request is cleared, so the service its manager starts next claims turns again.
+ * The request is cleared, so the service its manager starts next claims turns again. A failure (the lead lock timing
+ * out under load) is logged and read as no request: the next pass looks again, and the service never dies of it.
  */
 function restartDue(startedAt: number): string | null {
-    return withLock(leadLock(), () => {
-        const request = readLeadRestart();
-        if (request === null || !request.exit || Date.parse(request.requestedAt) < startedAt) return null;
-        clearLeadRestartLocked(request);
-        return `a restart was asked for (${request.reason}): exiting after the turn so the service restarts`;
-    });
+    try {
+        return withLock(leadLock(), () => {
+            const request = readLeadRestart();
+            if (request === null || !request.exit || Date.parse(request.requestedAt) < startedAt) return null;
+            clearLeadRestartLocked(request);
+            return `a restart was asked for (${request.reason}): exiting after the turn so the service restarts`;
+        });
+    } catch (error) {
+        logLine(`restart check failed: ${errorText(error)}; checking again next pass`);
+        return null;
+    }
 }
 
-/** At start: a restart request made before this service started was for its predecessor, and this is that restart. */
+/**
+ * At start: a restart request made before this service started was for its predecessor, and this is that restart. A
+ * failure is logged, not thrown: a request left standing is cleared by restartDue's next pass or the next start.
+ */
 function clearServedRestart(startedAt: number): void {
-    withLock(leadLock(), () => {
-        const request = readLeadRestart();
-        if (request !== null && Date.parse(request.requestedAt) < startedAt) clearLeadRestartLocked(request);
-    });
+    try {
+        withLock(leadLock(), () => {
+            const request = readLeadRestart();
+            if (request !== null && Date.parse(request.requestedAt) < startedAt) clearLeadRestartLocked(request);
+        });
+    } catch (error) {
+        logLine(`clearing a served restart failed: ${errorText(error)}`);
+    }
 }
 
 /**
