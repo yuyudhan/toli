@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { brief, delegated, parent, tasks } from "./delegate-fixture.ts";
+import { brief, delegated, pair, parent, tasks } from "./delegate-fixture.ts";
 import { editBacklog } from "./fleet-fixture.ts";
 import { type Sandbox, sandbox, withProject } from "./helpers.ts";
 
@@ -232,5 +232,51 @@ describe("parent links (cause 5)", () => {
         other.m2.ok(["task", "handback", "T1", "--reason", "not cloned here"]);
         expect(parent(other.m1)).toMatchObject({ status: "queued" });
         expect(other.m1.ok(["digest"])).not.toContain("child closed");
+    });
+});
+
+describe("stale waits on another machine (T578)", () => {
+    const at = (hours: number) => new Date(Date.parse(START) + hours * 3_600_000).toISOString();
+
+    test("a wait naming a machine whose delegations of the task all closed is shown at once", () => {
+        const { m1, m2 } = pair();
+        withProject(m1, "app");
+        m1.ok(["task", "add", "app", "release"]);
+        m1.ok(["task", "start", "T1", "--agent", "ReleaseSub"]);
+        m1.ok(["delegate", "m2", "verify slice", "--brief", brief(m1), "--for", "T1"]);
+        // The lead restates the wait in its own words: the slice's own wait marker is gone.
+        m1.ok(["task", "wait", "T1", "--on", "m2: verify of abc1, then report upstream"]);
+        expect(m1.ok(["digest"])).not.toContain("stale wait");
+        m2.ok(["task", "done", "T1", "--commit", "abc1"]);
+        expect(parent(m1)).toMatchObject({ status: "active", waitingOn: "m2: verify of abc1, then report upstream" });
+        const line = next(m1.ok(["digest"])).find((entry) => entry.includes("stale wait"));
+        expect(line).toStartWith(
+            '  - stale wait: T1 (app) is active, waiting on "m2: verify of abc1, then report upstream", but every delegation of it to m2 closed (m2/T1 done): ',
+        );
+        expect(line).toContain("bin/toli task done T1 --report <the child's report>");
+        // Its generic waiting line is left out: the stale-wait line names the task.
+        expect(
+            next(m1.ok(["digest"])).filter((entry) => entry.startsWith("  - T1 (app) is active, waiting on")),
+        ).toEqual([]);
+        expect(localBuried(m1, new Date().toISOString()).some((entry) => line?.includes(entry.line))).toBe(true);
+        m1.ok(["task", "start", "T1", "--agent", "ReleaseSub2"]);
+        expect(m1.ok(["digest"])).not.toContain("stale wait");
+    });
+
+    test("a wait naming a machine with no delegation there is shown once it sat untouched for 12 h", () => {
+        const { m1 } = pair();
+        withProject(m1, "app");
+        m1.ok(["task", "add", "app", "verify"], { now: START });
+        m1.ok(["task", "start", "T1", "--agent", "VerifySub"], { now: START });
+        m1.ok(["task", "wait", "T1", "--on", "m2 (placed there by m3): verify of abc1"], { now: START });
+        m1.ok(["task", "add", "app", "deploy"], { now: START });
+        m1.ok(["task", "wait", "T2", "--on", "the Friday deploy window on m1"], { now: START });
+        expect(m1.ok(["digest"], { now: at(11) })).not.toContain("stale wait");
+        const lines = next(m1.ok(["digest"], { now: at(13) })).filter((entry) => entry.includes("stale wait"));
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toStartWith(
+            '  - stale wait: T1 (app) is active, waiting on "m2 (placed there by m3): verify of abc1" for 13h, but no delegation of it to m2 or m3 is recorded here, so no result comes back by itself: ',
+        );
+        expect(lines[0]).toContain('bin/toli talk m2 "<is it done?>"');
     });
 });

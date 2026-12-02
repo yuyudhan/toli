@@ -442,6 +442,15 @@ the task stayed open and nothing else works on it (its agent is one of those del
 closes it (`task done` with the children's report, `task drop`) or dispatches the rest. All of them done closes it
 by itself, as above; one still open means it waits on that one, and no line shows.
 
+**Stale wait.** A task waiting with `task wait --on "<words>"` is reported as waiting, never as needing a jawan, and
+only a slice's own wait marker (`<owner>/T<n> (delegated)`) clears itself when the slice is through: a wait in the
+lead's own words stays after the result is in. So when those words name another machine and no delegation of the task
+on it is open, the digest's Next block and `fleet check` show `stale wait: T<n> (<project>) is active, waiting on
+"<words>", but ...`: at once when every delegation of it there closed (`... closed (<owner>/T<n> done)`: act on its
+report), and after 12 hours untouched when none is recorded here at all (`... no delegation of it to <machine> is
+recorded here, so no result comes back by itself`). The second is work this machine never placed there, such as a
+re-place a third machine made: that task reports to the machine that delegated it, not here, so ask with `talk`.
+
 **Forwarding work on.** A lead that hands delegated work on to a third Sardar, rather than giving it back, delegates
 it with `--for` its own task (or links it with `task link`): `bin/toli delegate <machine> "<title>" --brief <file>
 --for T<n>`. The delegation then carries the chain above it (`upstream`, origin first), and the new task reports to

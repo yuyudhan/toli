@@ -1,19 +1,27 @@
 // Work nobody moves, found from the backlog itself (docs/how-it-works.md "Buried work"): a held task whose answer is
 // recorded, or an answered active task no run took up since (`resume`); a delegation whose owner machine was removed
-// or has not been heard from for OWNER_SILENT_MS (`rehome`); and an active task whose delegations all closed while
-// nothing else works on it (`child-closed`). The digest's Next block and `fleet check` print these lines, so none of it
-// sits unseen. Active tasks whose last run ended with no task update since (`orphans`) get one line for all only where
-// their own stale lines are not shown: past the Next block's list limit (orphansLine).
-import { loadFleet } from "../core/config.ts";
+// or has not been heard from for OWNER_SILENT_MS (`rehome`); an active task whose delegations all closed while
+// nothing else works on it (`child-closed`); and an active task that waits (`task wait --on`) on another machine
+// from which no result comes back by itself (`stale-wait`, T578). The digest's Next block and `fleet check` print
+// these lines, so none of it sits unseen. Active tasks whose last run ended with no task update since (`orphans`) get
+// one line for all only where their own stale lines are not shown: past the Next block's list limit (orphansLine).
+import { loadFleet, machineSettings } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
 import { readJson } from "../core/util.ts";
 import type { Task } from "./backlog.ts";
 import { type DelegateState, splitFleetId } from "./delegation-report.ts";
 import { liveDelegations } from "./placement.ts";
+import { sliceOpen } from "./slice-wait.ts";
 import { redispatchCommand, type StaleTask } from "./stale.ts";
 
 /** How long a delegation's owner may go unheard before its open delegations are offered for a re-home. */
 export const OWNER_SILENT_MS = 2 * 3_600_000;
+
+/**
+ * How long a task may wait on another machine, untouched, with no delegation of it there to report back, before the
+ * wait is shown as stale: a talk's answer or a result placed by a third machine never lands on the task by itself.
+ */
+export const UNTRACKED_WAIT_MS = 12 * 3_600_000;
 
 /**
  * The run's end and the task's last change can be written by the same command a moment apart (a `task start` that
@@ -21,17 +29,17 @@ export const OWNER_SILENT_MS = 2 * 3_600_000;
  */
 const SAME_UPDATE_MS = 60_000;
 
-export type BuriedKind = "resume" | "rehome" | "orphans" | "child-closed";
+export type BuriedKind = "resume" | "rehome" | "orphans" | "child-closed" | "stale-wait";
 
 /** One finding: the task ids it names, the line saying what is buried, and the command that moves it. */
 export type Buried = { kind: BuriedKind; ids: string[]; line: string; command: string };
 
 /**
- * What this machine knows of other machines: the fleet's and the active peers' names, the revoked peers', and when
- * each was last heard from (ms): a fleet probe's snapshot (state/fleet-seen.json) or a pull here
- * (state/pullers.json), whichever is later.
+ * What this machine knows of other machines: its own name (null before `init`), the fleet's and the active peers'
+ * names, the revoked peers', and when each was last heard from (ms): a fleet probe's snapshot (state/fleet-seen.json)
+ * or a pull here (state/pullers.json), whichever is later.
  */
-export type OwnerSeen = { known: Set<string>; revoked: Set<string>; heard: Map<string, number> };
+export type OwnerSeen = { self: string | null; known: Set<string>; revoked: Set<string>; heard: Map<string, number> };
 
 type PeerEntry = { name?: unknown; status?: unknown };
 
@@ -49,6 +57,7 @@ export function ownerSeen(): OwnerSeen {
     for (const [machine, at] of Object.entries(readJson<Record<string, unknown>>(paths.pullers(), {})))
         if (typeof at === "number") hear(machine, at);
     return {
+        self: machineSettings().name ?? null,
         known: new Set([...loadFleet().machines.map((machine) => machine.name), ...named("active")]),
         revoked: new Set(named("revoked")),
         heard,
@@ -120,27 +129,75 @@ function orphaned(stale: StaleTask): boolean {
     return Date.parse(stale.changedAt) <= Date.parse(stale.endedAt) + SAME_UPDATE_MS;
 }
 
+/** How delegation `fid` of `task` closed, for a child-closed or stale-wait line. */
+function closedAs(task: Task, fid: string): string {
+    const state = task.delegates?.[fid];
+    if (state?.handedBack !== undefined) return `${fid} handed back (${state.handedBack})`;
+    return `${fid} ${state?.forwarded === true ? "forwarded and closed" : (state?.status ?? "closed")}`;
+}
+
 function childClosed(task: Task): Buried | null {
     const children = task.delegatedTo ?? [];
     if (task.status !== "active" || children.length === 0 || task.waitingOn !== undefined) return null;
     if (task.agent !== undefined && !children.includes(task.agent)) return null;
     if (liveDelegations(task).some((fid) => task.delegates?.[fid]?.status !== "done")) return null;
-    const closed = children.map((fid) => {
-        const state = task.delegates?.[fid];
-        if (state?.handedBack !== undefined) return `${fid} handed back (${state.handedBack})`;
-        return `${fid} ${state?.forwarded === true ? "forwarded and closed" : (state?.status ?? "closed")}`;
-    });
     return {
         kind: "child-closed",
         ids: [task.id],
-        line: `child closed: ${task.id} (${task.project}) is active, but every delegation of it closed (${closed.join("; ")}) and nothing else works on it`,
+        line: `child closed: ${task.id} (${task.project}) is active, but every delegation of it closed (${children.map((fid) => closedAs(task, fid)).join("; ")}) and nothing else works on it`,
         command: `close or continue: bin/toli task done ${task.id} --report <the child's report> when they did the work, bin/toli task drop ${task.id}, or dispatch the rest (toli-dispatch skill)`,
+    };
+}
+
+/** The other fleet machines and peers `text` names as whole words (a fleet id's machine too), in order of mention. */
+function machinesNamed(text: string, seen: OwnerSeen): string[] {
+    const others = new Map(
+        [...seen.known].filter((name) => name !== seen.self).map((name) => [name.toLowerCase(), name] as const),
+    );
+    const named = new Set<string>();
+    for (const [word] of text.matchAll(/[\w.-]+/g)) {
+        const name = others.get(word.replace(/\.+$/, "").toLowerCase());
+        if (name !== undefined) named.add(name);
+    }
+    return [...named];
+}
+
+/**
+ * An active task waiting (`task wait --on`) on other machines with no delegation of it open on any of them: either
+ * every delegation there closed (its result is in, yet the wait in the lead's own words stays, since only a slice's
+ * own marker is cleared by itself: src/records/slice-wait.ts), shown at once; or none was ever recorded here (work a
+ * third machine placed there reports to that machine), shown once the task sat untouched for UNTRACKED_WAIT_MS.
+ * Oversight otherwise reports a wait as deliberate and never as stale, so either would wait forever.
+ */
+function staleWait(task: Task, seen: OwnerSeen, at: Date): Buried | null {
+    if (task.status !== "active" || task.waitingOn === undefined) return null;
+    const named = machinesNamed(task.waitingOn, seen);
+    if (named.length === 0) return null;
+    const there = [...new Set([...(task.delegatedTo ?? []), ...(task.slices ?? [])])].filter((fid) =>
+        named.includes(splitFleetId(fid).machine ?? ""),
+    );
+    if (there.some((fid) => sliceOpen(task, fid))) return null;
+    const head = `stale wait: ${task.id} (${task.project}) is active, waiting on "${task.waitingOn}"`;
+    if (there.length > 0)
+        return {
+            kind: "stale-wait",
+            ids: [task.id],
+            line: `${head}, but every delegation of it to ${named.join(" or ")} closed (${there.map((fid) => closedAs(task, fid)).join("; ")})`,
+            command: `act on the result: bin/toli task done ${task.id} --report <the child's report> when it did the work, bin/toli task start ${task.id} --agent <id> to continue (that clears the wait), or bin/toli task drop ${task.id}`,
+        };
+    const changed = Date.parse(task.updatedAt);
+    if (at.getTime() - changed < UNTRACKED_WAIT_MS) return null;
+    return {
+        kind: "stale-wait",
+        ids: [task.id],
+        line: `${head} for ${ago(at, changed)}, but no delegation of it to ${named.join(" or ")} is recorded here, so no result comes back by itself`,
+        command: `ask: bin/toli talk ${named[0]} "<is it done?>"; attach its task with bin/toli task link ${task.id} ${named[0]}/T<n> (refused when another machine placed it), or close or continue this one: bin/toli task done ${task.id} --report <file>, bin/toli task start ${task.id} --agent <id>`,
     };
 }
 
 /**
  * Every buried finding among `tasks`, given their stale active tasks (src/records/stale.ts findStaleTasks, waits
- * included) and what is known of the owners: resume lines first, then re-homes and child-closed parents.
+ * included) and what is known of the owners: resume lines first, then re-homes, child-closed parents and stale waits.
  */
 export function buriedWork(tasks: Task[], stale: StaleTask[], seen: OwnerSeen, at: Date): Buried[] {
     const byId = new Map(tasks.map((task) => [task.id, task]));
@@ -174,7 +231,8 @@ export function buriedWork(tasks: Task[], stale: StaleTask[], seen: OwnerSeen, a
               }),
     );
     const closed = tasks.flatMap((task) => childClosed(task) ?? []);
-    return [...resume, ...rehome, ...closed];
+    const waits = tasks.flatMap((task) => staleWait(task, seen, at) ?? []);
+    return [...resume, ...rehome, ...closed, ...waits];
 }
 
 /**
@@ -193,7 +251,7 @@ export function orphansLine(stale: StaleTask[], shown: Set<string>): Buried | nu
     };
 }
 
-/** The ids a resume, re-home or child-closed line already names: their generic stale lines are left out. */
+/** The ids a resume, re-home, child-closed or stale-wait line already names: their generic stale lines are left out. */
 export function namedByBuried(buried: Buried[]): Set<string> {
     return new Set(buried.flatMap((entry) => entry.ids));
 }

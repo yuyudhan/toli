@@ -164,8 +164,10 @@ of `needs`, the digest and a worker's raised holds until the date, then joins th
 answering or re-holding it ends the deferral. Work nobody moves heads the digest's Next block, one line each, as the
 hourly `fleet check` lists it ([fleet.md](fleet.md#oversight)): `resume now:` (an answered task no run took up since,
 or a hold whose answer is recorded), `re-home:` (a delegation whose owner was removed or is unheard for 2 hours;
-`rehome <machine>/T<n>` takes the work back and queues its task again), and `child closed:` (an active `--for` task
-whose delegations all closed: close or continue it). After the Next block's five stale lines, `N more orphans (T<a>,
+`rehome <machine>/T<n>` takes the work back and queues its task again), `child closed:` (an active `--for` task
+whose delegations all closed: close or continue it), and `stale wait:` (a `task wait --on` naming another machine
+with no delegation of the task open there: its delegations there closed, or none was recorded and it sat 12 hours;
+[sardars.md](sardars.md#delegation)). After the Next block's five stale lines, `N more orphans (T<a>,
 ...)` counts the other actives whose last run ended with no task update since; a task shown as stale is never listed
 as an orphan too.
 
