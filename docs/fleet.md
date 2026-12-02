@@ -193,9 +193,9 @@ while one is running.
 over `capacity.maxRuns` (active tasks with no jawan here, such as a lead's bookkeeping, work delegated elsewhere or a
 wait on anything but a slot here, and held tasks are not queue). Lightest first;
 on equal load a machine with the project's clone wins, then this machine, then name
-order. Left out: an unreachable machine, one whose lead said it is full (`bin/toli lead full`), one whose lead
-declines the project (`bin/toli lead decline <p>`), for ship work (builds and verifies) a release rail for the
-project ([below](#release-rails)), one without the
+order. Left out: an unreachable machine, one whose lead said it is full (`bin/toli lead full --reason "<why>"`), one
+whose lead declines the project (`bin/toli lead decline <p>`), for ship work (builds and verifies) a release rail for
+the project ([below](#release-rails)), one without the
 project's clone when its URL is unknown here, one whose branch-per-task clone of the project a live jawan holds, and
 one whose free memory is under its own `minMemAvailableMB` or free disk under its own disk emergency level; when none
 is left, `pick` exits 2. With `--title` or `--brief`, work another machine already has open (the same ticket key or

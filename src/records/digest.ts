@@ -8,7 +8,7 @@ import { paths } from "../core/paths.ts";
 import { personaLine } from "../core/persona.ts";
 import { now, out, printJson, ToliError } from "../core/util.ts";
 import { fleetStatus } from "../fleet/fleet-probe.ts";
-import { currentStop, STOP_RULE, type Stop, stopText } from "../fleet/full.ts";
+import { currentFull, currentStop, type Full, fullStatus, STOP_RULE, type Stop, stopText } from "../fleet/full.ts";
 import { type IdleSession, idleSessionText, sessionPresence } from "../fleet/idle-session.ts";
 import { availabilityLine } from "../fleet/pick.ts";
 import { slotText, subagentJawans } from "../fleet/queue.ts";
@@ -92,6 +92,8 @@ export type Digest = {
     idleSession?: IdleSession;
     /** A maintenance STOP in force (`bin/toli lead full --stop`): heads the digest, and Next says to stay stopped. */
     stop?: Stop;
+    /** This machine's full mark short of a STOP (`bin/toli lead full --reason`): what, until when and who set it. */
+    full?: Full;
 };
 
 export type FleetEntry = { machine: string; ok: boolean; digest?: Digest; error?: string };
@@ -170,6 +172,7 @@ export function buildDigest(setupItems: SetupItem[] = setupChecklist()): Digest 
     const stale = findStaleTasks(tasks);
     const buried = buriedWork(tasks, stale, ownerSeen(), now());
     const stop = currentStop();
+    const full = stop === null ? currentFull() : null;
     const idleSession = sessionPresence()?.idle ?? null;
     return {
         machine: machine.name,
@@ -216,6 +219,7 @@ export function buildDigest(setupItems: SetupItem[] = setupChecklist()): Digest 
         }),
         ...(idleSession === null ? {} : { idleSession }),
         ...(stop === null ? {} : { stop }),
+        ...(full === null ? {} : { full }),
     };
 }
 
@@ -249,6 +253,10 @@ function render(digest: Digest, notices: readonly string[] = [], resurface: Read
     if (digest.persona) lines.push(digest.persona);
     lines.push(...notices);
     if (digest.stop !== undefined) lines.push(`MAINTENANCE STOP: ${stopText(digest.stop)}; ${STOP_RULE}`);
+    if (digest.full !== undefined)
+        lines.push(
+            `this machine is ${fullStatus(digest.full)}: pick and the other leads pass it over (bin/toli lead full --clear ends it)`,
+        );
     if (digest.idleSession !== undefined)
         lines.push(
             `idle session: ${idleSessionText(digest.idleSession)}; its wakes wait for it (attend or close that session)`,

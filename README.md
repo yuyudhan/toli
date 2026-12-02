@@ -86,8 +86,8 @@ flowchart LR
 - **Work goes where the queue is shortest.** Each computer publishes its queue: tasks waiting for a worker plus
   running workers. `bin/toli fleet queues` ranks the computers by queue length per worker slot, and `bin/toli pick`
   names the best one for a unit of work. Leads balance on their own: a long queue offers work to a short one, and an
-  empty queue asks for work. A computer that cannot take more says so with `bin/toli lead full` and is passed over
-  until it clears ([queues decide where work goes](docs/sardars.md#queues-decide-where-work-goes)).
+  empty queue asks for work. A computer that cannot take more says so with `bin/toli lead full --reason "<why>"` and is
+  passed over until it clears ([queues decide where work goes](docs/sardars.md#queues-decide-where-work-goes)).
 - **A disk keeper on every computer.** When free disk falls under a floor, toli deletes rebuildable build output
   (build targets, `node_modules`, idle Docker build volumes) until there is room again. Low disk never stops work
   ([the disk keeper](docs/disk.md)).

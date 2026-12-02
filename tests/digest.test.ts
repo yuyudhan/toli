@@ -276,4 +276,14 @@ describe("digest", () => {
         expect(section(cleared, "Next").join("\n")).toContain("Dispatch T1 (alpha, ship): build it");
         expect(box.ok(["guidance"], { now: NOW })).not.toContain("MAINTENANCE STOP");
     });
+
+    test("the digest names a plain full mark and who set it, and drops it on --clear", () => {
+        const box = coordinator();
+        box.ok(["lead", "full", "--reason", "earlyoom", "--by", "the user"], { now: NOW });
+        expect(box.ok(["digest"], { now: NOW })).toContain(
+            "this machine is full: earlyoom (until lead full --clear), set by the user: pick and the other leads pass it over",
+        );
+        box.ok(["lead", "full", "--clear"], { now: NOW });
+        expect(box.ok(["digest"], { now: NOW })).not.toContain("this machine is full");
+    });
 });

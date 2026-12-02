@@ -1,9 +1,10 @@
-// `bin/toli lead full`: this machine's lead says it takes no more work (docs/sardars.md "Queues decide where work
-// goes"). While full, `pick`, `fleet queues` and the other leads' balancing offers pass it over, whatever its queue;
-// it may still offer its own queued work away. The mark is state/lead/full.json; it ends at `--until`, or on `--clear`.
+// `bin/toli lead full --reason "<why>"`: this machine's lead says it takes no more work (docs/sardars.md "Queues decide
+// where work goes"). While full, `pick`, `fleet queues` and the other leads' balancing offers pass it over, whatever
+// its queue; it may still offer its own queued work away. The mark is state/lead/full.json, with who set it; it ends at
+// `--until`, or on `--clear`. A bare `lead full` only prints the status, as `--status` does: marking takes a reason.
 // `lead full --stop` makes it a maintenance STOP: kept across restarts until `--clear`, with who set it; while it
 // holds, the lead's prompts and the digest say to start and resume nothing, no jawan or job starts here, and a
-// plain `lead full` or `task handback --full` never replaces it.
+// plain mark or `task handback --full` never replaces it.
 import { rmSync } from "node:fs";
 import { Args } from "../core/args.ts";
 import { hasMachine, loadMachine } from "../core/config.ts";
@@ -11,10 +12,10 @@ import { paths } from "../core/paths.ts";
 import { now, out, printJson, readJson, ToliError, writeJsonAtomic } from "../core/util.ts";
 
 /**
- * Why this machine takes no more work, since when, and until when (null: until `lead full --clear`). `stop`: a
- * maintenance STOP, and who set it.
+ * Why this machine takes no more work, since when, until when (null: until `lead full --clear`), and who marked it
+ * (absent on marks from before toli recorded it). `stop`: a maintenance STOP, and who set it.
  */
-export type Full = { reason: string; since: string; until: string | null; stop?: { by: string } };
+export type Full = { reason: string; since: string; until: string | null; by?: string; stop?: { by: string } };
 
 /** A maintenance STOP: a full mark that holds until cleared and names who set it. */
 export type Stop = Full & { until: null; stop: { by: string } };
@@ -37,8 +38,11 @@ export function currentStop(): Stop | null {
     return { ...full, until: null, stop: { by: full.stop.by } };
 }
 
-/** Mark this machine full for `minutes` (null: until cleared). A maintenance STOP in force stays and is returned. */
-export function setFull(reason: string, minutes: number | null): Full {
+/**
+ * Mark this machine full for `minutes` (null: until cleared), set by `by`. A maintenance STOP in force stays and is
+ * returned.
+ */
+export function setFull(reason: string, minutes: number | null, by: string): Full {
     const stop = currentStop();
     if (stop !== null) return stop;
     const at = now();
@@ -46,6 +50,7 @@ export function setFull(reason: string, minutes: number | null): Full {
         reason,
         since: at.toISOString(),
         until: minutes === null ? null : new Date(at.getTime() + minutes * 60_000).toISOString(),
+        by,
     };
     writeJsonAtomic(paths.leadFull(), full);
     return full;
@@ -99,6 +104,12 @@ export function fullText(full: Full | null): string {
     return `full: ${full.reason} (${full.until === null ? "until lead full --clear" : `until ${full.until}`})`;
 }
 
+/** `lead full --status` and the digest: fullText plus who set a plain mark, when it was recorded. */
+export function fullStatus(full: Full | null): string {
+    const text = fullText(full);
+    return full === null || full.stop !== undefined || full.by === undefined ? text : `${text}, set by ${full.by}`;
+}
+
 /** Set on the omp of the lead service's headless turn (src/fleet/lead.ts): nobody watches that turn. */
 export const LEAD_TURN_ENV = "TOLI_LEAD_TURN";
 
@@ -121,14 +132,14 @@ export function refuseSpawnWhenFull(action: string): void {
     );
 }
 
-/** Who set a STOP when `--by` names no one: this machine's lead. */
-function defaultSetter(): string {
+/** Who set a mark when `--by` names no one: this machine's lead. */
+export function defaultSetter(): string {
     return hasMachine() ? `${loadMachine().name}'s lead` : "this machine's lead";
 }
 
 /**
- * `lead full [--reason "..."] [--until 30m|2h|<ISO time>] | --stop [--reason "..."] [--by <who>] | --clear |
- * --status [--json]`.
+ * `lead full [--status] [--json] | --reason "..." [--until 30m|2h|<ISO time>] [--by <who>] | --stop [--reason "..."]
+ * [--by <who>] | --clear`. A bare `lead full` prints the status and changes nothing.
  */
 export function fullCommand(argv: string[]): void {
     const args = new Args(argv, {
@@ -146,25 +157,33 @@ export function fullCommand(argv: string[]): void {
         );
         return;
     }
-    if (args.bool("status")) {
-        const full = currentFull();
-        if (args.bool("json")) printJson(full);
-        else out(fullText(full));
-        return;
-    }
     const until = args.str("until");
     const reason = args.str("reason")?.trim();
+    const by = args.str("by")?.trim();
+    if (
+        args.bool("status") ||
+        (!args.bool("stop") && reason === undefined && until === undefined && by === undefined)
+    ) {
+        const full = currentFull();
+        if (args.bool("json")) printJson(full);
+        else out(fullStatus(full));
+        return;
+    }
     if (args.bool("stop")) {
         if (until !== undefined) throw new ToliError("--stop holds until lead full --clear; it takes no --until");
-        const stop = setStop(reason || "maintenance", args.str("by")?.trim() || defaultSetter());
+        const stop = setStop(reason || "maintenance", by || defaultSetter());
         out(`${stopText(stop)}; it stays across restarts until bin/toli lead full --clear`);
         return;
     }
-    if (args.str("by") !== undefined) throw new ToliError("--by names who set a --stop");
-    const full = setFull(reason || "no more work for now", until === undefined ? null : parseUntil(until));
+    const minutes = until === undefined ? null : parseUntil(until);
+    if (!reason)
+        throw new ToliError(
+            'marking this machine full needs --reason "<why>" (bin/toli lead full --reason "<why>" [--until 2h]); a bare lead full only shows the status',
+        );
+    const full = setFull(reason, minutes, by || defaultSetter());
     if (full.stop !== undefined) {
         out(`${fullText(full)} stays; clear it first (bin/toli lead full --clear)`);
         return;
     }
-    out(`${fullText(full)}; pick, fleet queues and the other leads' offers pass this machine over`);
+    out(`${fullStatus(full)}; pick, fleet queues and the other leads' offers pass this machine over`);
 }

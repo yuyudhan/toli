@@ -563,7 +563,7 @@ Rules that keep the list consistent without locks across machines:
 ## Queues decide where work goes
 
     bin/toli fleet queues [--json]       # every machine's queue, lightest per jawan slot first
-    bin/toli lead full [--reason "..."] [--until 2h] | --stop [--reason "..."] [--by <who>] | --clear | --status
+    bin/toli lead full [--status] | --reason "..." [--until 2h] [--by <who>] | --stop [--reason "..."] [--by <who>] | --clear
     bin/toli lead decline [<project> [--clear]] [--json]
     bin/toli pick [--project <p>] [--shape ship|scout] [--verify] [--title "<t>"] [--brief <file>] [--force] [--json]
 
@@ -626,8 +626,11 @@ places it anyway. A work finder asks `bin/toli ledger check <KEY>...` before wri
 ([fleet.md](fleet.md#release-ledgers)).
 
 **A full machine.** A lead whose machine cannot take more (builds killed for memory, a long job running) says so:
-`bin/toli lead full --reason "<why>" [--until 30m|2h|<ISO time>]`, ended by `--until` or `bin/toli lead full
---clear` (`--status` shows it). `bin/toli task handback T<n> --reason "<why>" --full` hands work back and marks the
+`bin/toli lead full --reason "<why>" [--until 30m|2h|<ISO time>] [--by <who asked>]`, ended by `--until` or
+`bin/toli lead full --clear`. The mark records who set it (`--by`, else this machine's lead); `bin/toli lead full
+--status` shows it, and so does a bare `bin/toli lead full`, which only prints the status and never marks the machine
+(a reason is required to mark it). The digest's header names the mark and who set it. `bin/toli task handback T<n>
+--reason "<why>" --full` hands work back and marks the
 machine full for two hours. While full, `pick` and every other lead's balancing pass it over (no offers go to it,
 no work is asked of it), `delegate` to it is refused naming the next machine (`--force` sends it anyway),
 `fleet queues` shows `full: <why>`, and it asks no one for work itself; it may still offer

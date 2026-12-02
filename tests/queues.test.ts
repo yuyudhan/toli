@@ -187,7 +187,7 @@ describe("what counts as queue, and full machines", () => {
         expect(at("2026-11-10T10:59:00.000Z")).toMatchObject({ reason: "earlyoom", until: "2026-11-10T11:00:00.000Z" });
         expect(at("2026-11-10T11:00:00.000Z")).toBeUndefined();
         box.ok(["lead", "full", "--reason", "again"]);
-        expect(box.ok(["lead", "full", "--status"])).toBe("full: again (until lead full --clear)");
+        expect(box.ok(["lead", "full", "--status"])).toBe("full: again (until lead full --clear), set by m1's lead");
         expect(box.ok(["lead", "full", "--clear"])).toBe("not full: this machine takes work again");
         expect(box.ok(["lead", "full", "--status"])).toBe("not full: this machine takes work");
         expect(box.toli(["lead", "full", "--until", "soon"]).stderr).toContain(
