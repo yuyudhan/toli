@@ -113,6 +113,9 @@ export const paths = {
     /** Each project's last release catch-up: tag, sha, run, branches already handed to it (src/projects/catch-up.ts). */
     catchUpState: () => join(repoRoot(), "state", "catch-up.json"),
     catchUpLog: () => join(repoRoot(), "logs", "catch-up.log"),
+    /** When the tick last started `bin/toli workspace prune` (src/projects/workspace-command.ts), and its output. */
+    workspacePruneState: () => join(repoRoot(), "state", "workspace-prune.json"),
+    workspacePruneLog: () => join(repoRoot(), "logs", "workspace-prune.log"),
     /** Questions for the user's word already held, by sender and question, and inbox items read (word-holds.ts). */
     wordHolds: () => join(repoRoot(), "state", "word-holds.json"),
     /** Every `talk` this machine sent, one JSON line each: a reply quoting a message answers it (word-holds.ts). */

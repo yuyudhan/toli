@@ -30,6 +30,7 @@ import { syncIntroductions } from "../peer/introducer.ts";
 import { pullPeers } from "../peer/pull-peers.ts";
 import { pullLine } from "../peer/transport-command.ts";
 import { startDueCatchUpScan } from "../projects/catch-up.ts";
+import { startDueWorkspacePrune } from "../projects/workspace-command.ts";
 import { loadBacklog } from "../records/backlog.ts";
 import { weeklyPruneReport } from "../records/prune.ts";
 import { raiseHolds } from "../records/raise-holds.ts";
@@ -288,6 +289,9 @@ export async function tick(): Promise<void> {
     // A project whose main carries a new vX.Y.Z tag gets one catch-up jawan here (src/projects/catch-up.ts); the scan
     // fetches, so it runs detached and the tick never waits on the network.
     logStep("release catch-up scan not started", () => startDueCatchUpScan());
+    // Finished task worktrees and this machine's landed local branches go every few hours (workspace-command.ts,
+    // branch-prune.ts); the prune fetches, so it runs detached like the scan above.
+    logStep("workspace prune not started", () => startDueWorkspacePrune(envDryRun()));
     // A worker's own holds go to its coordinator's Needs-you queue, where the user is (records/raise-holds.ts).
     logStep("holds not raised to the coordinator", raiseHolds);
     // An interactive Sardar that takes no wake leaves the inbox unread: the coordinator hears of it (silent-alert.ts).

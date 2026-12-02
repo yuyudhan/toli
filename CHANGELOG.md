@@ -17,6 +17,12 @@ one. See docs/releasing.md.
 queues`, `fleet check`, `pick`, `delegate` and the digest no longer probe a paired peer the heartbeat found down,
   over HTTPS or ssh, and say what the heartbeat saw. A machine whose toli listener was down had been reported
   unreachable for hours with nothing to tell it from a host that was off.
+- `bin/toli workspace prune` deletes this machine's landed local branches too (docs/projects.md "Workspace
+  strategy"): toli's task branches and the machine's own `<project>/<machine>/…` work branches whose tip is on origin's
+  main or working branch, or whose every commit has an equivalent patch there, each saved first as a bundle under
+  `data/projects/<p>/branch-bundles/`. Never a checked-out branch, a live task's, or one with commits origin lacks.
+  `--dry-run` shows what would go, and the tick runs the prune every 6 hours (`logs/workspace-prune.log`), so finished
+  branches stop piling up and stop counting as unpushed work (T4579).
 
 ### Fixed
 

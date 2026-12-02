@@ -17,7 +17,7 @@ import { workDir } from "./workspace.ts";
 /** The task-branch shape toli has always recognised besides the project's own pattern. */
 const PLAIN_TASK_BRANCH = "toli/<id>-<slug>";
 
-const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+export const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** `--branch <b>`: refuse an invalid name, a detached HEAD, and a checkout on any branch but `<b>`. */
 function requireNamedBranch(dir: string, actual: string | null, named: string): void {
@@ -32,26 +32,37 @@ function requireNamedBranch(dir: string, actual: string | null, named: string): 
 }
 
 /**
+ * A task-branch pattern (`<project>`, `<machine>`, `<id>`, `<slug>`) as an anchored regular expression, each
+ * placeholder matching the regular-expression source `parts` gives it.
+ */
+export function branchPatternRegExp(
+    pattern: string,
+    parts: Record<"project" | "machine" | "id" | "slug", string>,
+): RegExp {
+    const source = pattern
+        .split(/(<(?:project|machine|id|slug)>)/)
+        .map((piece) => {
+            const part = /^<(project|machine|id|slug)>$/.exec(piece)?.[1] as keyof typeof parts | undefined;
+            return part === undefined ? escapeRegExp(piece) : parts[part];
+        })
+        .join("");
+    return new RegExp(`^${source}$`);
+}
+
+/**
  * Whether `branch` is task `id`'s own branch: the project's task-branch pattern (DEFAULT_TASK_BRANCH when unset) or
  * `toli/<id>-<slug>`, with any machine and slug, this project's name and exactly this id.
  */
 function isTaskBranchOf(branch: string, id: string, project: Pick<Project, "name" | "taskBranch">): boolean {
-    const parts: Record<string, string> = {
+    const parts = {
         project: escapeRegExp(project.name),
         machine: "[^/]+",
         id: escapeRegExp(id.toUpperCase()),
         slug: ".+",
     };
-    return [project.taskBranch ?? DEFAULT_TASK_BRANCH, PLAIN_TASK_BRANCH].some((pattern) => {
-        const source = pattern
-            .split(/(<(?:project|machine|id|slug)>)/)
-            .map((piece) => {
-                const part = /^<(project|machine|id|slug)>$/.exec(piece)?.[1];
-                return part === undefined ? escapeRegExp(piece) : (parts[part] ?? "");
-            })
-            .join("");
-        return new RegExp(`^${source}$`).test(branch);
-    });
+    return [project.taskBranch ?? DEFAULT_TASK_BRANCH, PLAIN_TASK_BRANCH].some((pattern) =>
+        branchPatternRegExp(pattern, parts).test(branch),
+    );
 }
 
 /** A `--release-branches` glob as a regular expression: `*` matches any run of characters (`/` included), `?` one. */
@@ -64,7 +75,7 @@ function globRegExp(pattern: string): RegExp {
 }
 
 /** Whether `branch` matches one of the project's declared release-branch patterns. */
-function isReleaseBranch(branch: string, patterns: readonly string[] | undefined): boolean {
+export function isReleaseBranch(branch: string, patterns: readonly string[] | undefined): boolean {
     return (patterns ?? []).some((pattern) => globRegExp(pattern).test(branch));
 }
 

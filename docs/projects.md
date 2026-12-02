@@ -155,8 +155,8 @@ toli itself never uses worktrees.
   explicit standing grant ([delivery.md](delivery.md#standing-grants)). Without one, the verifier commits and holds
   the task with the question.
 - `bin/toli workspace list [--project p]` shows each task worktree with its task status, branch, merged state and
-  cleanliness. `bin/toli workspace prune [--project p]` removes worktrees of done/dropped tasks that have no
-  uncommitted or untracked (non-ignored) files and whose HEAD is reachable from the base (local or origin; the local
+  cleanliness. `bin/toli workspace prune [--project p] [--dry-run]` removes worktrees of done/dropped tasks that have
+  no uncommitted or untracked (non-ignored) files and whose HEAD is reachable from the base (local or origin; the local
   task branch is then deleted at that tip, unless another worktree has it checked out) or from the task's own branch on
   origin (the local task branch is then kept). It first fetches the base and each finished task's branch from origin,
   one refspec at a time, all within 60 s in total; a task branch counts as pushed only when that prune's fetch of it
@@ -165,12 +165,26 @@ toli itself never uses worktrees.
   git itself refuses a locked worktree, one with submodules, or one that changed meanwhile. Ignored files (build
   output) are not work and go with the worktree. It keeps live worktrees (queued, active, held, or no task record),
   a detached HEAD that is not on the base, a worktree with a merge, cherry-pick, revert, rebase or bisect in progress,
-  and one whose path is or runs through a symlink, and never removes unlanded work, with no flag to override it and no
-  dry run. Each line names why: `removed<TAB><p>/<T><TAB>landed on <base><TAB>branch … deleted`,
+  and one whose path is or runs through a symlink, and never removes unlanded work, with no flag to override it. Each
+  line names why: `removed<TAB><p>/<T><TAB>landed on <base><TAB>branch … deleted`,
   `removed<TAB><p>/<T><TAB>pushed to origin<TAB>branch … kept`, `kept<TAB><p>/<T><TAB><reason>`, or
   `kept: <path>: N unlanded commits / M dirty files`, which goes at a later prune once it is landed or pushed, and
-  clean. Squash-merged branches that are not on origin count as unlanded; land or remove them by hand, on the user's
-  word.
+  clean.
+- After the worktrees, `workspace prune` deletes the clone's landed local branches of this machine's own: toli's task
+  branches (`toli/…` and the project's `--task-branch` pattern with this machine's name) and its
+  `<project>/<machine>/…` work branches, never the project's main, working, base, landing or release branches nor
+  anyone else's. It fetches origin's default, base, working and landing branches (within the same 60 s), and a branch
+  goes only when origin's copy of one of them holds its content: its tip is an ancestor, or it has no merge commit
+  and every commit has an equivalent patch there (`git cherry` shows only `-`, as after a squash or rebase merge). It
+  keeps a branch checked out in the clone or in any worktree (with or without uncommitted changes), one a live task
+  records, and one with a commit origin lacks. Each deleted branch is first saved as a verified bundle,
+  `data/projects/<p>/branch-bundles/<branch, / as __>-<sha>.bundle`, holding only what origin's branch may lack;
+  `git fetch <bundle> refs/heads/<b>:refs/heads/<b>` in the clone brings it back. The branch is deleted only at the
+  tip it checked. Lines: `deleted<TAB><p><TAB>branch <b><TAB><how it landed><TAB>bundle <path>`,
+  `kept<TAB><p><TAB>branch <b><TAB><reason>`. `--dry-run` changes nothing and prints `would remove` and
+  `would delete` for what would go.
+- The tick starts `bin/toli workspace prune` in the background every 6 hours (`--dry-run` under `TOLI_DRY_RUN=1`),
+  one line per action in `logs/workspace-prune.log`, after a line with the time it started.
 - `bin/toli project set --all --workspace <s>` applies one strategy to every project; each keeps its mode.
 - Pre-strategy projects keep their behaviour: `bin/toli migrate` records `branch-per-task` for `pr` and branchless
   `no-mistakes` projects, `same-branch` for the rest.

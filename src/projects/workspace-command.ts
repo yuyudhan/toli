@@ -1,17 +1,27 @@
 // `bin/toli workspace prepare|list|prune`: the CLI over src/projects/workspace.ts. `prune` removes finished task
 // worktrees and never one that holds unlanded work (uncommitted or untracked files, or commits on no base ref and not
-// on the task's origin branch as fetched by that same prune), nor one `removalHazard` names.
-import { existsSync, realpathSync } from "node:fs";
-import { basename, dirname, join, relative } from "node:path";
+// on the task's origin branch as fetched by that same prune), nor one `removalHazard` names; then it deletes the
+// landed local branches branch-prune.ts finds. The tick starts it in the background every PRUNE_HOURS.
+import { spawn as spawnChild } from "node:child_process";
+import { closeSync, existsSync, mkdirSync, openSync, realpathSync, writeSync } from "node:fs";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { Args } from "../core/args.ts";
+import { bunCommand } from "../core/bun-argv.ts";
 import { git, isGitRepo } from "../core/git.ts";
 import { paths } from "../core/paths.ts";
-import { out, printJson, run, ToliError } from "../core/util.ts";
+import { now, out, printJson, readJson, run, ToliError, withLock, writeJsonAtomic } from "../core/util.ts";
 import { loadBacklog, type Task, type TaskWorkspace } from "../records/backlog.ts";
-import { findProject, loadProjects } from "./projects.ts";
+import { landingBranches, type PruneResult, pruneLandedBranches, pruneResult } from "./branch-prune.ts";
+import { findProject, loadProjects, type Project } from "./projects.ts";
 import { gitWorktrees, prepareWorkspace, unmergedCount } from "./workspace.ts";
 import { removalHazard } from "./workspace-hazard.ts";
 import { rebuildWorkspace } from "./workspace-rebase.ts";
+
+/** How often the tick starts `workspace prune` (each one fetches every project's landing branches). */
+export const PRUNE_HOURS = 6;
+
+/** This CLI (not paths.toliBin(): TOLI_ROOT may point the data elsewhere, as in tests). */
+const TOLI_SCRIPT = resolve(import.meta.dir, "..", "..", "bin", "toli");
 
 /** Total bound on one prune's fetches from origin, across all refspecs. */
 const FETCH_TIMEOUT_MS = 60_000;
@@ -51,8 +61,12 @@ type TaskWorktree = {
     task: Task | undefined;
 };
 
+function selectedProjects(projectFilter: string | undefined): Project[] {
+    return projectFilter === undefined ? loadProjects() : [findProject(projectFilter)];
+}
+
 function taskWorktrees(projectFilter: string | undefined): TaskWorktree[] {
-    const projects = projectFilter === undefined ? loadProjects() : [findProject(projectFilter)];
+    const projects = selectedProjects(projectFilter);
     const tasks = new Map(loadBacklog().tasks.map((task) => [task.id, task]));
     const found: TaskWorktree[] = [];
     for (const project of projects) {
@@ -138,23 +152,17 @@ function unlandedWork(entry: WorktreeEntry, pushed: boolean): string | null {
     return `${relative(paths.root(), entry.path)}: ${commits} / ${files}`;
 }
 
-/** One prune outcome: `fields` for --json, `text` for the terminal. */
-type PruneResult = { fields: string[]; text: string };
-
-function pruneResult(...fields: string[]): PruneResult {
-    return { fields, text: fields.join("\t") };
-}
-
 /**
  * Remove one worktree that `pruneOne` found finished and free of unlanded work. Landed on its base: its branch goes
  * too, at that tip only, unless another worktree has it checked out. Otherwise the commits are on origin and the
- * branch stays: nothing but the worktree is removed.
+ * branch stays: nothing but the worktree is removed. `dryRun` only names it.
  */
-function removeWorktree(entry: WorktreeEntry, head: string): PruneResult {
+function removeWorktree(entry: WorktreeEntry, head: string, dryRun: boolean): PruneResult {
     const id = `${entry.project}/${entry.task}`;
     const clone = paths.projectDir(entry.project);
     const landed = entry.unmerged === 0;
     const reason = landed ? `landed on ${entry.base}` : "pushed to origin";
+    if (dryRun) return pruneResult("would remove", id, reason);
     // No --force: git itself refuses a locked worktree, one with submodules, or one that gained changes or untracked
     // files since the check.
     const removed = git(clone, ["worktree", "remove", entry.path]);
@@ -181,7 +189,7 @@ function removeWorktree(entry: WorktreeEntry, head: string): PruneResult {
  * Prune one worktree: only a done/dropped task's, and never one holding unlanded work or a `hazard` (no flag skips
  * this). `pushed`: this prune's fetch of the task's origin branch succeeded and that branch holds HEAD.
  */
-function pruneOne(entry: WorktreeEntry, pushed: boolean, hazard: string | null): PruneResult {
+function pruneOne(entry: WorktreeEntry, pushed: boolean, hazard: string | null, dryRun: boolean): PruneResult {
     const id = `${entry.project}/${entry.task}`;
     if (entry.status !== "done" && entry.status !== "dropped")
         return pruneResult(
@@ -193,7 +201,7 @@ function pruneOne(entry: WorktreeEntry, pushed: boolean, hazard: string | null):
     const unlanded = unlandedWork(entry, pushed);
     if (unlanded !== null) return { fields: ["kept", id, unlanded], text: `kept: ${unlanded}` };
     if (hazard !== null) return pruneResult("kept", id, hazard);
-    return removeWorktree(entry, entry.head);
+    return removeWorktree(entry, entry.head, dryRun);
 }
 
 function fetchKey(clone: string, branch: string): string {
@@ -201,13 +209,13 @@ function fetchKey(clone: string, branch: string): string {
 }
 
 /**
- * Refresh origin's view (best effort) of each base branch, so merges done on the forge count, and of each finished
- * task's branch, so a task branch pushed from anywhere counts. All fetches together stay within `FETCH_TIMEOUT_MS`;
- * those the bound cuts off count as failed. Returns the task branches (`fetchKey`) whose fetch succeeded: only those
- * may count as pushed. Reads only the backlog's records and git's worktree list: each worktree's own git state is read
- * after the fetch.
+ * Refresh origin's view (best effort) of each base branch, so merges done on the forge count, of each finished
+ * task's branch, so a task branch pushed from anywhere counts, and of each project's `landing` branches, for the
+ * landed-branch prune. All fetches together stay within `FETCH_TIMEOUT_MS`; those the bound cuts off count as failed.
+ * Returns the task branches (`fetchKey`) whose fetch succeeded: only those may count as pushed. Reads only the
+ * backlog's records and git's worktree list: each worktree's own git state is read after the fetch.
  */
-function fetchOrigin(worktrees: TaskWorktree[]): Set<string> {
+function fetchOrigin(worktrees: TaskWorktree[], landing: { clone: string; branch: string }[]): Set<string> {
     // Keyed by clone and refspec; `branch` is the task branch a refspec fetches, null for a base.
     const wanted = new Map<string, { clone: string; refspec: string; branch: string | null }>();
     for (const worktree of worktrees) {
@@ -219,6 +227,8 @@ function fetchOrigin(worktrees: TaskWorktree[]): Set<string> {
         const refspec = `+refs/heads/${worktree.branch}:refs/remotes/origin/${worktree.branch}`;
         wanted.set(fetchKey(worktree.clone, refspec), { clone: worktree.clone, refspec, branch: worktree.branch });
     }
+    for (const { clone, branch } of landing)
+        wanted.set(fetchKey(clone, branch), { clone, refspec: branch, branch: null });
     const fetched = new Set<string>();
     const deadline = Date.now() + FETCH_TIMEOUT_MS;
     // One refspec per fetch: a branch origin lacks fails its own fetch only.
@@ -240,17 +250,56 @@ function listCommand(argv: string[]): void {
 }
 
 function pruneCommand(argv: string[]): void {
-    const args = new Args(argv, { booleans: ["json"], values: ["project"] });
+    const args = new Args(argv, { booleans: ["json", "dry-run"], values: ["project"] });
     args.maxPositional(0);
     const project = args.str("project");
-    const fetched = fetchOrigin(taskWorktrees(project));
+    const dryRun = args.bool("dry-run");
+    const projects = selectedProjects(project).filter((entry) => isGitRepo(paths.projectDir(entry.name)));
+    const landing = projects.flatMap((entry) => {
+        const clone = paths.projectDir(entry.name);
+        return landingBranches(entry, clone).map((branch) => ({ clone, branch }));
+    });
+    const fetched = fetchOrigin(taskWorktrees(project), landing);
     const results = taskWorktrees(project).map((worktree) => {
         const entry = worktreeEntry(worktree);
         const pushed = entry.head !== null && entry.unmerged !== 0 && pushedToOrigin(worktree, entry.head, fetched);
-        return pruneOne(entry, pushed, removalHazard(worktree.gitPath));
+        return pruneOne(entry, pushed, removalHazard(worktree.gitPath), dryRun);
     });
+    // After the worktrees: a branch a removed worktree had checked out is free to go now.
+    results.push(...projects.flatMap((entry) => pruneLandedBranches(entry, dryRun)));
     if (args.bool("json")) printJson(results.map((result) => result.fields));
-    else out(results.length === 0 ? "no task worktrees" : results.map((result) => result.text).join("\n"));
+    else out(results.length === 0 ? "nothing to prune" : results.map((result) => result.text).join("\n"));
+}
+
+/**
+ * Called by the tick: when no prune started in the last PRUNE_HOURS, start `bin/toli workspace prune` detached
+ * (`--dry-run` under TOLI_DRY_RUN; one line per action in logs/workspace-prune.log) and return at once.
+ */
+export function startDueWorkspacePrune(dryRun: boolean, at: Date = now()): string | null {
+    if (!loadProjects().some((entry) => isGitRepo(paths.projectDir(entry.name)))) return null;
+    const due = withLock(paths.lock("workspace-prune"), () => {
+        const last = Date.parse(readJson<{ lastRun?: string }>(paths.workspacePruneState(), {}).lastRun ?? "");
+        if (Number.isFinite(last) && at.getTime() - last < PRUNE_HOURS * 3_600_000) return false;
+        writeJsonAtomic(paths.workspacePruneState(), { lastRun: at.toISOString() });
+        return true;
+    });
+    if (!due) return null;
+    mkdirSync(paths.logsDir(), { recursive: true });
+    const log = openSync(paths.workspacePruneLog(), "a");
+    try {
+        writeSync(log, `${at.toISOString()} workspace prune${dryRun ? " --dry-run" : ""} started by the tick\n`);
+        const argv = [TOLI_SCRIPT, "workspace", "prune", ...(dryRun ? ["--dry-run"] : [])];
+        const child = spawnChild(...bunCommand(argv), {
+            cwd: paths.root(),
+            detached: true,
+            stdio: ["ignore", log, log],
+            env: process.env,
+        });
+        child.unref();
+        return `workspace prune: started in the background (pid ${child.pid ?? "unknown"}, log ${paths.workspacePruneLog()})`;
+    } finally {
+        closeSync(log);
+    }
 }
 
 function workspaceLine(workspace: TaskWorkspace): string {
@@ -289,11 +338,11 @@ function prepareCommand(argv: string[]): void {
 
 const USAGE =
     "usage: toli workspace prepare <T-id> [--reset | --same-branch | --rebase-to <branch> --new-branch] | " +
-    "list [--project p] | prune [--project p]";
+    "list [--project p] | prune [--project p] [--dry-run]";
 
 /**
  * `toli workspace prepare <T-id> [--reset | --same-branch | --rebase-to <branch> --new-branch] [--json]` |
- * `list [--project p] [--json]` | `prune [--project p] [--json]`.
+ * `list [--project p] [--json]` | `prune [--project p] [--dry-run] [--json]`.
  */
 export function workspaceCommand(argv: string[]): void {
     const [sub, ...rest] = argv;
