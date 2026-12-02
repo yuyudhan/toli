@@ -28,13 +28,20 @@ export function liveBuilds(): LiveBuild[] {
         targetDir: targetDirOf(build),
         args: pathArgs(build.args, build.cwd),
     }));
-    for (const slot of busySlots())
-        builds.push({
-            label: `heavy-build slot ${slot.slot} (pid ${slot.pid})`,
-            cwd: slot.cwd,
-            targetDir: slot.targetDir,
-            args: [],
-        });
+    return [...builds, ...heldBuilds()];
+}
+
+/**
+ * The live builds a process list cannot show between two compiler runs: every held heavy-build slot, then every
+ * running gate. Go's build cache stays while any is live (disk-caches.ts), as a target does.
+ */
+export function heldBuilds(): LiveBuild[] {
+    const builds: LiveBuild[] = busySlots().map((slot) => ({
+        label: `heavy-build slot ${slot.slot} (pid ${slot.pid})`,
+        cwd: slot.cwd,
+        targetDir: slot.targetDir,
+        args: [],
+    }));
     for (const gate of runningGates())
         builds.push({ label: `gate of ${gate.project} (pid ${gate.pid})`, cwd: gate.dir, targetDir: null, args: [] });
     return builds;

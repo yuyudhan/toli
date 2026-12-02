@@ -1,14 +1,14 @@
 // The disk keeper's machine-wide compiler caches (src/fleet/disk-caches.ts) under the floor: Go's build cache goes
-// whole (`go clean -cache`) unless a go build is live, and sccache's local cache is trimmed to capacity.sccacheCapGB
-// (default 10 GB) when that is under sccache's own cap, each reported on its own line (T101). With capacity.diskKeep
-// false they are only reported, in the low-disk alert.
+// whole (`go clean -cache`) unless a go build is live, a heavy-build slot is held or a gate runs (T1481), and sccache's
+// local cache is trimmed to capacity.sccacheCapGB (default 10 GB) when that is under sccache's own cap, each reported
+// on its own line (T101). With capacity.diskKeep false they are only reported, in the low-disk alert.
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Machine } from "../src/core/config.ts";
 import type { KeepReport } from "../src/fleet/disk.ts";
 import { DEFAULT_SCCACHE_CAP_GB, sccacheCapGB } from "../src/fleet/disk-caches.ts";
-import { dfLine, keeperBox, keeperTest, setCapacity } from "./disk-fixture.ts";
+import { dfLine, holdLock, keeperBox, keeperTest, setCapacity } from "./disk-fixture.ts";
 import { type Sandbox, tempDir } from "./helpers.ts";
 
 const MIB = 1024 * 1024;
@@ -115,6 +115,48 @@ describe("the disk keeper's compiler caches under the floor", () => {
         // A program merely named like a go tool, outside a go toolchain, is no go build.
         const other = keep(box, fakeProc([{ pid: 4403, comm: "link", exe: "/usr/bin/link" }]));
         expect(other.report.lines).toContain(`cleaned go build cache ${goCache} (go clean -cache): 1.0 MiB`);
+    });
+
+    keeperTest("leaves Go's build cache alone while a heavy-build slot is held (T1481)", () => {
+        const { box, goCache, goCalls } = caches({});
+        const slots = join(box.root, "state", "build-slots");
+        mkdirSync(slots, { recursive: true });
+        const slot = join(slots, "1.lock");
+        // Its holder's record, as `withBuildSlot` writes it; between two go commands no go process runs.
+        const holder = { pid: process.pid, cwd: box.root, targetDir: null, beside: [] };
+        writeFileSync(slot, `${JSON.stringify(holder)}\n`);
+        const release = holdLock(slot);
+        try {
+            const held = keep(box, fakeProc([]));
+            expect(held.report.lines).toContain(
+                `go build cache: skipped (heavy-build slot 1 (pid ${process.pid}) is live)`,
+            );
+            expect(held.goCalls(goCalls)).not.toContain("clean");
+            expect(existsSync(join(goCache, "ab", "abcdef-d"))).toBe(true);
+        } finally {
+            release();
+        }
+        // The slot freed, nothing holds the cache any more.
+        const free = keep(box, fakeProc([]));
+        expect(free.report.lines).toContain(`cleaned go build cache ${goCache} (go clean -cache): 1.0 MiB`);
+    });
+
+    keeperTest("leaves Go's build cache alone while a gate runs (T1481)", () => {
+        const { box, goCache, goCalls } = caches({});
+        const gates = join(box.root, "state", "gates", "beta");
+        mkdirSync(gates, { recursive: true });
+        const record = { project: "beta", sha: "a".repeat(40), tree: "b".repeat(40), recipe: "just test" };
+        const running = { ...record, dir: box.root, status: "running", pid: process.pid, startedAt: "", endedAt: null };
+        const file = join(gates, `${"b".repeat(40)}-0123456789abcdef.json`);
+        writeFileSync(file, JSON.stringify(running));
+        const gate = keep(box, fakeProc([]));
+        expect(gate.report.lines).toContain(`go build cache: skipped (gate of beta (pid ${process.pid}) is live)`);
+        expect(gate.goCalls(goCalls)).not.toContain("clean");
+        expect(existsSync(join(goCache, "ab", "abcdef-d"))).toBe(true);
+        // The gate passed: its record is no longer running, so the cache goes.
+        writeFileSync(file, JSON.stringify({ ...running, status: "passed", endedAt: "" }));
+        const ended = keep(box, fakeProc([]));
+        expect(ended.report.lines).toContain(`cleaned go build cache ${goCache} (go clean -cache): 1.0 MiB`);
     });
 
     keeperTest("a dry run only says what it would trim and clean", () => {

@@ -1,6 +1,7 @@
 // Machine-wide caches the disk keeper (src/fleet/disk.ts) shrinks after project build output: sccache's local cache
-// down to capacity.sccacheCapGB (or its own cap, when that is lower), Go's build cache whole unless a go build is
-// live and, as its last resort, Playwright's downloaded browsers. Docker has its own file (docker-prune.ts).
+// down to capacity.sccacheCapGB (or its own cap, when that is lower), Go's build cache whole unless a go build, a held
+// heavy-build slot or a running gate is live and, as its last resort, Playwright's downloaded browsers. Docker has its
+// own file (docker-prune.ts).
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
@@ -8,6 +9,7 @@ import type { Machine } from "../core/config.ts";
 import { platform, run, ToliError } from "../core/util.ts";
 import { GO_TOOL, procGoBuilds } from "./disk-proc.ts";
 import { cacheFiles, sizeGB } from "./disk-scan.ts";
+import { heldBuilds } from "./live-builds.ts";
 
 const GIB = 1024 ** 3;
 
@@ -132,9 +134,18 @@ export function trimSccache(dryRun: boolean, capGB: number, say: (line: string) 
 
 /**
  * Why Go's build cache must stay now: a go command or go toolchain tool of this account running (`<name> (pid N) is
- * running`), or the process list unreadable; null when no go build is live.
+ * running`), the process list unreadable, or a held heavy-build slot or running gate (`<label> is live`), whose
+ * build may run its next go command any moment; null when no go build is live.
  */
 function liveGoBuild(): string | null {
+    const running = runningGoBuild();
+    if (running !== null) return running;
+    const held = heldBuilds()[0];
+    return held === undefined ? null : `${held.label} is live`;
+}
+
+/** A go command or go toolchain tool of this account running now, or the process list unreadable; else null. */
+function runningGoBuild(): string | null {
     if (platform() === "linux") {
         const build = procGoBuilds()[0];
         return build === undefined ? null : `${build.name} (pid ${build.pid}) is running`;
@@ -152,7 +163,8 @@ function liveGoBuild(): string | null {
 
 /**
  * Delete Go's build cache whole with `go clean -cache` (go rebuilds what it needs), unless a go build of this account
- * is live. A machine without go says nothing. Returns the GB freed (or, in a dry run, that would be).
+ * is live, a heavy-build slot is held or a gate runs. A machine without go says nothing. Returns the GB freed (or, in
+ * a dry run, that would be).
  */
 export function cleanGoCache(dryRun: boolean, say: (line: string) => void): number {
     const located = run(["go", "env", "GOCACHE"], { timeoutMs: 30_000 });

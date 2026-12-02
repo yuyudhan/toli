@@ -305,8 +305,10 @@ them (never sudo)`).
       `cleaned go build cache <dir> (go clean -cache): 28.7 GiB`; go rebuilds what it needs. Never while a go build
       of this account is live: a running `go` command or a toolchain tool from `$GOROOT/pkg/tool/` (compile, link,
       asm, ...), read from `/proc/<pid>/comm` and `exe` on Linux and `ps` on macOS
-      (`go build cache: skipped (go (pid N) is running)`); a long-lived `go run` keeps it too. A machine without go
-      says nothing.
+      (`go build cache: skipped (go (pid N) is running)`); a long-lived `go run` keeps it too. Nor while a
+      heavy-build slot is held or a gate runs, the same signals that keep a target (see "Live builds" below): their
+      next go command may start any moment (`go build cache: skipped (heavy-build slot N (pid N) is live)`,
+      `go build cache: skipped (gate of <project> (pid N) is live)`). A machine without go says nothing.
 
     With `capacity.diskKeep` false neither is touched on its own: the low-disk alert reports both, as a dry run of
     this step (`would trim sccache ...`, `would clean go build cache ...`).
