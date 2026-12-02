@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { commitFile, machine, release, runRecord, runs } from "./catch-up-fixture.ts";
+import { commitFile, deadPid, livePid, machine, pushRecord, release, runRecord, runs } from "./catch-up-fixture.ts";
 
 // T2276: a catch-up stands down while live work it cannot see as a `bin/toli spawn` run is in the project (a native
 // subagent on an active task, uncommitted changes, commits not on origin that are not its own), or while an open task
@@ -177,5 +177,53 @@ describe("catch-up stands down for live work", () => {
         expect(onTop.code).not.toBe(0);
         expect(onTop.stderr).toContain(`nightly has moved past the catch-up merge ${again.slice(0, 12)}`);
         expect(box.git(clone, ["rev-parse", "HEAD"])).toBe(later);
+    });
+
+    // T4675: a catch-up merged a release into a branch whose `bin/toli push` was mid pre-push hook; the push left no
+    // record while it ran. Its hold record (state/pushes/<pid>.json) holds its checkout until the push ends.
+    test("a running push from the checkout holds it; once its process is gone the record is dropped", async () => {
+        const { box, clone, origin } = machine();
+        const push = livePid();
+        try {
+            const record = pushRecord(box, push.pid, clone, "nightly");
+            release(box, origin, "v1.0.0");
+            const held = `nightly: held (bin/toli push pid ${push.pid} of nightly works in it), tried again next scan`;
+            expect(box.ok(["catch-up", "scan"])).toContain(held);
+            expect(runs(box)).toEqual([]);
+            const head = box.git(clone, ["rev-parse", "HEAD"]);
+            expect(box.ok(["catch-up", "merge", "alpha", "--tag", "v1.0.0"])).toContain(held);
+            expect(box.git(clone, ["rev-parse", "HEAD"])).toBe(head);
+
+            await push.kill();
+            expect(box.ok(["catch-up", "scan"])).toContain("for nightly");
+            expect(existsSync(record)).toBe(false);
+        } finally {
+            await push.kill();
+        }
+    });
+
+    test("a push record whose process is gone holds nothing and is removed", async () => {
+        const { box, clone, origin } = machine();
+        const record = pushRecord(box, await deadPid(), clone, "nightly");
+        release(box, origin, "v1.0.0");
+        expect(box.ok(["catch-up", "scan"])).toContain("for nightly");
+        expect(existsSync(record)).toBe(false);
+    });
+
+    test("a running push from another checkout, or of a branch the checkout has left, holds nothing", async () => {
+        const { box, clone, origin } = machine();
+        const other = join(box.root, "projects", "alpha-other");
+        box.git(clone, ["worktree", "add", "--quiet", "-b", "feature", other]);
+        const elsewhere = livePid();
+        const left = livePid();
+        try {
+            pushRecord(box, elsewhere.pid, other, "feature");
+            pushRecord(box, left.pid, clone, "main");
+            release(box, origin, "v1.0.0");
+            expect(box.ok(["catch-up", "scan"])).toContain("for nightly");
+        } finally {
+            await elsewhere.kill();
+            await left.kill();
+        }
     });
 });

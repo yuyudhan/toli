@@ -2,9 +2,10 @@
 // held the train up for hours. A push refuses a checkout on a `release/*` branch, or one a live jawan holds (the
 // catch-up's own check, src/projects/catch-up-hold.ts checkoutHolder); the train itself pushes with `--release-train`.
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Sandbox, sandbox, withProject } from "./helpers.ts";
+import { livePid, pushRecord } from "./catch-up-fixture.ts";
+import { type Sandbox, sandbox, TOLI_BIN, withProject } from "./helpers.ts";
 
 const TRAIN = "j-20261122-080000-cccc";
 
@@ -211,5 +212,46 @@ describe("push guards for release trains", () => {
         pinnedTask(pin.box, pin.clone, { workspace: { ...kept, path: pin.clone } });
         pin.box.ok(["task", "start", "T1", "--agent", "AlphaTrain2"]);
         expect(read(pin.box)).toEqual({ ...kept, path: pin.clone });
+    });
+
+    // T4675: a running push held nothing while its pre-push hook ran, so a catch-up merged under it.
+    test("a running push holds its checkout through its pre-push hook, even a failing one, and another push waits", () => {
+        const { box, clone } = machine("nightly");
+        const held = join(box.root, ".held");
+        const second = join(box.root, ".second");
+        // The second push runs this hook too when it is not refused, or waits for the slot this one holds: it stops
+        // in its hook, and gives up after 30 s, instead of pushing again.
+        writeFileSync(
+            join(clone, ".git", "hooks", "pre-push"),
+            `#!/bin/sh\n[ -n "$SECOND_PUSH" ] && exit 1\ncat "${box.root}"/state/pushes/*.json > "${held}"\n` +
+                `SECOND_PUSH=1 perl -e 'alarm 30; exec @ARGV' "${process.execPath}" "${TOLI_BIN}" push alpha ` +
+                `> "${second}" 2>&1\nexit 1\n`,
+            { mode: 0o755 },
+        );
+        const first = box.toli(["push", "alpha"]);
+        expect(first.code).not.toBe(0);
+        const hold = JSON.parse(readFileSync(held, "utf8")) as { pid: number; dir: string; branch: string };
+        expect(hold).toMatchObject({ dir: clone, branch: "nightly" });
+        expect(readFileSync(second, "utf8")).toContain(
+            `refusing to push alpha: projects/alpha is held (bin/toli push pid ${hold.pid} of nightly works in it)`,
+        );
+        expect(readdirSync(join(box.root, "state", "pushes"))).toEqual([]);
+    });
+
+    test("a push record of a live process holds the checkout; a gone one's does not", async () => {
+        const { box, clone, origin } = machine("nightly");
+        const other = livePid();
+        try {
+            pushRecord(box, other.pid, clone, "nightly");
+            const refused = box.toli(["push", "alpha"]);
+            expect(refused.code).not.toBe(0);
+            expect(refused.stderr).toContain(
+                `projects/alpha is held (bin/toli push pid ${other.pid} of nightly works in it)`,
+            );
+            expect(onOrigin(box, origin, "nightly")).toBe("");
+        } finally {
+            await other.kill();
+        }
+        expect(box.ok(["push", "alpha"])).toContain("push log:");
     });
 });

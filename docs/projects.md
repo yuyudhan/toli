@@ -418,8 +418,10 @@ commits behind main between releases.
   scan tries again. A branch is held, skipped by the scan and again by the jawan and tried on the next scan, while:
   another live jawan works in its checkout (a running spawn run's directory, or the task workspace of a live subagent
   that has not finished, see the push guard below; a queued run works nowhere yet), or a live run works in the project
-  clone itself; a live native subagent is recorded on an active task of the project (`task start --agent`, the same
-  signal `capacity.maxRuns` counts), wherever it works; its checkout has uncommitted changes to tracked files, or
+  clone itself; a `bin/toli push` from its checkout is running (`bin/toli push pid <n> of <b> works in it`: its
+  pre-push hook or gate tests that tree, for hours on a big project, T4675); a live native subagent is recorded on an
+  active task of the project (`task start --agent`, the same signal `capacity.maxRuns` counts), wherever it works; its
+  checkout has uncommitted changes to tracked files, or
   commits on neither `origin/<branch>` nor main other than earlier catch-up merges
   (`1 commit on <b> not on origin/<b>`; a branch origin lacks is judged by its changes alone); or an open (queued,
   active or held) task of the project already plans this merge: its title or brief (`briefs/T<n>.md`) names the tag,
@@ -601,7 +603,12 @@ while the clone is on the branch it records (or on a detached HEAD): a jawan tha
 (a train that recorded its release branch, then tagged and switched the clone back, and goes on with post-tag steps)
 has handed it back (T4046).
 A new jawan on the task (`task start <id> --agent <id>`) drops an earlier run's unpinned same-branch record whose
-branch the clone has left, noting it on the task. Refused with
+branch the clone has left, noting it on the task. A running `bin/toli push` holds its checkout the same way for its
+whole run, gates and pre-push hook included: it writes `state/pushes/<pid>.json` (pid, project, checkout, the branch
+it had checked out) before any of them starts and removes it when it ends, however it ends. The record holds that
+checkout only while it is still on that branch (or on a detached HEAD), never another checkout of the project, and
+one whose pid is gone (a killed push) holds nothing and is removed when read; so two pushes of one checkout refuse
+each other, and the catch-up waits (T4675). Refused with
 `refusing to push <p>: projects/<p> is held (<who> works in it); ...`. The train itself passes `--release-train`. This
 covers every push toli makes, the catch-up jawan's included. toli keeps no separate train or tag lock.
 

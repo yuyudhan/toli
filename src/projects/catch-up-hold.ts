@@ -1,13 +1,14 @@
 // When the release catch-up (src/projects/catch-up.ts, docs/projects.md "Release catch-up") must leave a branch for a
-// later scan: a live run or native subagent works there, a queued or live run already names the release, its checkout
-// holds work not on origin, or an open task already plans the merge (`standDown`). The scan and `bin/toli catch-up
-// merge` both ask before they touch a branch; `bin/toli push` asks `checkoutHolder` before its pre-push check. Also how
-// a catch-up merge is recognised (`catchUpMergeTag`).
+// later scan: a live run, native subagent or running `bin/toli push` works there, a queued or live run already names
+// the release, its checkout holds work not on origin, or an open task already plans the merge (`standDown`). The scan
+// and `bin/toli catch-up merge` both ask before they touch a branch; `bin/toli push` asks `checkoutHolder` before its
+// pre-push check. Also how a catch-up merge is recognised (`catchUpMergeTag`).
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { currentBranch, git, resolveSha } from "../core/git.ts";
 import { paths } from "../core/paths.ts";
 import { now } from "../core/util.ts";
+import { pushHolder } from "../forge/push-hold.ts";
 import { activeRuns } from "../jawans/runs.ts";
 import { namesTag, tagOwner } from "../jawans/tag-owner.ts";
 import { agentRecordedAt, liveSubagent, workingSubagent } from "../records/agents.ts";
@@ -20,14 +21,22 @@ import { samePath } from "./workspace.ts";
 import { LIVE } from "./workspace-toggle.ts";
 
 /**
- * Who holds checkout `dir`, or null: a live `bin/toli spawn` run working in it (never the calling run, TOLI_RUN_ID;
- * a queued run works nowhere yet), or an active or held task's native subagent whose recorded workspace it is and
- * that works now (`liveSubagent`: live, waiting on nothing) and has not finished (`subagentFinished`; never `ownTask`,
- * the task the caller acts for). A shared clone's record holds only while the clone is on its recorded branch
- * (`onRecordedBranch`): a jawan that switched it off its branch handed it back (T4046). The catch-up and `bin/toli push`
+ * Who holds checkout `dir`, or null: a jawan working in it (`jawanHolder`), or a running `bin/toli push` whose
+ * pre-push hook or gate tests its tree (`pushHolder`, never the calling push; T4675). The catch-up and `bin/toli push`
  * (src/forge/forge.ts) both read it.
  */
 export function checkoutHolder(dir: string, at: Date = now(), ownTask: string | null = null): string | null {
+    return jawanHolder(dir, at, ownTask) ?? pushHolder(dir);
+}
+
+/**
+ * The jawan working in checkout `dir`, or null: a live `bin/toli spawn` run working in it (never the calling run,
+ * TOLI_RUN_ID; a queued run works nowhere yet), or an active or held task's native subagent whose recorded workspace
+ * it is and that works now (`liveSubagent`: live, waiting on nothing) and has not finished (`subagentFinished`; never
+ * `ownTask`, the task the caller acts for). A shared clone's record holds only while the clone is on its recorded
+ * branch (`onRecordedBranch`): a jawan that switched it off its branch handed it back (T4046).
+ */
+function jawanHolder(dir: string, at: Date, ownTask: string | null): string | null {
     const self = process.env.TOLI_RUN_ID;
     const live = activeRuns().find(
         (entry) => entry.id !== self && entry.status !== "queued" && samePath(entry.cwd, dir),
@@ -70,8 +79,9 @@ function subagentFinished(task: Task): boolean {
 }
 
 /**
- * Who holds `target`'s checkout, or null: a holder of the checkout itself, else of the project clone, where the
- * catch-up jawan runs (a live run of the project works there, whichever branch it is on).
+ * Who holds `target`'s checkout, or null: a holder of the checkout itself, else a jawan in the project clone, where
+ * the catch-up jawan runs (a live run of the project works there, whichever branch it is on). A push in the clone
+ * tests only the clone's own branch, so it holds no other checkout.
  */
 function targetHolder(
     target: CheckedOut,
@@ -81,7 +91,7 @@ function targetHolder(
 ): string | null {
     const own = checkoutHolder(target.dir, at, ownTask);
     if (own !== null || samePath(target.dir, clone)) return own;
-    const holder = checkoutHolder(clone, at, ownTask);
+    const holder = jawanHolder(clone, at, ownTask);
     return holder === null ? null : `${relative(paths.root(), clone)}: ${holder}`;
 }
 

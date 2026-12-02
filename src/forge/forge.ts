@@ -10,12 +10,13 @@ import { activeHookPath, lightPushCondition } from "../projects/hooks.ts";
 import { requirePushHooks } from "../projects/hooks-gates.ts";
 import { type Forge, findProject, type Project } from "../projects/projects.ts";
 import { workDir } from "../projects/workspace.ts";
-import { appendPush, pushAttribution, pushLine } from "../records/push-log.ts";
+import { appendPush, type PushAttribution, pushAttribution, pushLine } from "../records/push-log.ts";
 import { BitbucketClient, bitbucketCredentials, bitbucketCredentialsHelp } from "./bitbucket.ts";
 import { type ForgeClient, GhClient, GlabClient } from "./cli.ts";
 import { parseGateWait } from "./gate.ts";
 import { pushGates, slotFreePushSha } from "./gate-hook.ts";
 import { requirePushAuthority, requirePushCheckout, requireTaskHead, workBranch } from "./push-checkout.ts";
+import { holdCheckout } from "./push-hold.ts";
 import { namedCommit, pushCommit } from "./push-sha.ts";
 import { pushTag } from "./push-tag.ts";
 
@@ -259,13 +260,25 @@ export async function pushCommand(argv: string[]): Promise<void> {
     const attribution = pushAttribution(args, task?.id);
     requirePushAuthority(project, attribution.word);
     requirePushHooks(project, dir, args.bool("no-hooks-ok"));
-    if (tag !== undefined) return await pushTag(project, dir, tag, attribution);
-    if (commit !== null) {
-        const gates = { extra: args.str("gate"), waitMinutes: parseGateWait(args.str("gate-wait")) };
-        return await pushCommit(project, dir, commit, gates, attribution);
-    }
+    const gates = { extra: args.str("gate"), waitMinutes: parseGateWait(args.str("gate-wait")) };
+    // From here a hook or gate tests `dir`'s tree: the push holds it until it ends (T4675, src/forge/push-hold.ts).
+    await holdCheckout(project, dir, () => {
+        if (tag !== undefined) return pushTag(project, dir, tag, attribution);
+        if (commit !== null) return pushCommit(project, dir, commit, gates, attribution);
+        return pushBranch(project, dir, branch, gates, attribution);
+    });
+}
+
+/** Push `branch` from `dir` to origin's same branch, through `gates` and the pre-push hook, and log it. */
+async function pushBranch(
+    project: string,
+    dir: string,
+    branch: string,
+    gates: { extra: string | undefined; waitMinutes: number },
+    attribution: PushAttribution,
+): Promise<void> {
     const ref = `refs/heads/${branch}`;
-    const gate = await pushGates(project, dir, args.str("gate"), parseGateWait(args.str("gate-wait")));
+    const gate = await pushGates(project, dir, gates.extra, gates.waitMinutes);
     const { env: gateEnv, skipHookAt, gatedAt } = gate;
     const before = git(dir, ["ls-remote", "origin", ref]);
     if (before.code !== 0)
