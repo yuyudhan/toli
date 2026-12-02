@@ -8,6 +8,7 @@
 //   POST /v1/announce         a peer is back: its addresses, then its queue here goes out at once
 //   POST /v1/status           what `bin/toli resources` and `task list` say here (the `status` permission)
 //   POST /v1/outbox/pending   a peer without a listener pulls what waits here for it; /v1/outbox/ack drops it
+//   POST /v1/ping             the heartbeat: a pong with this machine's version and load (src/peer/heartbeat.ts)
 //
 // Every POST but pairing needs a pinned peer's signature. Requests are at most 512 KiB (a sender fills 400 KiB) and
 // batches 50 envelopes; past 60 envelopes a minute from one peer the rest are deferred (429), and stay queued with

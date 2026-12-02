@@ -24,6 +24,7 @@ import { runHook } from "../helpers/local.ts";
 import { reportUnpostedRuns } from "../jawans/adopt.ts";
 import { drainQueue } from "../jawans/supervise.ts";
 import { refreshPeerAddrs } from "../peer/addr-refresh.ts";
+import { heartbeatRound } from "../peer/heartbeat.ts";
 import { hasIdentity } from "../peer/identity.ts";
 import { syncIntroductions } from "../peer/introducer.ts";
 import { pullPeers } from "../peer/pull-peers.ts";
@@ -95,11 +96,19 @@ async function exchangeMessages(machine: Machine): Promise<void> {
             }
             // Every machine pulls from its paired peers over HTTPS, relayed items included: a peer holds what it has
             // for a machine it thinks pull-only, and a relay holds what it carries for every recipient, listener or
-            // not, until that recipient pulls (T2775).
-            if (hasIdentity())
-                for (const report of await pullPeers())
+            // not, until that recipient pulls (T2775). The heartbeat pings them meanwhile (src/peer/heartbeat.ts).
+            if (hasIdentity()) {
+                const [reports, changes] = await Promise.all([
+                    pullPeers(),
+                    heartbeatRound().catch((error) => [
+                        `round failed: ${error instanceof Error ? error.message : String(error)}`,
+                    ]),
+                ]);
+                for (const report of reports)
                     if (report.applied > 0 || report.relayed !== undefined || report.error !== undefined)
                         log(`peer pull from ${pullLine(report)}`);
+                for (const change of changes) log(`heartbeat: ${change}`);
+            }
         } catch (error) {
             log(`pull failed: ${error instanceof Error ? error.message : String(error)}`);
         }

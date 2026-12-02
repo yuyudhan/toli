@@ -172,6 +172,10 @@ unreachable from a backoff taken while this machine was offline (T2742). `digest
 probe reached for their digest, up to 8 at once over ssh with the same 5 s `ConnectTimeout`, listed in fleet order; an
 unreachable or backed-off machine is not asked, and its section gives the probe's reason and `stale, last seen <at>`.
 
+A paired machine is also not probed while its heartbeat row (`state/fleet/connectivity.json`, `bin/toli fleet
+connectivity`) is fresh and `down`: its row gives the heartbeat's diagnosis instead, which tells a live host whose toli
+is down (`connection refused`) from a network or host that is down (`no answer`) ([peers.md](peers.md#heartbeat)).
+
 Passes never overlap: one that finds the previous still running (overlapping cron ticks) leaves the round to it. A
 tick that waits on its headless job runs runs a pass every minute meanwhile, since launchd and systemd start no tick
 while one is running.

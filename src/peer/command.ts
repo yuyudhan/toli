@@ -7,6 +7,7 @@ import { railSetting } from "../fleet/rail.ts";
 import { type WaitingState, waitingStates } from "../jobs/outbox-admin.ts";
 import { scanCommand } from "./discover.ts";
 import { applyBatch } from "./envelope.ts";
+import { pingCommand } from "./heartbeat.ts";
 import { hasIdentity, initIdentity, loadIdentity, spokenFingerprint } from "./identity.ts";
 import { introduceCommand, receiveIntroduction, removeCommand } from "./introduce-command.ts";
 import { acceptRequest, declineRequest, lifetimeText, loadRequests } from "./pair.ts";
@@ -43,6 +44,7 @@ const USAGE = `usage: toli peer init | status [--json] | list [--json] [--introd
   peer introduce <peer> --fleet|--to <box,...> [--grants <permission,...>] [--by owner|sardar] [--why "..."]
   peer introduce --status <peer> | --sync | --emit-trust-script <peer> | remove --introduced-by <peer> [--why "..."]
   peer flush <peer>|--all [--json] | pull [--json] | stats [--peer <p>] [--json] | ask <peer> status [--json] | rotate
+  peer ping [<peer>...] [--json]
   peer scan [--netbird] [--tailscale] [--subnet <cidr>] [--port <n>] [--json]`;
 
 const ACTOR_VALUES = ["by", "why"];
@@ -332,6 +334,9 @@ export async function peerCommand(argv: string[]): Promise<number> {
             return 0;
         case "ask":
             await askCommand(rest);
+            return 0;
+        case "ping":
+            await pingCommand(rest);
             return 0;
         case "rotate": {
             new Args(rest).maxPositional(0);

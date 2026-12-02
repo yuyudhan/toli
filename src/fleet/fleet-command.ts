@@ -3,6 +3,7 @@
 import { Args } from "../core/args.ts";
 import { out, printJson, ToliError } from "../core/util.ts";
 import { waitingLines } from "../jobs/outbox-admin.ts";
+import { connectivitySummary, connectivityText, readConnectivity } from "../peer/connectivity.ts";
 import { rebootCommand } from "./drain.ts";
 import { drainCommand } from "./drain-local.ts";
 import { fleetStatus } from "./fleet-probe.ts";
@@ -19,7 +20,8 @@ import { startCommand } from "./start.ts";
 import { workCommand } from "./work.ts";
 
 const FLEET_USAGE = [
-    "usage: toli fleet status [--json] | queues [--json] | health [--json] | work [--json] | push [--json]",
+    "usage: toli fleet status [--json] | connectivity [--json] | queues [--json] | health [--json] | work [--json]",
+    "  | push [--json]",
     "  | questions [--json] | releases <project>@<machine>... [--health <project>=<url>]... [--main <branch>] [--json]",
     '  | say "<text>" [--key <key>] [--os <uname>] [--to <machine,...>] [--wait <seconds>] [--json]',
     '  | start [--session <s>] [--window <w>] [--harness <h>] [--key <key>] [--message "<text>"] [--attach "<command>"]',
@@ -32,6 +34,7 @@ const FLEET_USAGE = [
 /** The `fleet` subcommands that print their report and exit 0. */
 const FLEET_REPORTS: Record<string, (argv: string[]) => Promise<void>> = {
     check: checkCommand,
+    connectivity: connectivityCommand,
     queues: queuesCommand,
     health: healthCommand,
     work: workCommand,
@@ -52,8 +55,19 @@ async function statusCommand(argv: string[]): Promise<void> {
         const blind = blindText(entries.length, unmeasured, "not measured");
         if (blind !== null) out(blind);
         for (const entry of entries) out(availabilityLine(entry));
+        const heartbeat = connectivitySummary(readConnectivity());
+        if (heartbeat !== null) out(heartbeat);
         for (const line of waitingLines()) out(`waiting to send: ${line}`);
     }
+}
+
+/** `fleet connectivity [--json]`: the heartbeat's table (state/fleet/connectivity.json), read, never probed. */
+async function connectivityCommand(argv: string[]): Promise<void> {
+    const args = new Args(argv, { booleans: ["json"] });
+    args.maxPositional(0);
+    const table = readConnectivity();
+    if (args.bool("json")) printJson(table);
+    else for (const line of connectivityText(table)) out(line);
 }
 
 /** `toli fleet <subcommand>` (FLEET_USAGE); resolves to the exit code. */

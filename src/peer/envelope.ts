@@ -37,7 +37,8 @@ export type ControlKind =
     | "relay"
     | "relay-ack"
     | "roster"
-    | "nudge";
+    | "nudge"
+    | "ping";
 export type EnvelopeKind = OutboxKind | ControlKind;
 
 export type Envelope = {

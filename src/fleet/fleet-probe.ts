@@ -6,7 +6,8 @@
 // from it (state/fleet-seen.json) marked stale, so a dead host costs no pass its timeouts again. A local outage backs
 // no machine off: a probe that failed because this machine has no network ("Network is unreachable"), or a pass in
 // which every probed machine (two or more) went unreached at once, says nothing about those machines, so the first
-// pass after the network returns probes them all again.
+// pass after the network returns probes them all again. A paired peer whose heartbeat row is fresh and `down`
+// (src/peer/connectivity.ts) is not probed either, over HTTPS or ssh: its row gives the heartbeat's diagnosis.
 import {
     type FleetMachine,
     inboundOff,
@@ -18,6 +19,7 @@ import {
 import { paths } from "../core/paths.ts";
 import { now, readJson, runAsync, withLock, writeJsonAtomic } from "../core/util.ts";
 import { backedOff, LOCAL_OUTAGE, Reach, unreached } from "../jobs/reach.ts";
+import { heartbeatDown } from "../peer/connectivity.ts";
 import { httpPeer } from "../peer/transport.ts";
 import type { Full } from "./full.ts";
 import { type Netbird, netbirdOnce, type ProbeFailure, unreachableReason } from "./netbird-reach.ts";
@@ -279,8 +281,11 @@ async function probe(
         localOutage: false,
         overSsh,
     });
-    // A paired peer answers over HTTPS (its `status` permission for this machine); ssh is the fallback.
+    // A paired peer answers over HTTPS (its `status` permission for this machine); ssh is the fallback. One the
+    // heartbeat found down (state/fleet/connectivity.json) is not probed at all: its row says what the heartbeat saw.
     const peer = httpPeer(machine.name);
+    const down = peer === undefined ? null : heartbeatDown(machine.name);
+    if (down !== null) return unreachable(down);
     // A budgeted probe has no time for netbird and `ssh -G`; its timeout still reads as no route / host down.
     const view = deadline === undefined ? netbird : () => Promise.resolve(null);
     // The reason may be rewritten from this machine's NetBird view; whether the outage is local is read from the raw one.

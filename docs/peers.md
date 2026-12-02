@@ -110,14 +110,15 @@ its peers queue for it over HTTPS every minute; with `sshFallback` off, nothing 
 pull). Its peers still try to push to it first unless it is also marked as taking no inbound connection (`bin/toli
 init ... --inbound off`, below), which makes them only queue for its pull.
 
-| Endpoint              | Who                      | What                                                              |
-| --------------------- | ------------------------ | ----------------------------------------------------------------- |
-| `GET /v1/hello`       | anyone on the network    | name, version, key, fingerprints, `certSig`: nothing else         |
-| `POST /v1/pair/...`   | a machine asking to pair | the 4-digit code exchange (below)                                 |
-| `POST /v1/messages`   | a paired peer, signed    | an ordered batch of up to 50 envelopes; one receipt each          |
-| `POST /v1/announce`   | a paired peer, signed    | "I am back at these addresses": its queue here goes out at once   |
-| `POST /v1/status`     | a peer with `status`     | what `resources` and `task list` say here, and the queue to it    |
-| `POST /v1/outbox/...` | a paired peer, signed    | a peer without a listener pulls what waits here for it, then acks |
+| Endpoint              | Who                      | What                                                                |
+| --------------------- | ------------------------ | ------------------------------------------------------------------- |
+| `GET /v1/hello`       | anyone on the network    | name, version, key, fingerprints, `certSig`: nothing else           |
+| `POST /v1/pair/...`   | a machine asking to pair | the 4-digit code exchange (below)                                   |
+| `POST /v1/messages`   | a paired peer, signed    | an ordered batch of up to 50 envelopes; one receipt each            |
+| `POST /v1/announce`   | a paired peer, signed    | "I am back at these addresses": its queue here goes out at once     |
+| `POST /v1/status`     | a peer with `status`     | what `resources` and `task list` say here, and the queue to it      |
+| `POST /v1/outbox/...` | a paired peer, signed    | a peer without a listener pulls what waits here for it, then acks   |
+| `POST /v1/ping`       | a paired peer, signed    | the heartbeat: a pong with name, version, load and recent sightings |
 
 Limits: a request is at most 512 KiB (`413`), an unsigned or unknown request gets `401`, and past 60 envelopes a
 minute from one peer the rest are deferred (`429`) and stay queued with their sender. A unix socket in `state/peer/`
@@ -250,12 +251,51 @@ machine's lead decides.
 
 **Status.** `bin/toli peer ask <peer> status` asks a peer for its `resources --json` (load, memory, disk, queue,
 running jawans) over HTTPS; `fleet status`, `pick` and the queue balancing ask paired peers this way first and fall
-back to ssh. A peer that cannot be asked gives one line and exit 1: it is offline (every address refused), timed out
+back to ssh, except a peer the [heartbeat](#heartbeat) found down. A peer that cannot be asked gives one line and exit
+1: it is offline (every address refused), timed out
 (every address ran out of time), answered with a refusal (`beta answered 403: ...`), or gave a bad answer (an error
 status without a reason, or a body that is not a status report).
 
 **Timings.** Every delivery is logged with its transport and time in `state/peer/stats.jsonl`; `bin/toli peer
 stats` shows the count, median and 90th percentile per transport and peer, to compare HTTPS with ssh.
+
+## Heartbeat
+
+Every minute tick (the same pass that pulls) pings each active paired peer with an address over the channel messages
+use: `POST /v1/ping`, a control envelope signed with this machine's key and checked like every other one (an
+unknown or revoked key gets `401`). No ssh is involved. The ping carries this machine's name, toli version and the
+time; the pong carries the peer's name, version and time, its 1-minute load and CPU count, and the peers it saw up in
+the last 3 minutes. The ping's whole budget is 10 s, every address included, and all peers are pinged at once.
+`bin/toli peer ping [<peer>...]` runs a round now.
+
+Each round updates `state/fleet/connectivity.json` (written atomically, under a lock; it survives restarts). Per
+peer it keeps `status`, `since` (when the status last changed), `lastAttemptAt`, `lastSeenAt` (the last pong, or the
+last time the peer reached this machine), `lastError` (`kind` and the per-address `detail`), `rttMs` of the last
+pong, `misses` (rounds in a row without a pong), the address that answered, the pong's version and load, `heardAt`
+(the last time the peer pinged this machine; the listener writes it) and `seenBy` (another peer that saw it up while
+this machine could not). A full round drops the rows of peers no longer paired.
+
+| Status     | Meaning                                                                                                      |
+| ---------- | ------------------------------------------------------------------------------------------------------------ |
+| `up`       | it answered this round (a listener older than the heartbeat answers `404`, which counts)                     |
+| `degraded` | no pong for 1 or 2 rounds; or its listener answered with an error (`401`, `5xx`); or it shows signs of life  |
+|            | (its own ping or pull here, or another peer's sighting, within 3 minutes) while this machine cannot reach it |
+| `down`     | no pong for 3 rounds in a row and no sign of life from it                                                    |
+
+`lastError.kind` says what kind of failure it was, so a dead toli reads differently from a dead host: `refused`
+(connection refused), `reset` and `tls` come back at once from a live host whose toli listener is down or replaced;
+`timeout` (no TLS handshake, or no answer, in time) and `unreachable` (no route) mean the network or the host is down;
+`auth` and `http` are a listener that answered with an error. With several addresses the most telling one wins: one
+address refusing while stale ones time out reads as `refused`. A peer this machine never connects to (no address,
+one that takes no inbound connection, or one reached through a relay) is `up` while it keeps reaching this machine
+(its pings, its pulls in `state/pullers.json`, or another peer's sighting), and counts misses otherwise.
+
+`bin/toli fleet connectivity [--json]` prints the table without pinging anyone; `fleet status` ends with a
+`heartbeat: 5 up, 1 down` line; the tick log has one `heartbeat:` line per status change. The fleet probes behind
+`fleet status`, `fleet queues`, `fleet check`, `pick`, `delegate`'s placement and `digest` read the table first: a
+paired peer whose row is `down` and no older than 10 minutes is not asked over HTTPS nor probed over ssh, and its
+row reads `unreachable: toli service down on a live host (connection refused) (heartbeat: 3 missed in a row, down
+since <when>, last seen <when>)`. A row older than that (the tick stopped) is ignored.
 
 ## Relay
 

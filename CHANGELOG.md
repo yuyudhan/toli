@@ -6,6 +6,18 @@ one. See docs/releasing.md.
 
 ## Unreleased
 
+### Added
+
+- A fleet heartbeat over the paired-peer HTTPS channel, with no ssh (docs/peers.md "Heartbeat"): every minute tick
+  pings each paired peer (`POST /v1/ping`, signed like every peer request) and the pong carries its version, load and
+  the peers it saw up. Each round updates `state/fleet/connectivity.json`: per peer `up`, `degraded` or `down`, since
+  when, last seen, round-trip time, missed rounds and the last error, classed so a live host whose toli is down
+  (connection refused, reset, TLS) reads apart from a network or host that is down (timeout, no route).
+  `bin/toli fleet connectivity` prints the table and `bin/toli peer ping` runs a round now. `fleet status`, `fleet
+queues`, `fleet check`, `pick`, `delegate` and the digest no longer probe a paired peer the heartbeat found down,
+  over HTTPS or ssh, and say what the heartbeat saw. A machine whose toli listener was down had been reported
+  unreachable for hours with nothing to tell it from a host that was off.
+
 ### Fixed
 
 - toli's cargo shim no longer loops through a wrapper that calls it back (T467). A throwaway `cargo` wrapper first on

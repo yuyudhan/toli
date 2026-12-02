@@ -407,6 +407,7 @@ Budget, ageing, and retention rules: [memory.md](memory.md). `migrate` moves dat
     disk keep [--dry-run] [--floor <GB>] [--json] [--background]
     disk alert
     fleet status [--json]
+    fleet connectivity [--json]
     fleet queues [--json]
     fleet health [--json]
     fleet work [--json]
@@ -501,6 +502,7 @@ Details: [fleet.md](fleet.md).
     peer introduce <peer> --fleet|--to <box,...> [--grants <permission,...>] [--by owner|sardar] [--why "..."]
     peer introduce --status <peer> | --sync | --emit-trust-script <peer> | remove --introduced-by <peer> [--why "..."]
     peer flush <peer>|--all [--json] | pull [--json] | stats [--peer <p>] [--json] | ask <peer> status [--json] | rotate
+    peer ping [<peer>...] [--json]
     peer scan [--netbird] [--tailscale] [--subnet <cidr>] [--port <n>] [--json]
 
 - `peer init` makes this installation's identity (an Ed25519 key and a TLS certificate in `config/peer/`); `upgrade`
@@ -529,6 +531,9 @@ set` changes the port (47123), the bind (`private`, the default, or a list of ad
   for this machine when its listener is off, `peer stats` compares how long HTTPS and ssh deliveries took,
   `peer ask <peer> status` asks a peer what `resources` and its task list say there, and `peer rotate` replaces this
   machine's key and certificate ([peers.md](peers.md#delivery)).
+- `peer ping` runs a heartbeat round now (the tick runs one every minute) and prints the connectivity table that
+  `fleet connectivity` reads: each paired peer `up`, `degraded` or `down`, since when, and why
+  ([peers.md](peers.md#heartbeat)).
 - `peer scan` lists the toli listeners that answer on NetBird's and Tailscale's peers and an optional private
   `--subnet` (at most a /22); it never pairs ([peers.md](peers.md#finding-peers)).
 
