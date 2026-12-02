@@ -292,7 +292,8 @@ says so; a title or body with nothing useful left after redaction is refused ([r
   one that skips its gate on a sealed pass never queues. `push --tag <name>` pushes only that
   local tag (never `--tags`, never moving a tag origin holds); it skips the pre-push hook (`--no-verify`, logged
   `hook-skip`) only when the hook declares its tag-push gates (`# toli-tag-push-after-gate: <recipe>`) and each has a
-  sealed pass on the tagged tree, and otherwise runs it as a branch push does
+  sealed pass on the tagged tree, and otherwise runs it as a branch push does, except that a tag sending no commit
+  origin's branches lack, through a hook declaring `# toli-tag-push-light-without-new-commits`, takes no slot
   ([delivery.md](delivery.md#gates-long-checks-run-once-per-tree)).
 
 ### Jawans and harnesses

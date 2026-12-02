@@ -293,9 +293,17 @@ it runs only <recipe>, which passed on <sha> (tree ..., proof ...)` and logs a `
   `push: skipping the pre-push hook <path>: the push carries only tags, and <recipe> on tree ... passed, ...`, logs a
   `hook-skip` line in `logs/gates.log` and pushes exactly that tag with `git push --no-verify`.
   Otherwise it prints `push: running the pre-push hook: <why>` (no declaration, a tree no gate passed on) and the hook
-  runs as on a branch push: without a slot when it declares itself light, else in a heavy-build slot. The declaration
-  is the project's word that its hook checks nothing else on a tag push, so a hook whose tag path also runs a secret
-  scan or a tag-name check must not declare it. The push is recorded in the push log under `refs/tags/<name>`.
+  runs as on a branch push: without a slot when it declares itself light, else in a heavy-build slot. A tag whose
+  commits origin's branches already hold (a release tag on a merged commit) sends no new commit, which toli decides
+  from the objects (`git ls-remote --heads origin`, then `git rev-list` of the tagged commit against every listed tip
+  this clone has); a hook that runs no heavy step on such a push declares it with
+  `# toli-tag-push-light-without-new-commits`, and toli then says the tag `sends no commit origin's branches lack`
+  and that the hook declares no heavy step on such a push, pushes without a heavy-build slot and never queues.
+  Without the declaration it says the hook may still run a heavy step and takes its slot; a tag that
+  sends new commits takes it as before. The declarations are the project's word that its hook checks nothing else on
+  a tag push, or runs nothing heavy when nothing new is sent, so a hook whose tag path also runs a secret scan or a
+  tag-name check must not declare the first, and one that builds on every push must not declare the second. The push
+  is recorded in the push log under `refs/tags/<name>`.
 
 A project whose own pre-push hook runs the same long check skips that step, and only that step, when toli already
 passed it on the trees the push lands; the hook's other steps (a secret scan, a quick lint) run on every push. toli
