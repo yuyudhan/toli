@@ -1,15 +1,16 @@
 // The disk keeper's machine-wide compiler caches (src/fleet/disk-caches.ts) under the floor: Go's build cache goes
-// whole (`go clean -cache`) unless a go build is live, a heavy-build slot is held or a gate runs (T1481), and sccache's
-// local cache is trimmed to capacity.sccacheCapGB (default 10 GB) when that is under sccache's own cap, each reported
-// on its own line (T101). With capacity.diskKeep false they are only reported, in the low-disk alert.
+// whole (`go clean -cache`) unless a go build is live, a heavy-build slot is held or a gate runs (T1481), or a running
+// jawan or live native jawan's task worktree works in a Go project (T1424), and sccache's local cache is trimmed to
+// capacity.sccacheCapGB (default 10 GB) when that is under sccache's own cap, each reported on its own line (T101).
+// With capacity.diskKeep false they are only reported, in the low-disk alert.
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Machine } from "../src/core/config.ts";
 import type { KeepReport } from "../src/fleet/disk.ts";
 import { DEFAULT_SCCACHE_CAP_GB, sccacheCapGB } from "../src/fleet/disk-caches.ts";
-import { dfLine, holdLock, keeperBox, keeperTest, setCapacity } from "./disk-fixture.ts";
-import { type Sandbox, tempDir } from "./helpers.ts";
+import { dfLine, holdLock, keeperBox, keeperTest, releaseTrain, runningJawan, setCapacity } from "./disk-fixture.ts";
+import { type Sandbox, tempDir, withProject } from "./helpers.ts";
 
 const MIB = 1024 * 1024;
 /** sccache's own cap in the stub's stats: far over what is in it, so only capacity.sccacheCapGB trims. */
@@ -87,6 +88,14 @@ function keep(
     return { report, lines: report.lines.join("\n"), goCalls };
 }
 
+/** A folder under the sandbox, a Go project when `goModule`: a module two folders down, as gopro's `backend/<svc>`. */
+function checkout(box: Sandbox, name: string, goModule: boolean): string {
+    const dir = join(realpathSync(box.root), "checkouts", name);
+    mkdirSync(join(dir, "backend", "svc"), { recursive: true });
+    if (goModule) writeFileSync(join(dir, "backend", "svc", "go.mod"), "module example.com/svc\n");
+    return dir;
+}
+
 describe("the disk keeper's compiler caches under the floor", () => {
     keeperTest("trims sccache to capacity.sccacheCapGB and cleans Go's build cache, each on its own line", () => {
         const { box, goCache, sccacheDir, entries, goCalls } = caches({});
@@ -158,6 +167,48 @@ describe("the disk keeper's compiler caches under the floor", () => {
         const ended = keep(box, fakeProc([]));
         expect(ended.report.lines).toContain(`cleaned go build cache ${goCache} (go clean -cache): 1.0 MiB`);
     });
+
+    keeperTest("leaves Go's build cache alone while a jawan works in a Go project (T1424)", () => {
+        const { box, goCache, goCalls } = caches({});
+        const jawan = "jawan j-20261105-000000-test";
+        // Its folder is a Go project: a module two folders down.
+        const gopro = checkout(box, "gopro", true);
+        runningJawan(box, "gopro", gopro);
+        const inFolder = keep(box, fakeProc([]));
+        expect(inFolder.report.lines).toContain(
+            `go build cache: skipped (${gopro}, a Go project: ${jawan} works in it)`,
+        );
+        // Its folder is not, but its project's main clone is.
+        const clone = realpathSync(withProject(box, "alpha"));
+        writeFileSync(join(clone, "go.work"), "go 1.22\n");
+        runningJawan(box, "alpha", checkout(box, "notes", false));
+        const onProject = keep(box, fakeProc([]));
+        expect(onProject.report.lines).toContain(
+            `go build cache: skipped (${clone}, a Go project: ${jawan} works on alpha)`,
+        );
+        expect(onProject.goCalls(goCalls)).not.toContain("clean");
+        expect(existsSync(join(goCache, "ab", "abcdef-d"))).toBe(true);
+        // A jawan in a project without Go leaves the cache to be cleaned.
+        runningJawan(box, "webapp", checkout(box, "webapp", false));
+        const plain = keep(box, fakeProc([]));
+        expect(plain.report.lines).toContain(`cleaned go build cache ${goCache} (go clean -cache): 1.0 MiB`);
+    });
+
+    keeperTest(
+        "leaves Go's build cache alone while a live native jawan's task worktree is a Go project (T1424)",
+        () => {
+            const { box, goCache, goCalls } = caches({});
+            const clone = realpathSync(withProject(box, "alpha"));
+            writeFileSync(join(clone, "go.mod"), "module example.com/alpha\n");
+            releaseTrain(box, clone);
+            const held = keep(box, fakeProc([]));
+            expect(held.report.lines).toContain(
+                `go build cache: skipped (${clone}, a Go project: T1's jawan AlphaTrain works in it)`,
+            );
+            expect(held.goCalls(goCalls)).not.toContain("clean");
+            expect(existsSync(join(goCache, "ab", "abcdef-d"))).toBe(true);
+        },
+    );
 
     keeperTest("a dry run only says what it would trim and clean", () => {
         const { box, goCache, sccacheDir, entries, goCalls } = caches({});

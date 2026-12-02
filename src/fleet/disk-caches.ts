@@ -1,14 +1,15 @@
 // Machine-wide caches the disk keeper (src/fleet/disk.ts) shrinks after project build output: sccache's local cache
 // down to capacity.sccacheCapGB (or its own cap, when that is lower), Go's build cache whole unless a go build, a held
-// heavy-build slot or a running gate is live and, as its last resort, Playwright's downloaded browsers. Docker has its
-// own file (docker-prune.ts).
-import { existsSync, readdirSync, rmSync } from "node:fs";
+// heavy-build slot, a running gate or a jawan working in a Go project is live and, as its last resort, Playwright's
+// downloaded browsers. Docker has its own file (docker-prune.ts).
+import { type Dirent, existsSync, readdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import type { Machine } from "../core/config.ts";
+import { paths } from "../core/paths.ts";
 import { platform, run, ToliError } from "../core/util.ts";
 import { GO_TOOL, procGoBuilds } from "./disk-proc.ts";
-import { cacheFiles, sizeGB } from "./disk-scan.ts";
+import { cacheFiles, jawanHolders, real, sizeGB } from "./disk-scan.ts";
 import { heldBuilds } from "./live-builds.ts";
 
 const GIB = 1024 ** 3;
@@ -134,14 +135,15 @@ export function trimSccache(dryRun: boolean, capGB: number, say: (line: string) 
 
 /**
  * Why Go's build cache must stay now: a go command or go toolchain tool of this account running (`<name> (pid N) is
- * running`), the process list unreadable, or a held heavy-build slot or running gate (`<label> is live`), whose
- * build may run its next go command any moment; null when no go build is live.
+ * running`), the process list unreadable, a held heavy-build slot or running gate (`<label> is live`), or a jawan
+ * working in a Go project (goProjectJawan), whose build may run its next go command any moment; null when no go build
+ * is live.
  */
 function liveGoBuild(): string | null {
     const running = runningGoBuild();
     if (running !== null) return running;
     const held = heldBuilds()[0];
-    return held === undefined ? null : `${held.label} is live`;
+    return held === undefined ? goProjectJawan() : `${held.label} is live`;
 }
 
 /** A go command or go toolchain tool of this account running now, or the process list unreadable; else null. */
@@ -161,10 +163,68 @@ function runningGoBuild(): string | null {
     return null;
 }
 
+/** Folders a search for a Go module never descends into: build output, dependencies and vendored code. */
+const NOT_GO_SOURCE: Record<string, true> = { node_modules: true, target: true, dist: true, vendor: true };
+
+/** How many folder levels below a checkout a Go module is looked for (gopro's are at `backend/<service>/go.mod`). */
+const GO_MODULE_DEPTH = 3;
+
+/** A folder below `dir`, at most `depth` levels down and never a hidden or NOT_GO_SOURCE one, holds go.mod. */
+function goModuleBelow(dir: string, depth: number): boolean {
+    if (depth === 0) return false;
+    let entries: Dirent[];
+    try {
+        entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+        return false;
+    }
+    for (const entry of entries) {
+        if (!entry.isDirectory() || entry.name.startsWith(".") || NOT_GO_SOURCE[entry.name] === true) continue;
+        const child = join(dir, entry.name);
+        if (existsSync(join(child, "go.mod")) || goModuleBelow(child, depth - 1)) return true;
+    }
+    return false;
+}
+
+/** `dir` is in a Go project: it or a folder above it holds go.mod or go.work, or a folder below it holds go.mod. */
+function goProject(dir: string): boolean {
+    for (let at = dir; ; at = dirname(at)) {
+        if (existsSync(join(at, "go.mod")) || existsSync(join(at, "go.work"))) return true;
+        if (dirname(at) === at) break;
+    }
+    return goModuleBelow(dir, GO_MODULE_DEPTH);
+}
+
+/**
+ * A jawan working in a Go project (T1424), as the keeper's checkouts are held (jawanHolders): a running jawan whose
+ * folder or project's main clone is one, or a live native jawan whose task worktree is, `<dir>, a Go project: <why>`;
+ * null when none is. A jawan runs its go steps one after another, so between two of them no go process is live, and
+ * a cache cleaned then fails the next step (`open ~/.cache/go-build/...: no such file or directory`).
+ */
+function goProjectJawan(): string | null {
+    const { runs, tasks } = jawanHolders();
+    const work = [
+        ...runs.flatMap((entry) => [
+            { dir: entry.cwd, why: `jawan ${entry.id} works in it` },
+            ...(entry.project === null
+                ? []
+                : [{ dir: real(paths.projectDir(entry.project)), why: `jawan ${entry.id} works on ${entry.project}` }]),
+        ]),
+        ...tasks.map((task) => ({ dir: task.path, why: task.why })),
+    ];
+    const checked = new Map<string, boolean>();
+    for (const { dir, why } of work) {
+        const go = checked.get(dir) ?? goProject(dir);
+        checked.set(dir, go);
+        if (go) return `${dir}, a Go project: ${why}`;
+    }
+    return null;
+}
+
 /**
  * Delete Go's build cache whole with `go clean -cache` (go rebuilds what it needs), unless a go build of this account
- * is live, a heavy-build slot is held or a gate runs. A machine without go says nothing. Returns the GB freed (or, in
- * a dry run, that would be).
+ * is live, a heavy-build slot is held, a gate runs or a jawan works in a Go project. A machine without go says
+ * nothing. Returns the GB freed (or, in a dry run, that would be).
  */
 export function cleanGoCache(dryRun: boolean, say: (line: string) => void): number {
     const located = run(["go", "env", "GOCACHE"], { timeoutMs: 30_000 });

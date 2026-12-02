@@ -308,7 +308,14 @@ them (never sudo)`).
       (`go build cache: skipped (go (pid N) is running)`); a long-lived `go run` keeps it too. Nor while a
       heavy-build slot is held or a gate runs, the same signals that keep a target (see "Live builds" below): their
       next go command may start any moment (`go build cache: skipped (heavy-build slot N (pid N) is live)`,
-      `go build cache: skipped (gate of <project> (pid N) is live)`). A machine without go says nothing.
+      `go build cache: skipped (gate of <project> (pid N) is live)`). Nor while a jawan works in a Go project (T1424),
+      found as step 1 finds what holds a checkout: a running jawan whose folder or project's main clone is one, or a
+      live native jawan's task worktree that is one
+      (`go build cache: skipped (<dir>, a Go project: jawan <id> works in it)`): it runs its go steps one after
+      another, so between two of them no go process is live, and a cache cleaned then fails the next step. A folder
+      is a Go project when it or a folder above it holds `go.mod` or `go.work`, or a folder up to 3 levels below it
+      (never a hidden one, `node_modules`, `target`, `dist` or `vendor`) holds `go.mod`. A machine without go says
+      nothing.
 
     With `capacity.diskKeep` false neither is touched on its own: the low-disk alert reports both, as a dry run of
     this step (`would trim sccache ...`, `would clean go build cache ...`).

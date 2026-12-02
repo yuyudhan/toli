@@ -145,9 +145,7 @@ export type Holders = {
 };
 
 export function currentHolders(): Holders {
-    const runs = listRuns()
-        .filter((entry) => RUNNING.includes(entry.status))
-        .map((entry) => ({ cwd: real(entry.cwd), project: entry.project, id: entry.id }));
+    const { runs, tasks } = jawanHolders();
     const gates = runningGates().map((gate) => ({
         dir: real(gate.dir),
         why: `a gate of ${gate.project} (pid ${gate.pid}) runs in it`,
@@ -156,7 +154,18 @@ export function currentHolders(): Holders {
         cwd: real(slot.cwd),
         why: `heavy-build slot ${slot.slot} (pid ${slot.pid}) is held for a build in it`,
     }));
-    return { runs, tasks: subagentWorkspaces(), gates, cwds: processCwds(), slots };
+    return { runs, tasks, gates, cwds: processCwds(), slots };
+}
+
+/**
+ * Where toli's jawans work right now, without reading any process's working directory: running jawans' directories
+ * and projects, and the task worktrees live native subagents work in.
+ */
+export function jawanHolders(): Pick<Holders, "runs" | "tasks"> {
+    const runs = listRuns()
+        .filter((entry) => RUNNING.includes(entry.status))
+        .map((entry) => ({ cwd: real(entry.cwd), project: entry.project, id: entry.id }));
+    return { runs, tasks: subagentWorkspaces() };
 }
 
 /**
