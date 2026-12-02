@@ -74,7 +74,7 @@ Toli reads that `.env` itself and never hands it on: every Bun toli starts runs 
 
     bin/toli forge <project> [--json]                  # forge, host, repo path, CLI/credential readiness
     bin/toli branch <project> <branch>                 # create a new work branch in the clone and switch to it
-    bin/toli push <project> [--task T<n> [--head <branch>]] [--tag <name> | --gate "<recipe>" [--gate-wait <minutes>]] [--by <machine>] [--for T<n>] [--word "<owner's word>"]
+    bin/toli push <project> [--task T<n> [--head <branch>]] [--sha <commit> --to <branch>] [--tag <name> | --gate "<recipe>" [--gate-wait <minutes>]] [--by <machine>] [--for T<n>] [--word "<owner's word>"]
                                                        # git push -u origin <current branch>; never forced; logged in
                                                        # data/pushes.jsonl, shown in bin/toli digest
     bin/toli push-log add <project> [--branch <b>] [--by <machine>] [--for T<n>] [--word "..."]   # log a raw git push made here
@@ -90,7 +90,9 @@ Toli reads that `.env` itself and never hands it on: every Bun toli starts runs 
 
 `push` refuses without `--word` (the user's word for this push, quoted) unless the project has a standing push grant
 on the machine whose clone pushes (`bin/toli project set <p> --standing-push yes` there); nothing is pushed. It also
-refuses a detached HEAD. `pr create` opens the pull request from `--head <branch>`, else from the current branch (the
+refuses a detached HEAD; to push one named commit from any checkout (a verified bundle tip on a box whose local branch
+diverged, say), name it and its origin branch: `bin/toli push <project> --sha <commit> --to <branch>` (same word,
+checks and log; never forced). `pr create` opens the pull request from `--head <branch>`, else from the current branch (the
 task's branch with `--task`); a named head may be checked out or not, and must exist locally or on origin. It refuses
 until that branch is on origin and contains its local commits (local HEAD for the current branch). It also refuses a
 head that is origin's default branch, one equal to the base (`--base`, else the task's base, else origin's default),

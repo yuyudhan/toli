@@ -32,6 +32,20 @@ function requireNamedBranch(dir: string, actual: string | null, named: string): 
 }
 
 /**
+ * `--branch <b>` from a task's per-task workspace that follows `recorded`: refuse any other branch, since a task
+ * follows one branch (a second ticket on its own branch is its own task), and never point at a rename, re-cut or
+ * deletion of the task's branch as a way around it (T1406).
+ */
+function requireOneTaskBranch(id: string, recorded: string, named: string): void {
+    if (named === recorded) return;
+    throw new ToliError(
+        `refusing: ${id} follows one branch, "${recorded}", and --branch names "${named}": one task per branch. ` +
+            `Work for another branch (another ticket, say) is a task of its own, with its own workspace: ask ` +
+            `${addressName()} for one. Never delete, rename or re-cut ${id}'s branch to get past this.`,
+    );
+}
+
+/**
  * A task-branch pattern (`<project>`, `<machine>`, `<id>`, `<slug>`) as an anchored regular expression, each
  * placeholder matching the regular-expression source `parts` gives it.
  */
@@ -156,7 +170,8 @@ function selfCommitTarget(root: string, named: string | undefined): CommitTarget
 /**
  * The checkout to commit in. `toli` (when no registered project has that name) is toli's own checkout, committing
  * on `develop` when it exists. `--branch <b>` (`named`) commits on `<b>` when the checkout is on it, whatever the
- * working branch or strategy, except a project's default branch unless its mode is `commit`. Without
+ * working branch or strategy, except a project's default branch unless its mode is `commit`, and except a branch
+ * other than the task's own from a task's per-task workspace (one task per branch). Without
  * it, per-task strategies commit only on the task's own branch, in its workspace (`--task`, or run from inside the
  * task's worktree), or in the clone for a task recorded there (pinned with `workspace prepare --same-branch`) or for
  * the running task (`--task` or TOLI_TASK) whose branch the clone is on; a branch matching the project's declared
@@ -171,6 +186,7 @@ export function commitTarget(name: string, taskId: string | undefined, named: st
     const actual = currentBranch(target.dir);
     if (named !== undefined) {
         requireNamedBranch(target.dir, actual, named);
+        if (target.branch !== null) requireOneTaskBranch(target.task?.id ?? "the task", target.branch, named);
         requireTaskBranch(target);
         requireNotDefaultBranch(project, target.dir, named);
         return { dir: target.dir, branch: named };

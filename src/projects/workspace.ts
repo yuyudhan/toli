@@ -25,7 +25,7 @@ import { isBuiltinProject } from "./builtin.ts";
 import { excludeFromIndexing } from "./indexing.ts";
 import { findProject, type Project, projectCloneDir } from "./projects.ts";
 import { perTask } from "./strategy.ts";
-import { type FollowedBranch, followBranch, followMovedWorktree, taskBranch } from "./task-branch.ts";
+import { followBranch, followMovedWorktree, noteBranchMove, taskBranch } from "./task-branch.ts";
 import { LIVE, refuseWhileToggled } from "./workspace-toggle.ts";
 
 /** `git status --porcelain` of a checkout: "" when clean. */
@@ -128,22 +128,23 @@ function prepareWorktree(project: Project, task: Task, clone: string): TaskWorks
 }
 
 /**
- * The per-task branch recorded on `task`, after followBranch; a followed rename or re-cut is recorded on the task and
- * said on stderr.
+ * The per-task branch recorded on `task`, after followBranch; a followed rename or re-cut is recorded on the task (its
+ * branch, and a note naming the old and new branch) and said on stderr.
  */
-function followRecorded(project: Project, task: Task, workspace: TaskWorkspace): FollowedBranch | null {
+function followRecorded(project: Project, task: Task, workspace: TaskWorkspace) {
     if (workspace.branch === null) return null;
     const recorded = workspace.branch;
     const followed = followBranch(workspace.path, recorded, task, project);
-    if (followed.how !== null) {
+    const { branch, how } = followed;
+    if (how !== null) {
         withLock(workspaceLock(project.name), () =>
             updateTask(task.id, (entry) => {
-                if (entry.workspace?.branch === recorded) entry.workspace.branch = followed.branch;
+                if (entry.workspace?.branch !== recorded) return;
+                noteBranchMove(entry, branch, how);
+                entry.workspace.branch = branch;
             }),
         );
-        warn(
-            `toli: ${task.id}'s branch is now "${followed.branch}" (${followed.how} from "${recorded}"); recorded on the task`,
-        );
+        warn(`toli: ${task.id}'s branch is now "${branch}" (${how} from "${recorded}"); recorded on the task`);
     }
     return followed;
 }
@@ -328,6 +329,7 @@ export function prepareWorkspace(
                             base: null,
                         };
         updateTask(id, (entry) => {
+            noteBranchMove(entry, workspace.branch, "followed by workspace prepare");
             entry.workspace = workspace;
         });
         return workspace;

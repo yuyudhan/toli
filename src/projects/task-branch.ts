@@ -6,7 +6,7 @@
 import { loadMachine } from "../core/config.ts";
 import { currentBranch, git, gitOk } from "../core/git.ts";
 import { addressName } from "../core/persona.ts";
-import { run, ToliError } from "../core/util.ts";
+import { now, run, ToliError } from "../core/util.ts";
 import { loadBacklog, type Task, type TaskWorkspace } from "../records/backlog.ts";
 import { namesTask, refExists } from "./base-branch.ts";
 import type { Project } from "./projects.ts";
@@ -16,6 +16,16 @@ const SLUG_MAX = 40;
 
 /** The branch commit, push and pr act on; how it was followed from the recorded one; why toli did not follow. */
 export type FollowedBranch = { branch: string; how: "renamed" | "re-cut" | null; why: string | null };
+
+/**
+ * Note on task `entry` that its branch moves to `to` (`how`: renamed, re-cut, or the command that moved it) when it
+ * had another one recorded, so no rename or re-cut switches a task's branch without a trace (T1063).
+ */
+export function noteBranchMove(entry: Task, to: string | null, how: string): void {
+    const from = entry.workspace?.branch ?? null;
+    if (from !== null && to !== null && from !== to)
+        entry.notes.push(`branch "${from}" -> "${to}" (${how}, ${now().toISOString()})`);
+}
 
 /**
  * A task's branch: the project's `taskBranch` pattern (DEFAULT_TASK_BRANCH when unset) with `<project>`,
@@ -104,7 +114,8 @@ export function followBranch(
     if (head === null) return stay("a detached HEAD is no branch to commit on");
     if (refExists(dir, `refs/heads/${recorded}`))
         return stay(
-            `"${recorded}" still exists, so "${head}" is a second branch beside it, not a rename or re-cut of it`,
+            `"${recorded}" still exists, so "${head}" is a second branch beside it, not a rename or re-cut of it: ` +
+                "one task per branch",
         );
     const base = task.workspace?.base ?? null;
     const originHead = git(dir, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]);

@@ -16,6 +16,7 @@ import { type ForgeClient, GhClient, GlabClient } from "./cli.ts";
 import { parseGateWait } from "./gate.ts";
 import { pushGates, slotFreePushSha } from "./gate-hook.ts";
 import { requirePushAuthority, requirePushCheckout, requireTaskHead, workBranch } from "./push-checkout.ts";
+import { namedCommit, pushCommit } from "./push-sha.ts";
 import { pushTag } from "./push-tag.ts";
 
 /** `--task T<n>`: the project command acts on that task's workspace (its worktree or task branch). */
@@ -222,11 +223,13 @@ export function forgeCommand(argv: string[]): void {
  * (with `--task`) pushes that branch instead of the one the task's worktree is on or records, when the branch is
  * exactly the worktree's HEAD commit; `pr create --task T<n> --head <branch>` then opens the pull request from it.
  * Without `--head`, the one other branch at a task's HEAD that carries commits its base lacks is the one pushed
- * (workBranch, T4221).
+ * (workBranch, T4221). `--sha <commit> --to <branch>` pushes that commit to origin's `<branch>` whatever the checkout
+ * is on (a detached HEAD, a diverged branch), with no task worktree (pushCommit, src/forge/push-sha.ts), under the
+ * same authority, checkout, hook and gate checks, and logged the same way.
  */
 export async function pushCommand(argv: string[]): Promise<void> {
     const args = new Args(argv, {
-        values: [TASK_FLAG, "branch", "head", "by", "for", "word", "gate", "gate-wait", "tag"],
+        values: [TASK_FLAG, "branch", "head", "by", "for", "word", "gate", "gate-wait", "tag", "sha", "to"],
         booleans: ["no-hooks-ok", "release-train"],
     });
     args.maxPositional(1);
@@ -239,18 +242,28 @@ export async function pushCommand(argv: string[]): Promise<void> {
             "push --tag runs no gate: gate the tagged commit with `bin/toli gate run` first; its sealed pass is what lets the tag push skip the pre-push hook",
         );
     const named = args.str("head");
+    const commit = namedCommit(
+        dir,
+        { sha: args.str("sha"), to: args.str("to") },
+        { head: named, tag, branch: args.str("branch") },
+    );
     if (named !== undefined && (task === null || tag !== undefined))
         throw new ToliError(
             "push --head needs --task <T-id> (the task's worktree it names a branch of) and pushes a branch, not a --tag",
         );
     if (named !== undefined) requireTaskHead(work, named, "push", true);
-    const branch = named ?? (tag === undefined ? workBranch(work, "push") : (currentBranch(dir) ?? "HEAD"));
+    const branch =
+        commit?.to ?? named ?? (tag === undefined ? workBranch(work, "push") : (currentBranch(dir) ?? "HEAD"));
     const checkout = { expected: args.str("branch"), train: args.bool("release-train"), ownTask: task?.id ?? null };
     requirePushCheckout(project, dir, branch, checkout);
     const attribution = pushAttribution(args, task?.id);
     requirePushAuthority(project, attribution.word);
     requirePushHooks(project, dir, args.bool("no-hooks-ok"));
     if (tag !== undefined) return await pushTag(project, dir, tag, attribution);
+    if (commit !== null) {
+        const gates = { extra: args.str("gate"), waitMinutes: parseGateWait(args.str("gate-wait")) };
+        return await pushCommit(project, dir, commit, gates, attribution);
+    }
     const ref = `refs/heads/${branch}`;
     const gate = await pushGates(project, dir, args.str("gate"), parseGateWait(args.str("gate-wait")));
     const { env: gateEnv, skipHookAt, gatedAt } = gate;

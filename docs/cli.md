@@ -214,7 +214,7 @@ says so; a title or body with nothing useful left after redaction is refused ([r
     catch-up scan [<project>] [--no-fetch] | merge <project> --tag <vX.Y.Z> [--task T<n>] [--json] | undo <project> --branch <b> --merge <sha>
     workspace prepare T<n> [--reset | --same-branch | --rebase-to <branch> --new-branch [--drop-commits]] [--json] | list [--project <p>] [--json] | prune [--project <p>] [--dry-run] [--json]
     forge <project> [--json]
-    push <project> [--task T<n> [--head <branch>]] [--branch <b>] [--tag <name> | --gate "<recipe>" [--gate-wait <minutes>]] [--by <machine>] [--for T<n>] [--word "<owner's word>"] [--no-hooks-ok] [--release-train]
+    push <project> [--task T<n> [--head <branch>]] [--branch <b> | --sha <commit> --to <branch>] [--tag <name> | --gate "<recipe>" [--gate-wait <minutes>]] [--by <machine>] [--for T<n>] [--word "<owner's word>"] [--no-hooks-ok] [--release-train]
     gate run <project> [--task T<n>] --recipe "<shell command>" [--stall <minutes>] [--json]
     gate check <project> [--task T<n>] [--sha <commit>] --recipe "<shell command>" [--json] | status <project> [--json] | stop <sha|id>
     push-log add <project> [--branch <b>] [--old <sha>] [--new <sha>] [--by <machine>] [--for T<n>] [--word "..."]
@@ -234,7 +234,8 @@ says so; a title or body with nothing useful left after redaction is refused ([r
   `--task-branch` pattern or `toli/<T-id>-*`); and a branch matching the project's `--release-branches` globs. It
   still refuses a checkout on any other branch or one that moved since the check, a detached HEAD, and `main` or
   origin's default branch unless the project's mode is `commit` (or it is the project's fixed `--branch`); toli's own
-  `main` always. Each refusal names the flag to pass ([projects.md](projects.md#committing-on-another-branch)).
+  `main` always. Each refusal names the flag to pass ([projects.md](projects.md#committing-on-another-branch)). From a
+  task's per-task workspace, `--branch` naming another branch than the task's is refused: one task per branch.
 - `branch` creates a new branch in the clone and switches to it.
 - `workspace prepare T<n> --rebase-to <branch> --new-branch` rebuilds a per-task task's own commits (those its
   recorded base lacks) onto `<branch>` (fetched from origin first; a new nightly, say) on a fresh
@@ -267,7 +268,10 @@ says so; a title or body with nothing useful left after redaction is refused ([r
   any other declared hook that is not installed ([projects.md](projects.md#git-hooks)); `--branch <b>` refuses, before
   any hook or gate runs, when the checkout is on another branch (the release catch-up's push lines name it). It also
   refuses a checkout on a `release/*` branch or one a live jawan holds, unless `--release-train` says the release
-  train itself pushes.
+  train itself pushes. `push --sha <commit> --to <branch>` pushes that one commit to origin's `<branch>` whatever the
+  checkout is on (a detached HEAD, a local branch that diverged), with no task worktree: never forced, on the same
+  word or grant, checkout and hook checks, logged the same way. Its gates run as on a branch push when HEAD has the
+  commit's tree; otherwise each (the declared check, `--gate`) needs a sealed pass on the commit's tree already.
 - `gate run` runs a long verification command (a gate, such as `just verify all`) once per tree and recipe: a gate
   that already passed on HEAD's tree (at any commit with the same files) is skipped, a running one is waited on instead
   of started twice, and a new one runs in the background so it survives its caller, in one heavy-build slot at one

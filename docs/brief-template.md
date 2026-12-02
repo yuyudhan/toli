@@ -78,6 +78,7 @@ report instead.
   it; decide forks within it, and hold the task (Landing section) when a choice collides with it
 - Branch: <same-branch: fixed branch from `bin/toli project list --json`, or "current branch"; per-task: the task
   branch `toli/<T-id>-<slug>` the workspace was prepared on> - stay on it; never switch
+- One branch per task in worktree-per-task projects: several tickets on their own branches are several tasks.
 - Shape: <ship | scout>
 
 ## Spec
