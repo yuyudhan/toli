@@ -207,6 +207,44 @@ describe("bin/toli commit with a git merge in progress (MERGE_HEAD)", () => {
         expect(git(dir, ["status", "--porcelain"])).toBe("");
     });
 
+    // T4666: an unnamed path the merge changes cleanly must land as the jawan left it or be refused, never be replaced
+    // by the merge result silently: a staged copy that differs, and an edit `git diff` skips, are refused too.
+    test("--resolved refuses an unnamed merged path whose staged copy or hidden working-tree edit differs, and commits it once named", () => {
+        const edits: Record<string, (dir: string) => void> = {
+            "staged copy": (dir) => {
+                writeFileSync(join(dir, ".git", "staged-new.txt"), "new, staged by the jawan\n");
+                const blob = git(dir, ["hash-object", "-w", join(dir, ".git", "staged-new.txt")]);
+                git(dir, ["update-index", "--cacheinfo", `100644,${blob},new.txt`]);
+            },
+            "assume-unchanged edit": (dir) => {
+                git(dir, ["update-index", "--assume-unchanged", "new.txt"]);
+                writeFileSync(join(dir, "new.txt"), "new, edited by the jawan\n");
+            },
+            "skip-worktree edit": (dir) => {
+                git(dir, ["update-index", "--skip-worktree", "new.txt"]);
+                writeFileSync(join(dir, "new.txt"), "new, edited by the jawan\n");
+            },
+        };
+        for (const [kind, edit] of Object.entries(edits)) {
+            const { dir, before, upstream } = diverged(true);
+            startMerge(dir);
+            writeFileSync(join(dir, "shared.txt"), "one main and upstream\ntwo\nthree\n");
+            edit(dir);
+            const worktree = readFileSync(join(dir, "new.txt"), "utf8");
+            const land = (paths: string[]) =>
+                safeCommit({ dir, paths, merge: upstream, resolved: true, message: "Merge upstream" });
+            expect(() => land(["shared.txt"])).toThrow("refusing: new.txt differ from the result of merging");
+            expect(head(dir)).toBe(before);
+            expect(existsSync(join(dir, ".git", "MERGE_HEAD"))).toBe(true);
+            expect(readFileSync(join(dir, "new.txt"), "utf8")).toBe(worktree);
+            if (kind === "staged copy") continue;
+            const named = land(["shared.txt", "new.txt"]);
+            expect(parents(dir, named.sha)).toEqual([before, upstream]);
+            expect(named.amended).toEqual(["new.txt"]);
+            expect(git(dir, ["show", `${named.sha}:new.txt`])).toBe("new, edited by the jawan");
+        }
+    }, 60_000);
+
     test("an adopted merge keeps every refusal (secrets, lock files, reverts, the commit-msg hook, a branch moved twice) and commits only named paths", () => {
         const { dir, before, upstream } = diverged(false);
         startMerge(dir);

@@ -1,10 +1,10 @@
 // The merge side of `bin/toli commit --merge` (src/projects/commit.ts): the merge-tree result it starts from, and the
 // `git merge` in progress (MERGE_HEAD) it adopts.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { checkoutDirty, git, gitOk, gitPaths, nulPaths, resolveSha } from "../core/git.ts";
 import { ToliError } from "../core/util.ts";
-import { type Attempt, isLockFile } from "./commit-checks.ts";
+import { Attempt, isLockFile } from "./commit-checks.ts";
 
 /**
  * `conflicts`: the paths `git merge-tree` could not merge; `tree` holds them with conflict markers. `adopted`: the
@@ -26,8 +26,8 @@ export type Merge = {
  * conflicted ones, the named lock files and, when `resolved`, the named paths (those hold the resolution and its
  * fixes). Named lock files replace the merged text: a lock file can merge cleanly yet miss what both sides added, so
  * the committer's regenerated one goes through `checkLockFiles` instead. An `adopted` merge (`git merge` already
- * wrote it into the working tree) instead refuses merged files not named whose working-tree version differs from the
- * merge result: checking the commit out would overwrite them.
+ * wrote it into the working tree) instead refuses merged files not named whose working-tree or index copy differs
+ * from the merge result (adoptedEdits): the commit would take the merge result and checking it out would overwrite them.
  */
 export function cleanMerge(
     dir: string,
@@ -67,22 +67,10 @@ export function cleanMerge(
             !((adopted || resolved) && named.includes(file)),
     );
     if (adopted) {
-        const edited =
-            checked.length === 0
-                ? []
-                : gitPaths(dir, [
-                      "--literal-pathspecs",
-                      "diff",
-                      "--name-only",
-                      "-z",
-                      "--no-renames",
-                      tree,
-                      "--",
-                      ...checked,
-                  ]);
+        const edited = checked.length === 0 ? [] : adoptedEdits(dir, tree, checked);
         if (edited.length > 0)
             throw new ToliError(
-                `refusing: ${edited.join(", ")} differ from the result of merging ${ref}; name them to commit your version`,
+                `refusing: ${edited.join(", ")} differ from the result of merging ${ref} (their working-tree or staged copy is not the merge result, which this commit would take and check out over them); name them to commit your version (as Merge-amended: trailers), or bring them back to the merge result (git checkout ${tree.slice(0, 12)} -- <path>)`,
             );
     } else if (checked.length > 0 && checkoutDirty(dir, { ignored: true, paths: checked })) {
         // Whether they differ comes from git exit statuses (checkoutDirty); `git status` only names them below.
@@ -105,6 +93,54 @@ export function cleanMerge(
         );
     }
     return { ref, commit, tree, files, conflicts, adopted };
+}
+
+/**
+ * The `paths` an adopted merge changes cleanly whose shared-index or working-tree copy differs from `tree`, the merge
+ * result, in `paths` order. The working tree is hashed afresh in a private index built from `tree` (no stat cache), so
+ * an edit `git diff` skips (assume-unchanged, skip-worktree, a stale fsmonitor) is still found; the commit's checkout
+ * of the merge result would overwrite it.
+ */
+function adoptedEdits(dir: string, tree: string, paths: string[]): string[] {
+    const staged = gitPaths(dir, [
+        "--literal-pathspecs",
+        "diff",
+        "--cached",
+        "--name-only",
+        "-z",
+        "--no-renames",
+        tree,
+        "--",
+        ...paths,
+    ]);
+    const attempt = new Attempt(dir);
+    try {
+        attempt.gitOk(["read-tree", tree]);
+        const listed = attempt.git(["--literal-pathspecs", "ls-files", "-z", "--", ...paths]);
+        if (listed.code !== 0) throw new ToliError(`git ls-files failed: ${(listed.stderr || listed.stdout).trim()}`);
+        const inTree = new Set(nulPaths(listed.stdout));
+        // A path neither in the merge result nor on disk matches no pathspec `git add` accepts, and is no edit.
+        const present = paths.filter(
+            (file) => inTree.has(file) || lstatSync(resolve(dir, file), { throwIfNoEntry: false }) !== undefined,
+        );
+        if (present.length > 0) attempt.gitOk(["--literal-pathspecs", "add", "--all", "--force", "--", ...present]);
+        const written = attempt.gitOk(["write-tree"]);
+        const worktree = gitPaths(dir, [
+            "--literal-pathspecs",
+            "diff",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            tree,
+            written,
+            "--",
+            ...paths,
+        ]);
+        const changed = new Set([...staged, ...worktree]);
+        return paths.filter((file) => changed.has(file));
+    } finally {
+        attempt.dispose();
+    }
 }
 
 /**

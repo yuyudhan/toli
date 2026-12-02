@@ -128,8 +128,10 @@ bin/toli commit app -m "Merge feature" --merge feature --resolved -- allow.txt  
    (`git restore --source=<commit> --staged --worktree`).
    A `git merge` already in progress in the checkout (MERGE_HEAD) lands the same way, with `--merge <its sha>` (or
    `--merge MERGE_HEAD`), plus `--resolved -- <conflicted paths>` when it had conflicts: the merge-tree result is the
-   start, merged files not named must match it in the working tree (name a file to commit your edit of it, listed in
-   a `Merge-amended:` trailer), and after the branch moves `git merge --quit` ends the merge. Any other commit is
+   start, merged files not named must match it in both the working tree and the index, or the commit is refused,
+   naming them (an edit `git diff` skips, behind assume-unchanged or skip-worktree, counts too: the working tree is
+   hashed afresh); name a file to commit your edit of it, listed in a `Merge-amended:` trailer. After the branch moves
+   `git merge --quit` ends the merge. Any other commit is
    refused while a merge is in progress, since
    it would record one parent and drop the merged one; so is an octopus merge.
 6. `--branch <new> --from <base>` (a registered project's clone, never toli's own checkout) commits onto a new branch
