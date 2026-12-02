@@ -11,7 +11,7 @@
 // killed, and a killed holder frees it with its flock.
 import { spawn as spawnChild } from "node:child_process";
 import { closeSync, ftruncateSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { basename, join } from "node:path";
 import { ancestry } from "../core/ancestry.ts";
 import { bunCommand } from "../core/bun-argv.ts";
 import { paths } from "../core/paths.ts";
@@ -38,8 +38,6 @@ import { priorityReleaseAhead, priorityReleaseText } from "./release-priority.ts
 import { capacityWhileWaiting, machineCapacity } from "./slot-capacity.ts";
 import { pauseDevStacks } from "./stack-pause.ts";
 
-/** This checkout's CLI (not paths.toliBin(): TOLI_ROOT may point the data elsewhere, as in tests). */
-const TOLI_SCRIPT = resolve(import.meta.dir, "..", "..", "bin", "toli");
 /** How often a cargo's `rustc -vV` probe looks again for the holder of its slot. */
 const HOLDER_POLL_MS = 100;
 /** Flocked by the one holder of a cargo's slot while it waits for and holds it, and holding that holder's pid. */
@@ -284,7 +282,7 @@ async function slotForProcess(pid: number): Promise<number | null> {
                 continue;
             }
             place ??= placeInLine(lock);
-            const holder = spawnChild(...bunCommand([TOLI_SCRIPT, ...holderArgs, "--place", String(place)]), {
+            const holder = spawnChild(...bunCommand([paths.codeBin(), ...holderArgs, "--place", String(place)]), {
                 cwd: paths.root(),
                 detached: true,
                 stdio: "ignore",

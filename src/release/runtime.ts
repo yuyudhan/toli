@@ -9,6 +9,10 @@
 //     .toli-runtime.json                          {checkout, commit, syncedAt}: paths.root() reads the checkout from
 //                                                 it, so config/, data/, state/ and projects/ stay in the checkout
 //   <checkout>/state/runtime                      the active snapshot directory (one line), read by bin/toli
+//   <snapshot>/.live/<pid>                        one empty file per live process running the snapshot (holdRuntime)
+//
+// A sync prunes old snapshots, but never one a live process runs from nor one superseded less than the grace period
+// ago (T4629: a long fleet check ran from a pruned snapshot and its `bin/toli` subprocesses found no module).
 //
 // `bin/toli self sync` snapshots the checkout's HEAD, runs the snapshot once (`self status --json`, which loads every
 // command module and proves the snapshot serves this checkout) and only then repoints state/runtime; a snapshot that
@@ -27,6 +31,7 @@ import {
     rmSync,
     statSync,
     symlinkSync,
+    writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
@@ -34,12 +39,25 @@ import { Args } from "../core/args.ts";
 import { bunArgv } from "../core/bun-argv.ts";
 import { gitOk, headSha } from "../core/git.ts";
 import { codeRoot, paths, RUNTIME_MARKER } from "../core/paths.ts";
-import { isJsonObject, out, printJson, run, ToliError, writeJsonAtomic, writeTextAtomic } from "../core/util.ts";
+import {
+    isJsonObject,
+    out,
+    pidAlive,
+    printJson,
+    run,
+    ToliError,
+    writeJsonAtomic,
+    writeTextAtomic,
+} from "../core/util.ts";
 import { fleetSyncText, syncWorkerFleet } from "../fleet/fleet-sync.ts";
 import { ensureNodePreloadStub } from "../jawans/env.ts";
 
 /** Snapshots kept per checkout: the active one and the two before it (a running process may still import from them). */
 const KEEP = 3;
+/** A snapshot superseded less than this long ago stays too (TOLI_RUNTIME_GRACE_MS overrides it, tests use 0). */
+const GRACE_MS = 60 * 60_000;
+/** Per snapshot: one empty file named by the pid of each live process that runs it. */
+const LIVE_DIR = ".live";
 const LOAD_TIMEOUT_MS = 60_000;
 const TAIL_LINES = 20;
 
@@ -153,23 +171,71 @@ function servedRoot(stdout: string): string | null {
     }
 }
 
-/** Remove all but the newest KEEP snapshots of `store` (never `active`) and leftover staging directories. */
-function prune(store: string, active: string): void {
-    const snapshots = readdirSync(store)
-        .map((name) => join(store, name))
-        .filter((dir) => statSync(dir).isDirectory())
-        .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
-    let kept = 0;
-    for (const dir of snapshots) {
-        const staging = basename(dir).startsWith(".");
-        if (!staging && (dir === active || kept < KEEP)) {
-            kept += 1;
-            continue;
-        }
-        // A staging directory younger than the load timeout may belong to a concurrent sync.
-        if (staging && Date.now() - statSync(dir).mtimeMs < LOAD_TIMEOUT_MS * 2) continue;
-        rmSync(dir, { recursive: true, force: true });
+/** When a snapshot was built: its marker's mtime (the directory's own changes when holdRuntime first makes .live). */
+function builtAt(dir: string): number {
+    const marker = join(dir, RUNTIME_MARKER);
+    return statSync(existsSync(marker) ? marker : dir).mtimeMs;
+}
+
+/** Whether a live process runs from snapshot `dir` (holdRuntime); the files of exited processes go on the way. */
+function runsLive(dir: string): boolean {
+    const live = join(dir, LIVE_DIR);
+    if (!existsSync(live)) return false;
+    let held = false;
+    for (const name of readdirSync(live)) {
+        if (pidAlive(Number(name))) held = true;
+        else rmSync(join(live, name), { force: true });
     }
+    return held;
+}
+
+function graceMs(): number {
+    const raw = process.env.TOLI_RUNTIME_GRACE_MS;
+    if (raw === undefined || raw === "") return GRACE_MS;
+    const value = Number(raw);
+    if (!Number.isInteger(value) || value < 0)
+        throw new ToliError(`TOLI_RUNTIME_GRACE_MS must be a non-negative integer (got "${raw}")`);
+    return value;
+}
+
+/**
+ * Remove the snapshots of `store` beyond the newest KEEP, but never `active`, one superseded (the next newer one built)
+ * less than the grace period ago, nor one a live process runs from; and leftover staging directories.
+ */
+function prune(store: string, active: string): void {
+    const now = Date.now();
+    const grace = graceMs();
+    const dirs = readdirSync(store)
+        .map((name) => join(store, name))
+        .filter((dir) => statSync(dir).isDirectory());
+    for (const dir of dirs) {
+        // A staging directory younger than the load timeout may belong to a concurrent sync.
+        if (basename(dir).startsWith(".") && now - statSync(dir).mtimeMs >= LOAD_TIMEOUT_MS * 2)
+            rmSync(dir, { recursive: true, force: true });
+    }
+    const snapshots = dirs
+        .filter((dir) => !basename(dir).startsWith("."))
+        .map((dir) => ({ dir, built: builtAt(dir) }))
+        .sort((a, b) => b.built - a.built);
+    let supersededAt = now;
+    for (const [index, { dir, built }] of snapshots.entries()) {
+        const keep = dir === active || index < KEEP || now - supersededAt < grace || runsLive(dir);
+        supersededAt = built;
+        if (!keep) rmSync(dir, { recursive: true, force: true });
+    }
+}
+
+/**
+ * Mark this process as running its installed snapshot until it exits, so no sync prunes code it may still import or
+ * start as a subprocess. A working-tree process holds nothing; a killed process's file is dropped by the next prune.
+ */
+export function holdRuntime(code: string = codeRoot()): void {
+    if (!existsSync(join(code, RUNTIME_MARKER))) return;
+    const live = join(code, LIVE_DIR);
+    const file = join(live, String(process.pid));
+    mkdirSync(live, { recursive: true });
+    writeFileSync(file, "");
+    process.on("exit", () => rmSync(file, { force: true }));
 }
 
 /**

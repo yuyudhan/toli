@@ -6,7 +6,7 @@
 // the quick checks and pushes only what the merge's plan allows. The scan itself never merges, commits or pushes.
 import { spawn as spawnChild } from "node:child_process";
 import { closeSync, mkdirSync, openSync, writeFileSync, writeSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { join, relative } from "node:path";
 import { bunCommand } from "../core/bun-argv.ts";
 import { loadMachine } from "../core/config.ts";
 import { currentBranch, git, isGitRepo, resolveSha } from "../core/git.ts";
@@ -30,9 +30,6 @@ import { LIVE } from "./workspace-toggle.ts";
 export const SCAN_MINUTES = 10;
 const FETCH_TIMEOUT_MS = 120_000;
 export const RELEASE_TAG = /^v\d+\.\d+\.\d+$/;
-
-/** This CLI (not paths.toliBin(): TOLI_ROOT may point the data elsewhere, as in tests). */
-const TOLI_SCRIPT = resolve(import.meta.dir, "..", "..", "bin", "toli");
 
 /**
  * A project's last catch-up: the release it is for, the jawan run started for it, the branches already handed to a
@@ -356,7 +353,7 @@ export function startDueCatchUpScan(at: Date = now()): string | null {
     const log = openSync(paths.catchUpLog(), "a");
     try {
         writeSync(log, `${at.toISOString()} catch-up scan started by the tick\n`);
-        const child = spawnChild(...bunCommand([TOLI_SCRIPT, "catch-up", "scan"]), {
+        const child = spawnChild(...bunCommand([paths.codeBin(), "catch-up", "scan"]), {
             cwd: paths.root(),
             detached: true,
             stdio: ["ignore", log, log],

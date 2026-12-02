@@ -5,7 +5,7 @@
 import { spawn as spawnChild } from "node:child_process";
 import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { cpus } from "node:os";
-import { dirname, resolve } from "node:path";
+import { dirname } from "node:path";
 import { bunCommand } from "../core/bun-argv.ts";
 import { loadMachine, type Machine } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
@@ -14,8 +14,6 @@ import { isJsonObject, now, pidAlive, writeJsonAtomic } from "../core/util.ts";
 import { capacityFor, diskKeepFloor, measureVolume } from "./resources.ts";
 
 export const KEEPER_LOCK = "disk-keep";
-/** This checkout's CLI (not paths.toliBin(): TOLI_ROOT may point the data elsewhere, as in tests). */
-const TOLI_SCRIPT = resolve(import.meta.dir, "..", "..", "bin", "toli");
 
 /** GB with one decimal, as every keeper line prints sizes. */
 export const gb = (value: number): string => `${value.toFixed(1)} GB`;
@@ -284,7 +282,7 @@ export function startDetachedDisk(args: string[]): number | undefined {
         // A full disk: the keeper's own lines still reach logs/disk.log once it has freed something.
     }
     try {
-        const child = spawnChild(...bunCommand([TOLI_SCRIPT, "disk", ...args]), {
+        const child = spawnChild(...bunCommand([paths.codeBin(), "disk", ...args]), {
             cwd: paths.root(),
             detached: true,
             stdio: ["ignore", "ignore", log],

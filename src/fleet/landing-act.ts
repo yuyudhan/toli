@@ -5,7 +5,7 @@
 // is kept in data/landing.json (`acted`, by action and work, with the tip it was done for: a moved tip acts again),
 // with each machine's last-known work (`known`) for when it cannot be reached. A dry run reads only.
 import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { bunArgv } from "../core/bun-argv.ts";
 import { hasMachine, loadMachine } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
@@ -33,8 +33,6 @@ import type { LocalOversight } from "./oversight-local.ts";
 import { rankMachines } from "./pick.ts";
 import type { FleetEntry } from "./resources.ts";
 
-/** This CLI (not paths.toliBin(): TOLI_ROOT may point the data elsewhere, as in tests). */
-const TOLI_SCRIPT = resolve(import.meta.dir, "..", "..", "bin", "toli");
 const COMMAND_TIMEOUT_MS = 120_000;
 const EVIDENCE_MAX = 300;
 const DELEGATION_TITLE_MAX = 180;
@@ -70,7 +68,7 @@ function loadState(): LandingState {
 
 /** `bin/toli <args>` from this CLI; null when it exited 0, else why not. */
 async function toli(args: string[]): Promise<string | null> {
-    const result = await runAsync(bunArgv([TOLI_SCRIPT, ...args]), { timeoutMs: COMMAND_TIMEOUT_MS });
+    const result = await runAsync(bunArgv([paths.codeBin(), ...args]), { timeoutMs: COMMAND_TIMEOUT_MS });
     if (result.timedOut) return `timed out after ${COMMAND_TIMEOUT_MS / 1000}s`;
     if (result.code === 0) return null;
     return (result.stderr || result.stdout).trim().split("\n")[0] ?? `exit ${result.code}`;

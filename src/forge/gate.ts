@@ -14,7 +14,6 @@
 // joined is stopped by toli once all of them ended (src/forge/gate-owner.ts).
 import { spawn as spawnChild } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readSync, statSync } from "node:fs";
-import { resolve } from "node:path";
 import { bunCommand } from "../core/bun-argv.ts";
 import { type Machine, machineSettings } from "../core/config.ts";
 import { checkoutDirty, filesTree, git, headSha, treeSha } from "../core/git.ts";
@@ -36,8 +35,6 @@ import {
     short,
 } from "./gate-record.ts";
 
-/** This checkout's CLI (not paths.toliBin(): TOLI_ROOT may point the data elsewhere, as in tests). */
-const TOLI_SCRIPT = resolve(import.meta.dir, "..", "..", "bin", "toli");
 const DEFAULT_STALL_MINUTES = 30;
 /** How often an attached caller re-reads the record and the log. */
 const FOLLOW_POLL_MS = 250;
@@ -88,7 +85,7 @@ function startRunner(file: string, record: GateRecord): GateRecord {
     const logFd = openSync(record.log, "w");
     let pid: number | undefined;
     try {
-        const runner = spawnChild(...bunCommand([TOLI_SCRIPT, "gate", "runner", file]), {
+        const runner = spawnChild(...bunCommand([paths.codeBin(), "gate", "runner", file]), {
             cwd: paths.root(),
             detached: true,
             stdio: ["ignore", logFd, logFd],

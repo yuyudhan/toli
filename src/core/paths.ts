@@ -39,8 +39,12 @@ export function repoRoot(): string {
 export const paths = {
     root: () => repoRoot(),
     toliBin: () => join(repoRoot(), "bin", "toli"),
-    /** This code's own CLI (the installed runtime's, or the working tree's): for subprocesses of the running code. */
-    codeBin: () => join(codeRoot(), "bin", "toli"),
+    /**
+     * The CLI for subprocesses of the running code: from an installed runtime, the launcher of the checkout it serves,
+     * which runs the active snapshot (never this one by path: a later sync may prune it, T4629); else this working
+     * tree's own (not toliBin(): TOLI_ROOT may point the data elsewhere, as in tests).
+     */
+    codeBin: () => join(runtimeCheckout() ?? CODE_ROOT, "bin", "toli"),
     /** toli's Chrome wrapper: every harness browser's executable, with fake camera and microphone (src/jawans/env.ts). */
     chromeWrapper: () => join(repoRoot(), "bin", "chrome-fake-media"),
     /** The active installed runtime snapshot of a checkout (one line, read by bin/toli; src/release/runtime.ts). */

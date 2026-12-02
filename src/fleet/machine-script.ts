@@ -1,7 +1,6 @@
 // Fleet commands that must work whatever toli release each machine runs (`fleet health|work|push|questions|say|
 // start`): one POSIX sh script, run in this machine's toli root and over ssh in every other fleet machine's, printing
 // `@@<name> [arg]` headed sections that this machine parses. Every machine runs it at once, under one cap per machine.
-import { resolve } from "node:path";
 import {
     type FleetMachine,
     inboundOff,
@@ -20,9 +19,6 @@ import type { Resources } from "./resources.ts";
 const CONNECT_SECONDS = 8;
 /** One machine's whole read: the commands stay under 30 s together. */
 export const MACHINE_CAP_MS = 20_000;
-
-/** This CLI (not paths.toliBin(): TOLI_ROOT may point the data elsewhere, as in tests). */
-const TOLI_SCRIPT = resolve(import.meta.dir, "..", "..", "bin", "toli");
 
 /** One `@@<name> [arg]` section of a script's output. */
 export type Section = { name: string; arg: string; body: string };
@@ -82,7 +78,7 @@ async function runLocal(machine: string, script: string, capMs: number): Promise
     const result = await runAsync(["sh", "-s"], {
         cwd: paths.root(),
         stdin: script,
-        env: { TOLI: TOLI_SCRIPT },
+        env: { TOLI: paths.codeBin() },
         timeoutMs: capMs,
     });
     if (result.timedOut) return { machine, local: true, ok: false, reason: "timed out", fleet: null };

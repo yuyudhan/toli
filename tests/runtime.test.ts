@@ -190,6 +190,45 @@ describe("installed runtime", () => {
         }
     }, 60_000);
 
+    test("sync never prunes a snapshot a live process still runs from, and prunes it once that process is gone (T4629)", async () => {
+        const live = checkout();
+        const first = String(JSON.parse(live.toli(["self", "sync", "--json"]).stdout).runtime);
+        // A lead pass imported the first snapshot; its next pass is 10 minutes away, so it keeps running from it.
+        const lead = Bun.spawn([process.execPath, join(live.dir, "bin", "toli"), "lead", "run"], {
+            cwd: live.dir,
+            env: {
+                ...process.env,
+                ...GIT_ENV,
+                TOLI_RUNTIME_HOME: live.runtimeHome,
+                TOLI_LEAD_POLL_MS: "600000",
+                TOLI_ROOT: undefined,
+                TOLI_DEV: undefined,
+            },
+            stdin: "ignore",
+            stdout: "pipe",
+            stderr: "pipe",
+        });
+        // No grace period: only the live process may keep the first snapshot past the newest three.
+        const sync = (name: string) => {
+            writeFileSync(join(live.dir, `${name}.txt`), `${name}\n`);
+            live.git(["add", `${name}.txt`]);
+            live.git(["commit", "--quiet", "-m", name]);
+            const synced = live.toli(["self", "sync", "--json"], { TOLI_RUNTIME_GRACE_MS: "0" });
+            expect(synced.stderr).toBe("");
+            expect(synced.code).toBe(0);
+        };
+        try {
+            expect(await startLine(lead)).toContain(`lead service started on ${first}`);
+            for (const name of ["second", "third", "fourth", "fifth"]) sync(name);
+            expect(existsSync(join(first, "src", "main.ts"))).toBe(true);
+        } finally {
+            lead.kill();
+            await lead.exited;
+        }
+        sync("sixth");
+        expect(existsSync(first)).toBe(false);
+    }, 60_000);
+
     test("after an upgrade the restarted lead service replaces a listener still on the old runtime at once", async () => {
         const live = checkout();
         expect(live.toli(["peer", "init"]).code).toBe(0);

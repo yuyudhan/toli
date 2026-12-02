@@ -14,7 +14,6 @@
 // `bin/toli upgrade`.
 import { spawn as spawnChild } from "node:child_process";
 import { closeSync, mkdirSync, openSync, writeSync } from "node:fs";
-import { resolve } from "node:path";
 import { Args } from "../core/args.ts";
 import { bunCommand } from "../core/bun-argv.ts";
 import { git, isGitRepo } from "../core/git.ts";
@@ -43,9 +42,6 @@ export const SETTLE_MS = 60 * 60 * 1000;
 const RETRY_MS = 60 * 60 * 1000;
 /** Each network git call (ls-remote, the tag fetch) is killed after this long. */
 const NETWORK_TIMEOUT_MS = 20_000;
-
-/** This checkout's CLI (not paths.toliBin(): TOLI_ROOT may point the data elsewhere, as in tests). */
-const TOLI_SCRIPT = resolve(import.meta.dir, "..", "..", "bin", "toli");
 
 /** state/update-check.json. */
 export type UpdateState = {
@@ -278,7 +274,7 @@ export function startDueUpdateCheck(at: Date = now()): string | null {
     const log = openSync(paths.updateCheckLog(), "a");
     try {
         writeSync(log, `${at.toISOString()} update check started by the tick\n`);
-        const child = spawnChild(...bunCommand([TOLI_SCRIPT, "update", "check"]), {
+        const child = spawnChild(...bunCommand([paths.codeBin(), "update", "check"]), {
             cwd: root,
             detached: true,
             stdio: ["ignore", log, log],

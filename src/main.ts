@@ -48,7 +48,7 @@ import { pruneCommand } from "./records/prune.ts";
 import { pushLogCommand } from "./records/push-log.ts";
 import { taskAliveCommand } from "./records/task-alive.ts";
 import { wakeCommand } from "./records/wake.ts";
-import { runtimeCommand } from "./release/runtime.ts";
+import { holdRuntime, runtimeCommand } from "./release/runtime.ts";
 import { updateCommand } from "./release/update-check.ts";
 import { upgradeCommand, versionCommand } from "./release/upgrade.ts";
 import { doctorCommand } from "./setup/doctor.ts";
@@ -339,10 +339,12 @@ const COMMANDS: Record<string, (argv: string[]) => number | Promise<number>> = {
 };
 
 /**
- * Dispatch one CLI invocation; resolves to its exit code. It first drops the inherited repository-locating git variables
- * (GIT_DIR, ...; T2052) and appends the user's tool folders PATH lacks (src/core/tool-path.ts, T2266) for all it starts.
+ * Dispatch one CLI invocation; resolves to its exit code. It first marks the installed runtime it runs from as in use
+ * until it exits (src/release/runtime.ts holdRuntime), drops the inherited repository-locating git variables (GIT_DIR,
+ * ...; T2052) and appends the user's tool folders PATH lacks (src/core/tool-path.ts, T2266) for all it starts.
  */
 export async function main(argv: string[]): Promise<number> {
+    holdRuntime();
     const inherited = dropInheritedGitEnv();
     adoptUserToolDirs();
     const [command, ...rest] = argv;

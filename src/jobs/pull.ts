@@ -12,7 +12,7 @@
 // applied here is recorded in state/pulled/<sender>.json until its ack lands, so an item pulled again (the ack was
 // lost, the sender was offline) is acknowledged again without being applied twice.
 import { rmSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { Args } from "../core/args.ts";
 import { bunArgv } from "../core/bun-argv.ts";
 import {
@@ -48,8 +48,6 @@ import { type Queued, queuedItems } from "./outbox-queue.ts";
 import { Reach } from "./reach.ts";
 import { refusalOf } from "./refusal.ts";
 
-/** This checkout's CLI (not paths.toliBin(): TOLI_ROOT may point the data elsewhere, as in tests). */
-const TOLI_SCRIPT = resolve(import.meta.dir, "..", "..", "bin", "toli");
 /** Short, so a machine that is down costs the pull a few seconds, never the others' items. */
 const CONNECT_SECONDS = 5;
 /**
@@ -209,7 +207,7 @@ function applyBatch(sender: FleetMachine, batch: PendingBatch, report: PullRepor
             refuse(sender, id, error instanceof Error ? error.message : String(error), acks, report);
             continue;
         }
-        const result = run(bunArgv([TOLI_SCRIPT, ...argv]), {
+        const result = run(bunArgv([paths.codeBin(), ...argv]), {
             cwd: paths.root(),
             env: { TOLI_ROOT: paths.root() },
             stdin: item.body,

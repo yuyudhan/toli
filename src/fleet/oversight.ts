@@ -10,7 +10,7 @@
 // branch is offered, verified or told once per tip and named until it lands; `--dry-run` only reads.
 import { spawn as spawnChild } from "node:child_process";
 import { closeSync, mkdirSync, openSync, writeSync } from "node:fs";
-import { relative, resolve } from "node:path";
+import { relative } from "node:path";
 import { Args } from "../core/args.ts";
 import { bunCommand } from "../core/bun-argv.ts";
 import {
@@ -38,9 +38,6 @@ import type { FleetEntry } from "./resources.ts";
 export const DEFAULT_FLEET_CHECK_MINUTES = 60;
 const REMOTE_CONNECT_SECONDS = 10;
 const REMOTE_CAP_MS = 30_000;
-
-/** This CLI (not paths.toliBin(): TOLI_ROOT may point the data elsewhere, as in tests). */
-const TOLI_SCRIPT = resolve(import.meta.dir, "..", "..", "bin", "toli");
 
 /** `oversight.fleetCheckMinutes`: how often the coordinator's tick runs `fleet check --wake`. */
 export function fleetCheckMinutes(): number {
@@ -338,7 +335,7 @@ export async function runDueFleetCheck(at: Date = now()): Promise<string | null>
     const log = openSync(paths.fleetCheckLog(), "a");
     try {
         writeSync(log, `${at.toISOString()} fleet check started by the tick\n`);
-        const child = spawnChild(...bunCommand([TOLI_SCRIPT, "fleet", "check", "--wake"]), {
+        const child = spawnChild(...bunCommand([paths.codeBin(), "fleet", "check", "--wake"]), {
             cwd: paths.root(),
             detached: true,
             stdio: ["ignore", log, log],

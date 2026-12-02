@@ -6,7 +6,6 @@
 // share record, and this machine's lead decides what happens next.
 import { randomBytes } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
-import { resolve } from "node:path";
 import { bunArgv } from "../core/bun-argv.ts";
 import { paths } from "../core/paths.ts";
 import { isJsonObject, now, readJson, runAsync, waited, withLock, writeJsonAtomic } from "../core/util.ts";
@@ -91,8 +90,6 @@ export const INBOX_CAP = 200;
 /** A batch that wrote more inbox items than this from one peer posts one header item: how many, how long they waited. */
 const BATCH_HEADER_OVER = 5;
 const APPLY_TIMEOUT_MS = 120_000;
-/** This code's CLI (the runtime snapshot's or the working tree's), as pull.ts. */
-const TOLI_SCRIPT = resolve(import.meta.dir, "..", "..", "bin", "toli");
 
 const PERMISSION_FOR: Partial<Record<EnvelopeKind, Grant>> = {
     inbox: "talk",
@@ -240,7 +237,7 @@ async function applyOne(peer: Peer, envelope: Envelope): Promise<Receipt> {
     if (overQuota !== null) return { id, status: "refused", reason: overQuota, stdout: "", code: 429 };
     const argv = applyArgv(peer, envelope);
     markReceiving();
-    const result = await runAsync(bunArgv([TOLI_SCRIPT, ...argv]), {
+    const result = await runAsync(bunArgv([paths.codeBin(), ...argv]), {
         cwd: paths.root(),
         env: { TOLI_ROOT: paths.root() },
         stdin: envelope.body,

@@ -4,7 +4,7 @@
 // landed local branches branch-prune.ts finds. The tick starts it in the background every PRUNE_HOURS.
 import { spawn as spawnChild } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, realpathSync, writeSync } from "node:fs";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { Args } from "../core/args.ts";
 import { bunCommand } from "../core/bun-argv.ts";
 import { git, isGitRepo } from "../core/git.ts";
@@ -19,9 +19,6 @@ import { rebuildWorkspace } from "./workspace-rebase.ts";
 
 /** How often the tick starts `workspace prune` (each one fetches every project's landing branches). */
 export const PRUNE_HOURS = 6;
-
-/** This CLI (not paths.toliBin(): TOLI_ROOT may point the data elsewhere, as in tests). */
-const TOLI_SCRIPT = resolve(import.meta.dir, "..", "..", "bin", "toli");
 
 /** Total bound on one prune's fetches from origin, across all refspecs. */
 const FETCH_TIMEOUT_MS = 60_000;
@@ -288,7 +285,7 @@ export function startDueWorkspacePrune(dryRun: boolean, at: Date = now()): strin
     const log = openSync(paths.workspacePruneLog(), "a");
     try {
         writeSync(log, `${at.toISOString()} workspace prune${dryRun ? " --dry-run" : ""} started by the tick\n`);
-        const argv = [TOLI_SCRIPT, "workspace", "prune", ...(dryRun ? ["--dry-run"] : [])];
+        const argv = [paths.codeBin(), "workspace", "prune", ...(dryRun ? ["--dry-run"] : [])];
         const child = spawnChild(...bunCommand(argv), {
             cwd: paths.root(),
             detached: true,
