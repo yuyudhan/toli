@@ -282,7 +282,9 @@ describe("worker outbox", () => {
         box.ok(["job", "tick"]);
         const delivered = readFileSync(log, "utf8");
         expect(delivered.match(/^DELIVERY /gm)?.length).toBe(1);
-        expect(delivered).toContain("bin/toli inbox add --from w1 --title 'job nightly'");
+        expect(delivered).toContain(
+            "bin/toli inbox add --from w1 --title 'job nightly' --via 'ssh w1 (unverified: no peer key checked)'",
+        );
         expect(delivered).toContain("report body");
         expect(readdirSync(join(box.root, "state", "outbox")).length).toBe(0);
         expect(outboxCheck()).toEqual({

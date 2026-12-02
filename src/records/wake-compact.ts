@@ -2,6 +2,7 @@
 // line per item or group instead of every body, so the lead's chat stays on what the user is reading. Bodies stay in
 // their files; the lead reads one only when it acts on it.
 import { basename, dirname, relative } from "node:path";
+import { OTHER_MACHINE_VIA } from "./inbox.ts";
 import { talkKind } from "./talk-kind.ts";
 import type { WakeItem } from "./wake.ts";
 
@@ -161,7 +162,7 @@ function parse(item: WakeItem, names: string[]): Parsed {
         source,
         title,
         lead: leadParagraph(item.body),
-        peer: /^- via: peer \S+ \(fingerprint [0-9a-f]+\)$/m.test(item.body),
+        peer: OTHER_MACHINE_VIA.test(item.body),
         needsYou: kindNeedsYou(item, title) ?? needsYou(title, item.body, names),
     };
 }

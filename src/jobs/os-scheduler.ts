@@ -1,7 +1,8 @@
 // The OS schedulers behind the tick (schedule.ts) and the helpers (src/helpers/): which one this machine uses, and
 // the systemd --user and crontab primitives both share (launchd's are in launchd.ts).
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { platform, run, ToliError, writeTextAtomic } from "../core/util.ts";
 
 /** `TOLI_DRY_RUN=1`: print what would be written and run, touching nothing. */
@@ -98,6 +99,24 @@ export function writeOmpBrokerDropIn(unit: string): string | null {
     const path = ompBrokerDropInPath(unit);
     writeTextAtomic(path, text, { mode: 0o600 });
     return path;
+}
+
+/** omp's own broker token file (`omp auth-broker token`): `auth-broker.token` in its config root, ~/.omp or PI_CONFIG_DIR. */
+function ompBrokerTokenFile(): string {
+    const dir = process.env.PI_CONFIG_DIR || ".omp";
+    return join(isAbsolute(dir) ? dir : join(homedir(), dir), "auth-broker.token");
+}
+
+/**
+ * Why a unit's headless omp cannot sign in through the broker this shell names: OMP_AUTH_BROKER_URL is set but neither
+ * OMP_AUTH_BROKER_TOKEN nor omp's token file is here (a new machine whose setup did not bring the token over). Null
+ * when there is no broker or a token is here. Names the file, never a token.
+ */
+export function ompBrokerTokenMissing(): string | null {
+    if (!process.env.OMP_AUTH_BROKER_URL || process.env.OMP_AUTH_BROKER_TOKEN) return null;
+    const file = ompBrokerTokenFile();
+    if (existsSync(file)) return null;
+    return `OMP_AUTH_BROKER_URL is set but omp has no broker token here (no OMP_AUTH_BROKER_TOKEN, no ${file}), so its headless runs fail ("no bearer token"): copy ${file} (mode 600) from a machine that uses this broker, then run this install again`;
 }
 
 /**

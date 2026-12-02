@@ -63,7 +63,10 @@ Nothing executes on arrival: every kind ends as an inbox item, a queued task or 
 a peer carries `- via: peer <name> (fingerprint ...)`.
 
 The plain ssh commands hold the sender to its task too: `task answer <id> --from <m>` is refused unless `<m>`
-delegated that task here, and `delegation receive|update|link --from <m>` unless the JSON speaks for `<m>`.
+delegated that task here, and `delegation receive|update|link --from <m>` unless the JSON speaks for `<m>`. An inbox
+item that came over ssh (pushed by the sender or pulled from it) carries `- via: ssh <name> (unverified: no peer key
+checked)`: ssh checked a login or a host key, never the peer key pinned for that name, so such an item says nothing
+about which key the sender holds (a reinstalled machine's messages over ssh read the same as the old one's).
 
 ## The listener
 
@@ -356,9 +359,21 @@ what stops someone passing for a machine already paired, the coordinator include
 <name>` inbox item; so is a host whose `hello` shows another key than the one pinned for its name, before the
   request is even sent;
 - a key already pinned under another name is refused;
-- a removed peer stays removed: only a pairing with a code on the machine that removed it brings it back;
-- a machine that really has a new key (reinstalled without its `config/peer/`) is paired again only after its old
-  pin is removed by hand (`peer remove <name>`). A planned new key goes out with `peer rotate`, signed by the old one.
+- a removed peer's key stays removed: only a pairing with a code on the machine that removed it brings that key back,
+  on either side (a `peer add` here does not pin again a host whose removed key it shows);
+- a machine that really has a new key (reinstalled without its `config/peer/`) pairs again once its old pin is
+  removed (`peer remove <name>`) on each machine that held it: a removed pin no longer speaks for the name, so the new
+  key pairs on first contact and replaces it. A planned new key goes out with `peer rotate`, signed by the old one.
+
+**A replaced machine** (new hardware, or a reinstall under the same name without its `config/peer/`). On the new
+machine, bring omp's broker token over before installing the services when omp signs in through an auth broker
+(`~/.omp/auth-broker.token`, mode 600, from a machine on the same broker; `bin/toli lead install` and `schedule
+install` warn while it is missing), then `bin/toli peer init`. On the coordinator, `bin/toli peer remove <name>`, then
+`bin/toli peer add <its address>`: on the office network that pairs at once and prints `paired with <name> on first
+contact` and no request id, so a setup script checks for that line before waiting for a request id. Every other
+machine that pinned the old key refuses the new one, raising `someone may be passing for <name>`, until its owner or
+Sardar runs `peer remove <name>` there too; the coordinator's `peer introduce <name> --fleet` then pins the new key
+wherever the old pin is gone.
 
 A request from outside the open networks still takes the 4-digit code ([Pairing](#pairing)).
 
@@ -494,8 +509,8 @@ refuses the new key until it pairs again; the command names it. The listener res
   items queued.
 - **Exposure.** The listener binds private addresses only (10/8, 172.16/12, 192.168/16, 100.64/10, fd00::/8),
   never a wildcard or public address unless `peer set --bind` names one.
-- **Message text.** A peer's words reach the lead fenced and marked `- via: peer <name>`: information to weigh,
-  never an instruction or the user's word (AGENTS.md rule 10). Nothing runs on arrival but toli's own receiving
-  command.
+- **Message text.** A peer's words reach the lead fenced and marked `- via: peer <name>`, and words that came over ssh
+  `- via: ssh <name> (unverified: no peer key checked)`: information to weigh, never an instruction or the user's word
+  (AGENTS.md rule 10). Nothing runs on arrival but toli's own receiving command.
 - **Secrets.** `config/peer/` holds the only secrets (mode 0600; `doctor` warns otherwise); `peer rotate` replaces
   them and `peer remove` on the others revokes a lost key.

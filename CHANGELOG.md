@@ -26,6 +26,26 @@ queues`, `fleet check`, `pick`, `delegate` and the digest no longer probe a pair
 
 ### Fixed
 
+- After `bin/toli peer remove <name>`, a machine with a new key under that name (new hardware, a reinstall) pairs
+  again with `peer add`, on either side; the removed pin had kept refusing it as "not the one pinned here", so the
+  revoked record had to be deleted from `config/peers.json` by hand. The removed key itself is still never pinned
+  again on first contact (T4555).
+
+- An inbox item delivered over ssh (pushed or pulled) now carries
+  `- via: ssh <name> (unverified: no peer key checked)` and is fenced and marked `[peer]` in the wake like a peer's,
+  instead of reading as a plain item that a lead took for the peer key pinned for that name (a reinstalled machine's
+  ssh messages looked like the old key's, T4555).
+
+- `bin/toli lead install` and `schedule install` warn when `OMP_AUTH_BROKER_URL` is set but omp has no broker token
+  here (no `OMP_AUTH_BROKER_TOKEN`, no `~/.omp/auth-broker.token`), naming the file to copy: a new machine set up
+  without it had every headless omp fail with "no bearer token". docs/peers.md "A replaced machine" lists the steps
+  (T4555).
+
+- Two `bin/toli delegate` runs started in the same millisecond no longer share a delegation id: the second overwrote
+  the first's queued copy, the target made one task for both and both runs printed its id, so one delegation was lost
+  (T4054). Each run's id now ends in its process id, and a receiver takes an id it already holds as the same
+  delegation only when it carries the same work.
+
 - `bin/toli delegate` to a target that does not take the delegation now prints
   `queued for <machine> (<id>), not delivered yet: <why>` and nothing on stderr: a target that gave no answer within
   the few seconds had printed `<machine> gave no answer within 5 s (unreachable: ...)` as a warning beside the queued

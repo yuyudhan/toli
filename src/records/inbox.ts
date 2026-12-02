@@ -51,8 +51,21 @@ export function listInbox(): InboxItem[] {
 }
 
 /**
+ * The `- via:` label of a message another machine sent over ssh (pushed by it, or pulled from it): ssh checked a login
+ * or a host key, never the peer key pinned for that name, so the label says so instead of naming that key.
+ */
+export function sshVia(from: string): string {
+    return `ssh ${from} (unverified: no peer key checked)`;
+}
+
+/** The `- via:` line of a message from another machine: a verified peer's, or one delivered over ssh (`sshVia`). */
+export const OTHER_MACHINE_VIA =
+    /^- via: (peer \S+ \(fingerprint [0-9a-f]+\)|ssh \S+ \(unverified: no peer key checked\))$/m;
+
+/**
  * Store one inbox message; used locally and by deliveries from other machines. `via` names how a message from
- * another machine arrived (`peer <name> (fingerprint ...)` for a verified peer): the wake fences such words.
+ * another machine arrived (`peer <name> (fingerprint ...)` for a verified peer, `sshVia` over ssh): the wake fences
+ * such words.
  */
 export function addInboxItem(from: string, title: string, body: string, via?: string): string {
     const at = now();

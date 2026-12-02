@@ -28,7 +28,8 @@ export function raiseKeyMismatch(name: string, fingerprint: string, pinned: stri
  * A toli on an open network (`peer.openNetworks`, docs/peers.md "Talking on the office network") pairs on first
  * contact: its key is pinned with every permission, no code and no human step, and the lead is told. A key already
  * pinned for its name, or pinned under another name, decides: the same key is already paired; another key is refused
- * and raised to the lead; a removed peer stays removed.
+ * and raised to the lead; a removed peer's key stays removed. A pin removed here (`peer remove`) no longer speaks for
+ * its name, so a new key under that name (the machine reinstalled) pairs and replaces it.
  */
 export function firstContact(fields: Fields, person: string | undefined, from: string, self: string): Response {
     const peers = loadPeers();
@@ -36,7 +37,7 @@ export function firstContact(fields: Fields, person: string | undefined, from: s
     const holder = peers.find((peer) => peer.key === fields.key && peer.name !== fields.name);
     if (holder !== undefined)
         return json({ error: `that key is pinned here as ${holder.name}: not paired as ${fields.name}` }, 409);
-    if (named !== undefined && named.key !== fields.key) {
+    if (named?.status === "active" && named.key !== fields.key) {
         raiseKeyMismatch(fields.name, fingerprintOf(fields.key), named.fingerprint, `at ${from}`);
         return json(
             {
@@ -45,12 +46,12 @@ export function firstContact(fields: Fields, person: string | undefined, from: s
             409,
         );
     }
-    if (named?.status === "revoked")
+    if (named?.status === "revoked" && named.key === fields.key)
         return json(
             { error: `${fields.name} was removed on ${self}; only a pairing with a code there brings it back` },
             403,
         );
-    if (named !== undefined) return json({ status: "paired", already: true, name: self });
+    if (named?.status === "active") return json({ status: "paired", already: true, name: self });
     const peer = newPeer(fields, "first-contact");
     if (person !== undefined) peer.person = person;
     pin(peer);

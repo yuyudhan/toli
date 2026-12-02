@@ -132,6 +132,46 @@ describe("pairing on an open network", () => {
         expect(peersOf(beta).find((peer) => peer.name === "alpha")?.status).toBe("revoked");
     });
 
+    test("after peer remove on the host, a new key under that name pairs on first contact", async () => {
+        const reinstalled = peerBox("alpha");
+        const beta = peerBox("beta");
+        const old = sender();
+        openLoopback(reinstalled, beta);
+        pin(beta.box, [{ name: "alpha", identity: old }]);
+        beta.box.ok(["peer", "remove", "alpha", "--why", "reinstalled"]);
+        const target = await listen(beta);
+        expect(reinstalled.box.ok(["peer", "add", target])).toContain("paired with beta");
+        const pinned = peersOf(beta).filter((peer) => peer.name === "alpha");
+        expect(pinned.map((peer) => [peer.key, peer.status])).toEqual([[reinstalled.key, "active"]]);
+        expect(inboxText(beta)).not.toContain("someone may be passing for alpha");
+    });
+
+    test("after peer remove on the asker, a host with a new key under that name pairs", async () => {
+        const alpha = peerBox("alpha");
+        const reinstalled = peerBox("beta");
+        openLoopback(alpha, reinstalled);
+        pin(alpha.box, [{ name: "beta", identity: sender() }]);
+        alpha.box.ok(["peer", "remove", "beta", "--why", "reinstalled"]);
+        const target = await listen(reinstalled);
+        expect(alpha.box.ok(["peer", "add", target])).toContain("paired with beta");
+        const pinned = peersOf(alpha).filter((peer) => peer.name === "beta");
+        expect(pinned.map((peer) => [peer.key, peer.status])).toEqual([[reinstalled.key, "active"]]);
+        expect(inboxText(alpha)).not.toContain("someone may be passing for beta");
+    });
+
+    test("the asker that removed a host does not pin that same key again on first contact", async () => {
+        const alpha = peerBox("alpha");
+        const beta = peerBox("beta");
+        openLoopback(alpha, beta);
+        const target = await listen(beta);
+        alpha.box.ok(["peer", "add", target]);
+        alpha.box.ok(["peer", "remove", "beta", "--why", "test"]);
+        const refused = alpha.box.toli(["peer", "add", target]);
+        expect(refused.code).toBe(1);
+        expect(refused.stderr).toContain("beta was removed here");
+        expect(peersOf(alpha).find((peer) => peer.name === "beta")?.status).toBe("revoked");
+    });
+
     test("outside the open networks the host asks for a code, and peer add says the host refused and why", async () => {
         const alpha = peerBox("alpha");
         const beta = peerBox("beta");

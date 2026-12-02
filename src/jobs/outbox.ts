@@ -23,7 +23,7 @@ import { paths } from "../core/paths.ts";
 import { readJson, run, shellQuote, warn, writeJsonAtomic } from "../core/util.ts";
 import { recordStat } from "../peer/client.ts";
 import { flushSync, httpPeer, pullingPeer, relayedPeer, sendRelayed, sshFallback } from "../peer/transport.ts";
-import { addInboxItem } from "../records/inbox.ts";
+import { addInboxItem, sshVia } from "../records/inbox.ts";
 import { cancelItems, coordinatorLabelFor, waitingFor } from "./outbox-admin.ts";
 import { queuedItems } from "./outbox-queue.ts";
 import { noteFailedTry, noteReached } from "./outbox-retries.ts";
@@ -103,7 +103,7 @@ export function deliveryArgv(item: OutboxItem, verified?: string): string[] {
         const once = answerId === undefined ? [] : ["--answer-id", answerId];
         return ["task", "answer", id, answer, "--from", item.from, ...once];
     }
-    return ["inbox", "add", "--from", item.from, "--title", item.title];
+    return ["inbox", "add", "--from", item.from, "--title", item.title, "--via", sshVia(item.from)];
 }
 
 /** What a receiver from before T2151 prints for an answer's `--answer-id`: its Args refused it, so nothing ran there. */

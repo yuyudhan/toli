@@ -44,6 +44,8 @@ describe("a machine marked pull-only in its own config/machine.json pulls (T1331
         unflagFleet(m3);
         m1.ok(["job", "tick"]);
         expect(bodies(m1).join("\n")).toContain("while unflagged");
+        // Pulled over ssh: labelled so, never as a peer whose key was checked.
+        expect(bodies(m1).join("\n")).toContain("- via: ssh m2 (unverified: no peer key checked)");
         expect(outbox(m2)).toHaveLength(0);
         // m3's list lacked the flag; m1's pull told it, so m3 never ssh-es into m1 again.
         const fleet = JSON.parse(readFileSync(join(m3.root, "config", "fleet.json"), "utf8")) as Fleet;

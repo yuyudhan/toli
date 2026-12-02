@@ -22,7 +22,10 @@ systemd (`[boot]` `systemd=true` in `/etc/wsl.conf`, then `wsl --shutdown` from 
 on: `loginctl enable-linger $USER`. A systemd unit reads no login profile, so when the installing shell has
 `OMP_AUTH_BROKER_URL` (and optionally `OMP_AUTH_BROKER_TOKEN`) set, `bin/toli schedule install` and `bin/toli lead
 install` copy them into a mode-600 drop-in, `~/.config/systemd/user/<unit>.d/70-omp-auth-broker.conf`, so headless
-omp keeps its auth broker after a reboot; without the URL an existing drop-in is left alone. Memory comes from
+omp keeps its auth broker after a reboot; without the URL an existing drop-in is left alone. With the URL but no token
+here (no `OMP_AUTH_BROKER_TOKEN` and no omp token file, `~/.omp/auth-broker.token`), both warn that headless omp will
+fail with "no bearer token" and name the file to copy (mode 600) from a machine that uses the broker; on a new machine,
+copy it before running them. Memory comes from
 `/proc/meminfo` (`MemAvailable`), load from `/proc/loadavg`, and disk from `df -Pk` ([fleet.md](fleet.md) for the
 thresholds); macOS uses `vm_stat`.
 

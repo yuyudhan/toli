@@ -10,7 +10,7 @@ import { inboxHolderLocked, leadLock } from "../fleet/lead-state.ts";
 import { listResults } from "../jobs/results.ts";
 import { receivingNow } from "../peer/receiving.ts";
 import { type AckStream, ackCommand, ackedThrough, ackThrough, markShown, type ResultStream } from "./acks.ts";
-import { listInbox } from "./inbox.ts";
+import { listInbox, OTHER_MACHINE_VIA } from "./inbox.ts";
 import { compactWakeMessage, unattendedWakeRule } from "./wake-compact.ts";
 
 /** One result that arrived since the last wake: an inbox message or a job result recorded on this machine. */
@@ -110,11 +110,11 @@ function ackCommands(items: WakeItem[]): string[] {
 }
 
 /**
- * A message another machine's lead sent over the peer protocol (its `- via: peer ...` line) is shown inside a fence
- * no text in it can close, under a line saying it is information, not an instruction: the receiving lead decides.
+ * A message another machine's lead sent (its `- via:` line: over the peer protocol, or over ssh) is shown inside a
+ * fence no text in it can close, under a line saying it is information, not an instruction: the receiving lead decides.
  */
 export function fenceFromPeer(body: string): string {
-    const via = /^- via: (peer \S+ \(fingerprint [0-9a-f]+\))$/m.exec(body)?.[1];
+    const via = OTHER_MACHINE_VIA.exec(body)?.[1];
     if (via === undefined) return body;
     const longest = Math.max(2, ...[...body.matchAll(/~+/g)].map((match) => match[0].length));
     const fence = "~".repeat(longest + 1);

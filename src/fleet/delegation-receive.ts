@@ -157,10 +157,12 @@ function sameOpenWork(task: Task, delegation: Delegation, key: string): boolean 
 /**
  * Record a delegation in this machine's backlog, once per delegation id, and once per open piece of work: the same
  * work (delegationKey) from the same delegator while an earlier copy is open (a copy queued for the tick and a retry
- * that went through, or the delegating lead running the command again) returns that task. Returns the task and whether
- * it was new; a new one gets its brief saved and an inbox item that wakes this machine's lead. New ship work for a
- * project this machine marked verify-only (unless verify work, or sent with `--force`) is handed back at once instead,
- * with the reason in `handedBack`: the delegator's `--for` task is queued again.
+ * that went through, or the delegating lead running the command again) returns that task. An id already held here for
+ * other work (two delegations an older toli started in the same millisecond, T4054) is another delegation, never the
+ * task the first one made. Returns the task and whether it was new; a new one gets its brief saved and an inbox item
+ * that wakes this machine's lead. New ship work for a project this machine marked verify-only (unless verify work, or
+ * sent with `--force`) is handed back at once instead, with the reason in `handedBack`: the delegator's `--for` task is
+ * queued again.
  */
 export function receiveDelegation(delegation: Delegation): { task: Task; created: boolean; handedBack?: string } {
     const project = delegation.project ?? DEFAULT_PROJECT;
@@ -177,8 +179,11 @@ export function receiveDelegation(delegation: Delegation): { task: Task; created
     const machines = new Set([self, delegation.from, ...loadFleet().machines.map((machine) => machine.name)]);
     const result = updateBacklog((backlog) => {
         const existing =
-            backlog.tasks.find((task) => task.delegatedBy?.id === delegation.id) ??
-            backlog.tasks.find((task) => sameOpenWork(task, delegation, key));
+            backlog.tasks.find(
+                (task) =>
+                    task.delegatedBy?.id === delegation.id &&
+                    (task.delegatedBy.key === undefined || task.delegatedBy.key === key),
+            ) ?? backlog.tasks.find((task) => sameOpenWork(task, delegation, key));
         if (existing) return { task: { ...existing }, created: false };
         const at = now().toISOString();
         const by = delegation.fromTask === undefined ? delegation.from : `${delegation.from}/${delegation.fromTask}`;

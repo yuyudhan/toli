@@ -4,7 +4,7 @@ import { isAbsolute, join } from "node:path";
 import { Args } from "../core/args.ts";
 import { bunArgv, NO_ENV_FILE } from "../core/bun-argv.ts";
 import { paths } from "../core/paths.ts";
-import { out, printJson, run, shellQuote, ToliError, writeTextAtomic } from "../core/util.ts";
+import { out, printJson, run, shellQuote, ToliError, warn, writeTextAtomic } from "../core/util.ts";
 import {
     launchctlLoaded,
     launchdDetail,
@@ -21,6 +21,7 @@ import {
     mustRun,
     ompBrokerDropInPath,
     ompBrokerDropInPlan,
+    ompBrokerTokenMissing,
     osScheduler,
     readCrontab,
     type Scheduler,
@@ -164,6 +165,8 @@ function install(): void {
         mustRun(systemctl("restart", timer));
         out(`installed and started ${files.timer}: bin/toli job tick runs every minute`);
         if (broker) out(`wrote ${broker}: the tick's omp uses this shell's OMP_AUTH_BROKER_URL`);
+        const tokenMissing = ompBrokerTokenMissing();
+        if (tokenMissing) warn(tokenMissing);
         dropCronTick();
         return;
     }

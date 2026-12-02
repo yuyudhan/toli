@@ -82,3 +82,47 @@ describe("delegate to a target that stops answering", () => {
         expect(existsSync(join(m2.root, "data", "backlog.json"))).toBe(false);
     });
 });
+
+describe("delegations sent at the same moment (T4054)", () => {
+    const AT = "2026-11-29T21:03:53.932Z";
+
+    test("two delegations started in the same millisecond each queue their own copy and land as their own task", () => {
+        const { m1, m2, down, up } = pair();
+        down();
+        for (const title of ["first work", "second work"])
+            expect(m1.ok(["delegate", "m2", title, "--brief", brief(m1)], { now: AT })).toContain("queued for m2 (");
+        const outbox = join(m1.root, "state", "outbox");
+        expect(readdirSync(outbox).filter((file) => file.endsWith(".json"))).toHaveLength(2);
+        up();
+        m1.ok(["job", "tick"]);
+        expect(tasks(m2).map((task) => [task.id, task.title])).toEqual([
+            ["T1", "first work"],
+            ["T2", "second work"],
+        ]);
+        const landed = inbox(m1)
+            .map((item) => item.title)
+            .filter((title) => title.startsWith("delegated"));
+        expect(landed.sort()).toEqual(["delegated m2/T1: first work", "delegated m2/T2: second work"]);
+    });
+
+    test("a receiver given other work under an id it already holds creates a task for it, never the old receipt", () => {
+        const { m2 } = pair();
+        const delegation = (title: string) =>
+            JSON.stringify({
+                id: "m1-2026-11-29T21-03-53-932Z",
+                from: "m1",
+                title,
+                brief: `TOLI_BRIEF v1\n# ${title}\n`,
+            });
+        expect(m2.ok(["delegation", "receive"], { stdin: delegation("second work") })).toBe(
+            "delegation-accepted m2/T1 created",
+        );
+        expect(m2.ok(["delegation", "receive"], { stdin: delegation("first work") })).toBe(
+            "delegation-accepted m2/T2 created",
+        );
+        // The same delegation again (a retry) is still the task it made.
+        expect(m2.ok(["delegation", "receive"], { stdin: delegation("second work") })).toBe(
+            "delegation-accepted m2/T1 existing",
+        );
+    });
+});

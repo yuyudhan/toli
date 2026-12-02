@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { bunArgv } from "../core/bun-argv.ts";
 import { paths } from "../core/paths.ts";
-import { now, out, run, shellQuote, ToliError, withLock, writeTextAtomic } from "../core/util.ts";
+import { now, out, run, shellQuote, ToliError, warn, withLock, writeTextAtomic } from "../core/util.ts";
 import {
     launchctlLoaded,
     launchdDetail,
@@ -22,6 +22,7 @@ import {
     mustRun,
     ompBrokerDropInPath,
     ompBrokerDropInPlan,
+    ompBrokerTokenMissing,
     osScheduler,
     readCrontab,
     type Scheduler,
@@ -235,6 +236,8 @@ export function installLeadService(): void {
         writeTextAtomic(target, unit);
         const broker = writeOmpBrokerDropIn(LEAD_UNIT);
         if (broker) out(`wrote ${broker}: the lead's omp uses this shell's OMP_AUTH_BROKER_URL`);
+        const tokenMissing = ompBrokerTokenMissing();
+        if (tokenMissing) warn(tokenMissing);
         mustRun(systemctl("daemon-reload"));
         mustRun(systemctl("enable", LEAD_UNIT));
         if (process.env[LEAD_TURN_ENV] === "headless") {

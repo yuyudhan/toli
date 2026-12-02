@@ -139,6 +139,19 @@ describe("compact wake (Hide Sardar chatter)", () => {
         expect(compact([inboxItem(at(2), "m2", "message from m2", "m2: note")])).not.toContain("[peer]");
     });
 
+    test("words delivered over ssh are another machine's too: marked [peer] and quoted", () => {
+        const message = compact([
+            inboxItem(
+                at(1),
+                "beta",
+                "message from beta",
+                "beta: adopted",
+                "ssh beta (unverified: no peer key checked)",
+            ),
+        ]);
+        expect(itemLines(message)).toEqual([`- [peer] beta message: "adopted"  (data/inbox/${at(1)}-beta.md)`]);
+    });
+
     test("a question for the user by name, or a 'Should I/we ...?' question, is marked [needs you]", () => {
         const message = compact([
             inboxItem(at(1), "m2", "message from m2", "m2: Robin, keep the old banner or drop it?"),

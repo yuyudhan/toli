@@ -151,7 +151,9 @@ export function whyCodeNeeded(
 
 /**
  * Step 1 on A: ask `target` to pair. A host whose name is pinned here with another key is refused before anything is
- * sent (and raised to the lead): that is what stops a machine passing for one already paired.
+ * sent (and raised to the lead): that is what stops a machine passing for one already paired. A pin removed here
+ * (`peer remove`, kept as `revoked`) no longer speaks for the name: a host with a new key under it pairs, while the
+ * removed key itself is never pinned again on first contact.
  */
 export async function requestPairing(target: string): Promise<Requested> {
     const { host, port } = splitHostPort(target, peerSettings().port);
@@ -160,7 +162,7 @@ export async function requestPairing(target: string): Promise<Requested> {
     if (hello.key === identity.key) throw new ToliError("that is this machine");
     const peers = loadPeers();
     const named = peers.find((peer) => peer.name === hello.name);
-    if (named !== undefined && named.key !== hello.key) {
+    if (named?.status === "active" && named.key !== hello.key) {
         raiseKeyMismatch(hello.name, hello.fingerprint, named.fingerprint, `at ${hostPort(host, port)}`);
         throw new ToliError(
             `${hello.name}'s key is not the one pinned here (${hostPort(host, port)} shows ${hello.fingerprint.slice(0, 16)}, pinned ${named.fingerprint.slice(0, 16)}): not paired`,
@@ -212,6 +214,10 @@ export async function requestPairing(target: string): Promise<Requested> {
             peerLog(`paired with ${named.name} directly on first contact: its pin is now this machine's own`);
             return { hello, reqId, paired: own, already: false, why: null };
         }
+        if (named?.key === hello.key)
+            throw new ToliError(
+                `${hello.name} was removed here (bin/toli peer remove): its key is not pinned again on first contact, only by a pairing with a code`,
+            );
         const peer = newPeer(
             {
                 name: hello.name,
