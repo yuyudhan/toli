@@ -14,6 +14,7 @@ import type { OutboxKind } from "../jobs/outbox.ts";
 import { refusalOf } from "../jobs/refusal.ts";
 import { addInboxItem, listInbox } from "../records/inbox.ts";
 import { canonicalJson, type Identity, signWith, verifySignature } from "./identity.ts";
+import { returnInboxQuota, takeInboxQuota } from "./inbox-quota.ts";
 import { applyArgv, senderClaimRefusal } from "./message-command.ts";
 import { markReceiving } from "./receiving.ts";
 import { expired, type Grant, INTRODUCER_PERMISSION, type Peer, peerByFingerprint } from "./store.ts";
@@ -61,7 +62,10 @@ export type Envelope = {
 };
 
 export type ReceiptStatus = "applied" | "duplicate" | "refused" | "deferred" | "failed";
-/** `code`: for an envelope refused before it was applied, the HTTP status its check maps to (401, 403, 409, 413). */
+/**
+ * `code`: for an envelope refused before it was applied, the HTTP status its check maps to (401, 403, 409, 413; 429
+ * past its peer's daily inbox quota).
+ */
 export type Receipt = { id: string; status: ReceiptStatus; reason?: string; stdout: string; code?: number };
 
 export const CLOCK_SKEW_MS = 5 * 60_000;
@@ -77,7 +81,8 @@ const RECEIVED_KEEP_MS = 30 * 24 * 60 * 60_000;
 export const TITLE_MAX = 200;
 /**
  * The largest body a receiver takes per kind. An `inbox` message (a `talk`) takes 64 KiB, the size of a long
- * feedback list; toli v0.7.5 and before refuse one over 16 KiB, and its sender then gets it back cancelled.
+ * feedback list; toli v0.7.5 and before refuse one over 16 KiB, and its sender then gets it back cancelled. Beside
+ * it, all of one peer's messages here share a daily byte quota (src/peer/inbox-quota.ts, default 200 MB a UTC day).
  */
 const BODY_MAX: Partial<Record<EnvelopeKind, number>> = { inbox: 64 * 1024, delegation: 256 * 1024 };
 const BODY_DEFAULT_MAX = 64 * 1024;
@@ -230,6 +235,9 @@ async function applyOne(peer: Peer, envelope: Envelope): Promise<Receipt> {
         listInbox().filter((item) => item.from === peer.name && item.unseen).length >= INBOX_CAP
     )
         return { id, status: "deferred", reason: `${INBOX_CAP} unread messages from ${peer.name} here`, stdout: "" };
+    const bytes = Buffer.byteLength(envelope.title) + Buffer.byteLength(envelope.body);
+    const overQuota = takeInboxQuota(peer.name, bytes);
+    if (overQuota !== null) return { id, status: "refused", reason: overQuota, stdout: "", code: 429 };
     const argv = applyArgv(peer, envelope);
     markReceiving();
     const result = await runAsync(bunArgv([TOLI_SCRIPT, ...argv]), {
@@ -240,6 +248,7 @@ async function applyOne(peer: Peer, envelope: Envelope): Promise<Receipt> {
     });
     markReceiving();
     if (result.code !== 0 || result.timedOut) {
+        returnInboxQuota(peer.name, bytes);
         // A refusal by the command itself (the item is wrong here) is final, so the sender cancels it.
         const refused = refusalOf(result);
         if (refused !== null) return { id, status: "refused", reason: refused, stdout: "" };

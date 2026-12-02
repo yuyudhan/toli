@@ -163,7 +163,7 @@ export function peerByFingerprint(fingerprint: string): { peer: Peer; key: strin
 
 /** This machine's `peer` settings with their defaults (the pairing code's lifetime is read in pair.ts). */
 export function peerSettings(): Required<
-    Omit<PeerSettings, "bind" | "codeTtlMinutes" | "introducerCap" | "openNetworks">
+    Omit<PeerSettings, "bind" | "codeTtlMinutes" | "inboxBytesPerDay" | "introducerCap" | "openNetworks">
 > & {
     bind: "private" | string[];
 } {

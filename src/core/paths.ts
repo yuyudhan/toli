@@ -156,6 +156,8 @@ export const paths = {
     peerNonces: () => join(repoRoot(), "state", "peer", "nonces.json"),
     peerLimits: () => join(repoRoot(), "state", "peer", "limits.json"),
     peerReceived: (peer: string) => join(repoRoot(), "state", "peer", "received", `${peer}.json`),
+    /** Per peer, the bytes its messages added here this UTC day and whether the lead was alerted (inbox-quota.ts). */
+    peerInboxQuota: () => join(repoRoot(), "state", "peer", "inbox-quota.json"),
     peerListener: () => join(repoRoot(), "state", "peer", "listener.json"),
     peerControl: () => join(repoRoot(), "state", "peer", "control.sock"),
     /** Touched while a batch from a peer is applied, so the lead wakes once for the whole batch. */

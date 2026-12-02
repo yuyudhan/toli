@@ -49,7 +49,12 @@ JSON. The receiver checks, in order:
    its body, and its sender clips the label to 200 anyway), an `inbox` body (a `talk`) 64 KiB, a delegation 256 KiB,
    anything else 64 KiB. toli v0.7.5 and before take an `inbox` body of 16 KiB at most: a longer one sent to such a
    peer is refused there and comes back cancelled, and `talk` warns about it before sending. Files are not carried:
-   work goes by `delegate --brief`;
+   work goes by `delegate --brief`. Beside these, all of one peer's messages share a daily quota here:
+   `peer.inboxBytesPerDay` in `config/machine.json` (default `200000000`, 200 MB), counted as the title and body bytes
+   of every message applied from it (talk, delegation, update, link, share, answer) per UTC day. The message that
+   would cross it is `refused` with `429` and a reason that names the quota (its sender cancels it), the lead gets one
+   inbox alert per peer per day, and the count, kept in `state/peer/inbox-quota.json` over restarts, starts again at
+   00:00 UTC. Other peers' quotas and what this machine writes itself are not affected;
 8. the peer has the permission the kind needs (`talk` for inbox items, `delegate`, `share`, `answer`);
 9. what the message claims: a delegation, link or share speaks only for its sender; an update comes only from the
    task's owner (and, when it names a task here, only for a delegation recorded on it); an answer goes only to a task
@@ -123,8 +128,9 @@ init ... --inbound off`, below), which makes them only queue for its pull.
 | `POST /v1/outbox/...` | a paired peer, signed    | a peer without a listener pulls what waits here for it, then acks   |
 | `POST /v1/ping`       | a paired peer, signed    | the heartbeat: a pong with name, version, load and recent sightings |
 
-Limits: a request is at most 512 KiB (`413`), an unsigned or unknown request gets `401`, and past 60 envelopes a
-minute from one peer the rest are deferred (`429`) and stay queued with their sender. A unix socket in `state/peer/`
+Limits: a request is at most 512 KiB (`413`), an unsigned or unknown request gets `401`, past 60 envelopes a minute
+from one peer the rest are deferred (`429`) and stay queued with their sender, and a message past its peer's daily
+inbox quota ([The envelope](#the-envelope), step 7) is refused (`429`). A unix socket in `state/peer/`
 (mode 0600) takes local commands only: `peer accept` asks it for a code, `peer listen off` stops it.
 
 ## Pairing

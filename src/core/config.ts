@@ -102,6 +102,11 @@ export type PeerSettings = {
      * Empty: every pairing needs a code. `bin/toli peer set --open-networks`.
      */
     openNetworks?: string[];
+    /**
+     * The most bytes (title and body of each message) one paired peer may add here per UTC day (default 200 MB):
+     * past it, its messages are refused and the lead gets one alert (src/peer/inbox-quota.ts).
+     */
+    inboxBytesPerDay?: number;
     port?: number;
     bind?: "private" | string[];
     interfaces?: string[];
