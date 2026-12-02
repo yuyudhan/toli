@@ -169,6 +169,50 @@ describe("Node test runners under toli's Node preload and the heavy-build slots"
         expect(stderr).not.toContain("ERR_METHOD_NOT_IMPLEMENTED");
         expect({ code, stdout }).toEqual({ code: 0, stdout: "imported\n" });
     }, 60_000);
+
+    // T572: a project's Vitest run died with `Cannot find module .../node_modules/vitest/suppress-warnings.cjs`
+    // (the file Vitest's pool `--require`s into every forked worker) "via toli-node-preload.cjs", and was blamed on
+    // toli. The file was missing from that install; the preload's runner-API resolve hook only sat in the chain every
+    // resolution of every Node process went through. A project missing a module its processes load fails exactly as
+    // it does without toli, and the preload is nowhere in the failure.
+    test("a process missing a module its project preloads fails as it does without toli's preload, which stays out of it", async () => {
+        const dir = tempDir("preload-missing");
+        const script = join(dir, "main.cjs");
+        writeFileSync(
+            script,
+            [
+                'try { require("an-optional-dependency"); } catch (error) { process.stdout.write(`${error.code}\\n`); }',
+                'import("another-optional-dependency").catch((error) => process.stdout.write(`${error.code}\\n`));',
+            ].join("\n"),
+        );
+        const missing = join(dir, "node_modules", "vitest", "suppress-warnings.cjs");
+        const run = async (argv: string[], nodeOptions: string) => {
+            const child = Bun.spawn([NODE, ...argv], {
+                env: { ...process.env, NODE_OPTIONS: nodeOptions },
+                stdout: "pipe",
+                stderr: "pipe",
+            });
+            const [code, stdout, stderr] = await Promise.all([
+                child.exited,
+                new Response(child.stdout).text(),
+                new Response(child.stderr).text(),
+            ]);
+            return { code, stdout, stderr };
+        };
+        const preload = nodePreloadOptions({});
+        const [optional, worker, bare] = await Promise.all([
+            run([script], preload),
+            run(["--require", missing, script], preload),
+            run(["--require", missing, script], ""),
+        ]);
+        expect({ code: optional.code, stdout: optional.stdout }).toEqual({
+            code: 0,
+            stdout: "MODULE_NOT_FOUND\nERR_MODULE_NOT_FOUND\n",
+        });
+        expect(worker.code).toBe(bare.code);
+        expect(worker.stderr).toContain(`Cannot find module '${missing}'`);
+        expect(worker.stderr).not.toContain("toli-node-preload");
+    }, 60_000);
 });
 
 // T3216: `bun test` went through toli's bun shim into `bin/toli build-slot` and queued behind other projects' cargo

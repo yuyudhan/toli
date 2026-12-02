@@ -587,11 +587,13 @@ beside the slots (T3216). Nor does a Node test runner. The environment still `--
 (`bin/shims/toli-node-preload.cjs`) while that file exists and does nothing otherwise, so a session still carrying the
 setting after the checkout moved to an older commit never fails to start Node; every hand-out of the variables
 writes it first (`bin/toli hook lead-build-env`, a jawan's supervisor), as do `bin/toli self sync`, `bin/toli upgrade`
-and `bin/toli commit`. When Node starts Vitest's or Jest's CLI, or a script loads their API, the preload still runs
-`bin/toli build-slot --runner <its pid>`, which now returns at once without a slot (it waited in line before, T2259;
-a verifier on a Linux worker had to clear `NODE_OPTIONS` to get past it), so every run, a one-file one, a folder or the
-whole suite, runs at once beside the slots. A cargo such a run starts takes a slot of its own through the shim or the
-rustc wrapper. The preload and its stub are due to go once T982's preload changes have settled.
+and `bin/toli commit`. When Node starts Vitest's or Jest's CLI, the preload still runs `bin/toli build-slot --runner
+<its pid>`, which now returns at once without a slot (it waited in line before, T2259; a verifier on a Linux worker
+had to clear `NODE_OPTIONS` to get past it), so every run, a one-file one, a folder or the whole suite, runs at once
+beside the slots. Every other Node process returns from the preload at once: it hooks no module resolution, so a
+project's missing module (a half-installed `node_modules`) fails exactly as it does without toli (T572). A cargo such
+a run starts takes a slot of its own through the shim or the rustc wrapper. The preload and its stub are due to go
+once T982's preload changes have settled.
 A live-stack project's jawans run without the shim and the preload. The lead's native subagents inherit both with
 the rest of the build variables (above).
 
