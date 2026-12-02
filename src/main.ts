@@ -4,6 +4,7 @@ import { adoptUserToolDirs } from "./core/tool-path.ts";
 import { out, ToliError, warn } from "./core/util.ts";
 import { buildSlotCommand } from "./fleet/build-slots.ts";
 import { capacityCommand } from "./fleet/capacity-log.ts";
+import { claimCommand } from "./fleet/claim.ts";
 import { delegateCommand } from "./fleet/delegate.ts";
 import { delegationCommand } from "./fleet/delegation-receive.ts";
 import { diskCommand } from "./fleet/disk-command.ts";
@@ -154,7 +155,8 @@ const USAGE = `usage: bin/toli <command> [args]
   fleet drain pause [--minutes <n>] [--json] | status [--json] | resume [--json]
   pick [--project <name>] [--shape ship|scout] [--verify] [--title "<t>"] [--brief <file>] [--force] [--json]
   ledger add <project> <KEY>... --state built|bundled|verified|released [--release <r>] [--task <id>]
-  ledger remove <KEY>... | list [--fleet] [--json] | check <KEY>... [--verify] [--json]
+  ledger remove <KEY>... | list [--fleet] [--json]
+  claim check <KEY>... [--task <id>] [--verify] [--json]
   exec [--task <id>] (prompt on stdin; runs here only)
   session start|end --pid <n>
   spawn --brief <file>|- [--harness omp|claude|codex|cursor|grok|pi] [--task T<n>] [--project <p>] [--model <m>]
@@ -292,6 +294,7 @@ const COMMANDS: Record<string, (argv: string[]) => number | Promise<number>> = {
     fleet: fleetCommand,
     pick: pickCommand,
     ledger: ledgerCommand,
+    claim: claimCommand,
     exec: execCommand,
     remote: remoteCommand,
     session: (argv) => {

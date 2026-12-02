@@ -152,6 +152,10 @@ Build the acceptance lines from the notes file:
   starts before reporting. A `bin/toli spawn` run's leftover automation browsers are closed when it exits; a native
   subagent's are not.
 - Bug fixes: a reproducing test, with its failing output before the fix and passing output after.
+- A fix of a ticket, or a bug finder that offers tickets: keep the template's "Is the ticket free?" section. The
+  jawan runs `bin/toli claim check <KEY>... --task <T-id>` per candidate key before it starts or offers one (open
+  tasks about the key on every machine and every release ledger; exit 2 when taken), and reads the ticket's own
+  comments for a claim toli cannot see. A shortlist names each key's claim check line. Never offer or fix a taken key.
 
 Landing (the brief's Landing section):
 

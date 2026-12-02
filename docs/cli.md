@@ -439,7 +439,8 @@ Budget, ageing, and retention rules: [memory.md](memory.md). `migrate` moves dat
     fleet drain pause [--minutes <n>] [--json] | status [--json] | resume [--json]
     pick [--project <name>] [--shape ship|scout] [--verify] [--title "<t>"] [--brief <file>] [--force] [--json]
     ledger add <project> <KEY>... --state built|bundled|verified|released [--release <r>] [--task <id>]
-    ledger remove <KEY>... | list [--fleet] [--json] | check <KEY>... [--verify] [--json]
+    ledger remove <KEY>... | list [--fleet] [--json]
+    claim check <KEY>... [--task <id>] [--verify] [--json]
     exec [--task <id>] (prompt on stdin; runs here only)
 
 - `sync`: `git pull --ff-only` here, or on every machine with `--all`.
@@ -448,8 +449,12 @@ Budget, ageing, and retention rules: [memory.md](memory.md). `migrate` moves dat
   ([fleet.md](fleet.md#capacity-and-picking-a-machine)).
 - `ledger`: this machine's release ledger, the tickets a release rail holds as built, bundled, verified or released;
   published with the queue, so `pick` and `delegate` on every machine refuse a ticket in any ledger (`--force` places
-  it anyway) and `ledger check` / `ledger list --fleet` let a work finder skip them
-  ([fleet.md](fleet.md#release-ledgers)).
+  it anyway) and `ledger list --fleet` shows every machine's ([fleet.md](fleet.md#release-ledgers)).
+- `claim check`: whether each ticket key is free to work on, asked once per candidate key before a fix starts.
+  `taken:` names every machine with an open task about the key (the asking task left out: `--task`, else
+  `TOLI_TASK`) and every release ledger holding it; `free:` when none does; exit 2 when any key is taken. A machine
+  that does not answer is read from its last snapshot, marked `cached`. A claim made only in the ticket's own
+  comments is not visible to it ([fleet.md](fleet.md#is-a-ticket-free)).
 - `capacity set`: change `capacity` in `config/machine.json` (`maxRuns=7`, `buildSlots=2`, `<key>=default` to drop
   one) with the reason; `logs/capacity.log` records who changed what and why, and the minute tick records an edit
   made to the file directly as made outside toli. `capacity log` prints its last lines

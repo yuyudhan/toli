@@ -23,6 +23,7 @@ import {
     type OpenWork,
     type Placement,
     parseLedger,
+    placingKeys,
     ticketKey,
 } from "./placement.ts";
 import { capacityFor, diskEmergencyGB, diskKeepFloor, type FleetEntry, measureVolume } from "./resources.ts";
@@ -39,7 +40,7 @@ function briefOf(task: Task): string | null {
 }
 
 /**
- * This machine's open tasks, with each one's ticket key and brief hash. A task delegated away is left out: the
+ * This machine's open tasks, with each one's ticket keys and brief hash. A task delegated away is left out: the
  * machine it went to publishes it.
  */
 function openWork(tasks: Task[]): OpenWork[] {
@@ -48,6 +49,7 @@ function openWork(tasks: Task[]): OpenWork[] {
         if (status === undefined || delegatedAway(task)) return [];
         const brief = briefOf(task);
         const ticket = ticketKey(task.title, brief ?? "");
+        const keys = placingKeys(task.title, brief ?? "");
         const by = task.delegatedBy;
         return [
             {
@@ -57,6 +59,7 @@ function openWork(tasks: Task[]): OpenWork[] {
                 shape: task.shape,
                 ...(task.verify === true ? { verify: true as const } : {}),
                 ...(ticket === null ? {} : { ticket }),
+                ...(keys.length > 1 ? { keys } : {}),
                 ...(brief === null ? {} : { briefHash: briefHash(brief) }),
                 ...(by === undefined ? {} : { from: by.task === undefined ? by.machine : `${by.machine}/${by.task}` }),
                 ...(by?.key === undefined ? {} : { key: by.key }),

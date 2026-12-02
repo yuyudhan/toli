@@ -27,6 +27,10 @@ environment.
    declared commands (`skill://toli-stacks`). A scout that scans for secrets (keys, tokens, passwords, connection
    strings) keeps the Rules section's secret line and its Acceptance asks for each match as rule and location
    (`file:line`, key name), never the value.
+   A bug finder or shortlist scout that offers tickets keeps the template's "Is the ticket free?" section: the jawan
+   runs `bin/toli claim check <KEY>... --task T<n>` per candidate key (open tasks about it on every machine, every
+   release ledger; exit 2 when taken), reads each ticket's own comments for a claim toli cannot see, offers only free
+   keys, and lists the taken ones with what holds them.
 3. Spawn with the routing table: `task` agent (effort lo for lookups, med for investigations, hi only for hard
    root-cause hunts that need running code); the brief forbids edits to the project. Not the read-only `scout` agent:
    it cannot write the report or close the task. Then end the turn (`skill://toli-dispatch`, the async rule).

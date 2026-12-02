@@ -622,8 +622,8 @@ A ticket a release rail already holds is not placed again either. Each rail reco
 in its release ledger (`bin/toli ledger add <project> <KEY>... --state built|bundled|verified|released`), published as
 `queue.ledger`; `pick --title/--brief` and `delegate` refuse a ticket key in any machine's ledger (`not placed: <KEY>
 is in <m>'s release ledger: released in <r>`), verify work only once the key is verified or released, and `--force`
-places it anyway. A work finder asks `bin/toli ledger check <KEY>...` before writing a brief
-([fleet.md](fleet.md#release-ledgers)).
+places it anyway. A work finder asks `bin/toli claim check <KEY>...` about each key before writing a brief: it also
+names open tasks about the key on every machine ([fleet.md](fleet.md#is-a-ticket-free)).
 
 **A full machine.** A lead whose machine cannot take more (builds killed for memory, a long job running) says so:
 `bin/toli lead full --reason "<why>" [--until 30m|2h|<ISO time>] [--by <who asked>]`, ended by `--until` or

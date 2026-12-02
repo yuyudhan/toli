@@ -89,6 +89,20 @@ links to scout reports (data/projects/<project>/reports/<T-id>.md), and any deci
 Other jawans may be working in the same project at the same time, possibly in the same files. Change only what this
 task needs, and never revert or reformat changes you did not make.
 
+## Is the ticket free?
+
+<Keep for a fix of a ticket and for a bug finder that offers tickets; drop for any other brief.>
+
+Before starting a fix, and before offering a ticket in a shortlist, check each candidate key once:
+
+    <toli root>/bin/toli claim check <KEY>... --task <T-id>
+
+It exits 2 when any key is taken and names what holds it: an open task about the key on any machine, or a release
+ledger on any machine. A taken key is not fixed and not offered: report it with that line. A `cached` line means a
+machine did not answer and was read from its last snapshot: say so in the report. toli cannot see a claim made in
+the ticket's own comments: read the ticket's comments too, and treat a recent "taking this" or "fixed in" comment as
+taken.
+
 ## Live stack
 
 <Keep only for a live-stack project; drop for any other project and for scouts.>
@@ -181,8 +195,8 @@ spawn` run leaves open when it exits; a native subagent's stay open until you cl
   other jawans work in the same checkout, and `bin/toli commit` builds the commit from the branch tip, not from the
   shared index. If it refuses (a moved branch, a revert of a recent commit, a lock file that does not parse, a
   secret), fix the cause; never work around it.
-- Of toli's own commands, run only `bin/toli project check <project>` and those the Landing section names, and only
-  for task <T-id>. Never run
+- Of toli's own commands, run only `bin/toli project check <project>`, `bin/toli claim check` (when this brief keeps
+  "Is the ticket free?"), and those the Landing section names, and only for task <T-id>. Never run
   `bin/toli task add|start|answer|drop`, `bin/toli job`, `bin/toli delegate`, `bin/toli talk`, `bin/toli share`, or
   `bin/toli lead`.
 - Destructive, irreversible, or security-sensitive steps: stop and report instead of doing them.

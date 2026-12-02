@@ -254,7 +254,6 @@ Scout work, release work sent with `--rail-ok`, and `talk` still reach a rail. U
     bin/toli ledger add <project> <KEY>... --state built|bundled|verified|released [--release <r>] [--task <id>]
     bin/toli ledger remove <KEY>...                     # no longer on the release line (reverted, dropped)
     bin/toli ledger list [--fleet] [--json]             # this machine's ledger, or every machine's
-    bin/toli ledger check <KEY>... [--verify] [--json]  # exit 2 when any key is in a ledger anywhere
 
 A release rail records each ticket its release line holds in its own release ledger (`data/ledger.json`): the Jira
 key, the project, how far it got (`built` on the line, `bundled` into a release, `verified` there, or `released`),
@@ -269,13 +268,32 @@ A ticket in any machine's ledger, this machine's included, is never placed again
 first key of the brief (a brief also names tickets it only refers to); the project is not compared, as a Jira key
 names one ticket everywhere. Verify work (`--verify`) still goes for a key only `built` or `bundled`, which the rail
 waits to see verified; a `verified` or `released` key takes no work at all. A work finder that writes briefs for
-open tickets reads every ledger first: `ledger check <KEY>...` asks the whole fleet (exit 2 and a `ledgered:` line
-per held key, `not ledgered:` for the rest), and `ledger list --fleet --json` returns every ledger at once
-(`ledgers`, and `unread`: the machines that did not answer, whose ledgers are unknown). A machine on an older toli
-publishes no ledger and holds nothing back.
+open tickets asks `claim check` about each key first (below); `ledger list --fleet --json` returns every ledger at
+once (`ledgers`, and `unread`: the machines that did not answer, whose ledgers are unknown). A machine on an older
+toli publishes no ledger and holds nothing back.
 
 Only the rail's own lead or its release jawans record its ledger: name `bin/toli ledger add` in the release brief,
 with the state each ticket reached, at every step that moves a ticket (built, bundled, verified, released).
+
+### Is a ticket free?
+
+    bin/toli claim check <KEY>... [--task <id>] [--verify] [--json]   # exit 2 when any key is taken
+
+Before a fix starts, and before a bug finder offers a ticket, ask about each candidate key once. It reads every
+machine's published queue, this one's included, and answers per key:
+
+- `taken: ABC-123 is open on m2: m2/T4 (queued ship)`: an open (queued, active or held) task is about the key, the
+  same match `pick` and `delegate` refuse as "already on" (the first key of its title, else of its brief, and every
+  other key of its title). The asking task is left out: `--task <id>`, else the jawan's `TOLI_TASK`.
+- `taken: ABC-123 is in m1's release ledger: verified in 4.2 (m7/T623)`: a release ledger holds it (above);
+  `--verify` asks for verify work, which still goes for a key only built or bundled.
+- `free: ABC-123`: nothing holds it.
+
+A machine that does not answer is read from the last snapshot seen from it (see "Unreachable machines"): its
+holders end `[cached: <m> last seen <time>]` and a `cached:` line names it, so a free answer is only as fresh as that
+snapshot. A machine never seen is listed as `not read`. `--json` returns `claims` (`key`, `free`, `holders`),
+`cached` and `unread`. A claim made only in the ticket's own comments (another team or machine saying it took it) is
+not visible here: read the ticket's comments too.
 
 ### Who changed the capacity
 

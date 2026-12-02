@@ -2,7 +2,8 @@
 // recorded as built, bundled, verified or released, kept in data/ledger.json. It travels with the queue in
 // `resources --json` (`queue.ledger`, src/fleet/placement-local.ts), so `pick` and `delegate` on every machine refuse
 // to place a ticket a rail already holds (src/fleet/placement.ts ledgeredOf), and a work finder reads every machine's
-// ledger with `ledger list --fleet` or asks about keys with `ledger check`. Each lead records only its own machine's.
+// ledger with `ledger list --fleet` or asks about keys with `claim check` (src/fleet/claim.ts). Each lead records only
+// its own machine's.
 import { Args } from "../core/args.ts";
 import { now, out, printJson, requireName, ToliError } from "../core/util.ts";
 import { fleetStatus } from "./fleet-probe.ts";
@@ -12,19 +13,18 @@ import {
     LEDGER_STATES,
     type LedgerEntry,
     type LedgerState,
-    ledgeredOf,
-    ledgeredText,
     type MachineLedger,
 } from "./placement.ts";
 import { loadLedger, updateLedger } from "./placement-local.ts";
 
 const USAGE = [
     "usage: toli ledger add <project> <KEY>... --state built|bundled|verified|released [--release <r>] [--task <id>]",
-    "       toli ledger remove <KEY>... | list [--fleet] [--json] | check <KEY>... [--verify] [--json]",
+    "       toli ledger remove <KEY>... | list [--fleet] [--json]",
 ].join("\n");
 
-function parseKeys(given: readonly string[]): string[] {
-    if (given.length === 0) throw new ToliError(USAGE);
+/** The ticket keys `given` on a command line, upper-cased; `usage` when none is given, refused when one is no key. */
+export function parseKeys(given: readonly string[], usage = USAGE): string[] {
+    if (given.length === 0) throw new ToliError(usage);
     return given.map((key) => {
         const upper = key.toUpperCase();
         if (!isTicketKey(upper)) throw new ToliError(`"${key}" is not a ticket key such as ABC-123`);
@@ -60,12 +60,10 @@ function unreadLine(unread: readonly string[]): string | null {
 
 /**
  * `ledger add <project> <KEY>... --state <s> [--release <r>] [--task <id>]` records keys (a key already there is
- * replaced: it moved on); `remove` drops them; `list [--fleet]` shows this machine's ledger or every machine's;
- * `check <KEY>... [--verify]` asks the whole fleet and exits 2 when any key is ledgered (`--verify`: for verify work,
- * which still goes for a key only built or bundled).
+ * replaced: it moved on); `remove` drops them; `list [--fleet]` shows this machine's ledger or every machine's.
  */
 export async function ledgerCommand(argv: string[]): Promise<number> {
-    const args = new Args(argv, { values: ["state", "release", "task"], booleans: ["json", "fleet", "verify"] });
+    const args = new Args(argv, { values: ["state", "release", "task"], booleans: ["json", "fleet"] });
     const [action, ...rest] = args.positional;
     if (action === "add") {
         const project = requireName("project", rest[0] ?? "");
@@ -125,28 +123,6 @@ export async function ledgerCommand(argv: string[]): Promise<number> {
             ].join("\n"),
         );
         return 0;
-    }
-    if (action === "check") {
-        const keys = parseKeys(rest);
-        const verify = args.bool("verify");
-        const fleet = await readFleetLedgers();
-        const hits = keys.flatMap((key) => {
-            const hit = ledgeredOf(fleet.ledgers, [key], verify);
-            return hit === null ? [] : [hit];
-        });
-        const free = keys.filter((key) => !hits.some((hit) => hit.entry.key === key));
-        if (args.bool("json")) printJson({ ledgered: hits, free, unread: fleet.unread });
-        else {
-            const unread = unreadLine(fleet.unread);
-            out(
-                [
-                    ...hits.map((hit) => `ledgered: ${ledgeredText(hit)}`),
-                    ...(free.length === 0 ? [] : [`not ledgered: ${free.join(", ")}`]),
-                    ...(unread === null ? [] : [unread]),
-                ].join("\n"),
-            );
-        }
-        return hits.length > 0 ? 2 : 0;
     }
     throw new ToliError(USAGE);
 }

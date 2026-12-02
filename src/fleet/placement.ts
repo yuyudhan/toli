@@ -44,9 +44,11 @@ export type LedgerEntry = {
 
 /**
  * One open task as its machine publishes it. `ticket`: the Jira-style key of its title, else of its brief
- * (`ticketKey`); `briefHash`: its brief's hash (`briefHash`). When another machine delegated it: `from`, the delegator
- * (`<machine>` or, with `--for`, its task's fleet id `<machine>/T<n>`), and `key`, the delegation key it arrived under
- * (a retry of that delegation is the receiver's to answer, src/fleet/delegation-receive.ts).
+ * (`ticketKey`); `keys`: every key it is about (`placingKeys`: each key of its title, else its brief's first), only
+ * when that is more than `ticket`; `briefHash`: its brief's hash (`briefHash`). When another machine delegated it:
+ * `from`, the delegator (`<machine>` or, with `--for`, its task's fleet id `<machine>/T<n>`), and `key`, the
+ * delegation key it arrived under (a retry of that delegation is the receiver's to answer,
+ * src/fleet/delegation-receive.ts).
  */
 export type OpenWork = {
     task: string;
@@ -55,6 +57,7 @@ export type OpenWork = {
     shape: Shape;
     verify?: true;
     ticket?: string;
+    keys?: string[];
     briefHash?: string;
     from?: string;
     key?: string;
@@ -166,8 +169,8 @@ export function busyCloneReason(resources: Resources, project: string): string |
         : `projects/${project} is busy: ${busy.holder} on another task branch (branch-per-task: a new task waits for it)`;
 }
 
-/** Another machine's open task that is the same work as `work`. */
-export type Duplicate = { machine: string; open: OpenWork; by: "ticket" | "brief" };
+/** Another machine's open task that is the same work as `work`; `ticket`: the key both name, when matched by it. */
+export type Duplicate = { machine: string; open: OpenWork; by: "ticket" | "brief"; ticket?: string };
 
 /**
  * The first open task on another machine of `entries` (never this one: its own task is the work being placed) that
@@ -186,8 +189,8 @@ export function duplicateOf(entries: FleetEntry[], work: Placing, target?: strin
                 continue;
             if (entry.machine === target && work.key !== undefined && open.key === work.key) continue;
             if (ownSplit !== null && open.from === ownSplit) continue;
-            if (work.ticket !== null && open.ticket === work.ticket)
-                return { machine: entry.machine, open, by: "ticket" };
+            if (work.ticket !== null && namesTicket(open, work.ticket))
+                return { machine: entry.machine, open, by: "ticket", ticket: work.ticket };
             const delegatedHere = open.from?.split("/")[0] === work.self;
             if (work.briefHash !== null && open.briefHash === work.briefHash && !delegatedHere)
                 return { machine: entry.machine, open, by: "brief" };
@@ -196,9 +199,14 @@ export function duplicateOf(entries: FleetEntry[], work: Placing, target?: strin
     return null;
 }
 
+/** Whether open task `open` is about ticket `key`: its published ticket, or another of its keys. */
+export function namesTicket(open: OpenWork, key: string): boolean {
+    return open.ticket === key || open.keys?.includes(key) === true;
+}
+
 /** `already on m2: m2/T4 (queued) has ABC-123` or `... has the same brief`. */
 export function duplicateText(duplicate: Duplicate): string {
-    const what = duplicate.by === "ticket" ? (duplicate.open.ticket ?? "") : "the same brief";
+    const what = duplicate.by === "ticket" ? (duplicate.ticket ?? duplicate.open.ticket ?? "") : "the same brief";
     return `already on ${duplicate.machine}: ${duplicate.machine}/${duplicate.open.task} (${duplicate.open.status}) has ${what}`;
 }
 
@@ -280,6 +288,10 @@ export function parseLedger(raw: unknown, field = "queue.ledger"): LedgerEntry[]
     });
 }
 
+function isStringList(value: unknown): value is string[] {
+    return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
 function isOpenStatus(value: unknown): value is OpenStatus {
     return OPEN_STATUSES.some((status) => status === value);
 }
@@ -310,6 +322,9 @@ function parseOpenWork(raw: unknown): OpenWork[] {
         const verify: unknown = fields.get("verify");
         if (verify !== undefined && verify !== true) throw new Error("field queue.openWork.verify must be true");
         const ticket = text("ticket");
+        const keys: unknown = fields.get("keys");
+        if (keys !== undefined && !isStringList(keys))
+            throw new Error("field queue.openWork.keys is not a list of strings");
         const hash = text("briefHash");
         const from = text("from");
         const key = text("key");
@@ -320,6 +335,7 @@ function parseOpenWork(raw: unknown): OpenWork[] {
             shape,
             ...(verify === true ? { verify } : {}),
             ...(ticket === undefined ? {} : { ticket }),
+            ...(keys === undefined ? {} : { keys }),
             ...(hash === undefined ? {} : { briefHash: hash }),
             ...(from === undefined ? {} : { from }),
             ...(key === undefined ? {} : { key }),

@@ -1,7 +1,7 @@
 // Release ledgers (docs/fleet.md "Release ledgers"): a ticket a release rail recorded as built, bundled, verified or
-// released is never placed again, by `pick`, `delegate` or a work finder asking `ledger check`; a ticket no ledger
-// holds still goes. The fleet's snapshots are fakes (the ssh stub of tests/fleet-fixture.ts) or real sandboxes
-// (tests/delegate-fixture.ts); nothing goes over the network.
+// released is never placed again, by `pick`, `delegate` or a work finder asking `claim check` (tests/claim.test.ts); a
+// ticket no ledger holds still goes. The fleet's snapshots are fakes (the ssh stub of tests/fleet-fixture.ts) or real
+// sandboxes (tests/delegate-fixture.ts); nothing goes over the network.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { type LedgerEntry, ledgeredOf, placingKeys } from "../src/fleet/placement.ts";
 import { brief, pair, tasks, trio } from "./delegate-fixture.ts";
@@ -78,22 +78,9 @@ describe("ledger add, list and remove", () => {
     });
 });
 
-describe("a work finder's dedupe: ledger check and pick", () => {
-    test("ledger check exits 2 naming the ledgered key, and 0 for keys no machine holds", () => {
+describe("a work finder's dedupe: ledger list --fleet and pick", () => {
+    test("ledger list --fleet returns every machine's ledger and the machines it could not read", () => {
         const box = fleet(m2WithLedger([entry("ABC-123", "released")]));
-        const hit = box.toli(["ledger", "check", "ABC-123", "ABC-200"], { env: ENV });
-        expect(hit.code).toBe(2);
-        expect(hit.stdout.trim()).toBe(
-            [
-                "ledgered: ABC-123 is in m2's release ledger: released in 4.2 (m7/T623)",
-                "not ledgered: ABC-200",
-                // The fixture's m3 does not answer: a finder learns which ledgers it could not read.
-                "not read (unreachable, their ledgers unknown): m3",
-            ].join("\n"),
-        );
-        const free = box.toli(["ledger", "check", "ABC-200"], { env: ENV });
-        expect(free.code).toBe(0);
-        expect(free.stdout.trim().split("\n")[0]).toBe("not ledgered: ABC-200");
         const fleetList = JSON.parse(box.ok(["ledger", "list", "--fleet", "--json"], { env: ENV })) as {
             ledgers: { machine: string; ledger: LedgerEntry[] }[];
             unread: string[];
