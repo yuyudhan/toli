@@ -185,6 +185,11 @@ spawn` run leaves open when it exits; a native subagent's stay open until you cl
   `bin/toli task add|start|answer|drop`, `bin/toli job`, `bin/toli delegate`, `bin/toli talk`, `bin/toli share`, or
   `bin/toli lead`.
 - Destructive, irreversible, or security-sensitive steps: stop and report instead of doing them.
+- Never print a secret's value: toli masks the shapes it knows in command and search output, but your own words and
+  any other shape stay in your session transcript as written. A secret scan (or any search that may hit a key, token,
+  password or connection string) reports each match as its rule and location (`file:line`, the key name), never the
+  value, in your output and in the report: e.g. `rg -n -o '^[A-Z_]*(KEY|TOKEN|SECRET|PASSWORD|URI)[A-Z_]*=' <path>`
+  prints the key name without its value. Select the non-secret fields of a credential file or an account listing.
 - Never end your turn while a subagent, background job, build, or poll you started is still running: wait for its
   result in the same turn, then finish the work. A headless run that yields with nothing more to do is over.
 - Browsers: follow the Browser section above; a logged-in site only ever opens in the user's existing profile there.

@@ -24,7 +24,9 @@ environment.
    for the structure below. In "Landing" keep the Scout option: the jawan writes its report to
    `data/projects/<project>/reports/T<n>.md` and closes the task itself with `bin/toli task done T<n> --report data/projects/<project>/reports/T<n>.md`.
    If the investigation needs the stack running and the notes declare `## Local stack`, tell jawans to use the
-   declared commands (`skill://toli-stacks`).
+   declared commands (`skill://toli-stacks`). A scout that scans for secrets (keys, tokens, passwords, connection
+   strings) keeps the Rules section's secret line and its Acceptance asks for each match as rule and location
+   (`file:line`, key name), never the value.
 3. Spawn with the routing table: `task` agent (effort lo for lookups, med for investigations, hi only for hard
    root-cause hunts that need running code); the brief forbids edits to the project. Not the read-only `scout` agent:
    it cannot write the report or close the task. Then end the turn (`skill://toli-dispatch`, the async rule).

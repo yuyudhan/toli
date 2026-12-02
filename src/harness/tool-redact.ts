@@ -1,11 +1,21 @@
 // omp's supported `tool_result` hook (omp docs: hooks.md, "Post-execution"): a handler may return a patched `content`
 // for a tool result before omp records it in its session log. .omp/extensions/toli.ts registers this one, so a command's
 // output reaches omp's log masked (src/jawans/redact.ts), the way src/jawans/redact-run.ts masks it in toli's run log.
-// Only the tools that return a command's output are masked: a file `read` keeps its content, because an edit built on a
-// masked read would write the mask into the file. config/redact.json `toolResults: false` turns the hook off.
+// Masked are the tools that print what a jawan found rather than a file it is about to edit: a command's output
+// (`bash`, `eval`, `debug`, `ssh`), a search's matching lines (`grep`, `ast_grep`: a secret scan's hits) and a
+// subagent's report (`task`). A file `read` keeps its content, because an edit built on a masked read would write the
+// mask into the file. config/redact.json `toolResults: false` turns the hook off.
 import { redactsToolResults, redactText } from "../jawans/redact-config.ts";
 
-const OUTPUT_TOOLS: Readonly<Record<string, true>> = { bash: true, eval: true, debug: true, ssh: true };
+const OUTPUT_TOOLS: Readonly<Record<string, true>> = {
+    bash: true,
+    eval: true,
+    debug: true,
+    ssh: true,
+    grep: true,
+    ast_grep: true,
+    task: true,
+};
 
 export type ToolResultEvent = { toolName: string; content?: unknown };
 

@@ -38,9 +38,11 @@ format, then you report: `bin/toli task hold T<n> --question "<one crisp questio
 happens then>"` (2-4 options) `--recommend <n> --blocks "<what waits on it>"`.
 
 A jawan's output is redacted where toli captures it (docs/redaction.md): secret-shaped values (API keys, bearer tokens,
-passwords in JSON or env lines, private keys, URL credentials) reach the run log, the report tail and the inbox as
-`<redacted:rule>`. It does not cover a secret you write to a file yourself or one in a shape no rule knows: never print
-a credential file or an account listing in full (select the non-secret fields), and never copy a secret into a report.
+passwords in JSON or env lines, private keys, URL credentials) reach the run log, the report tail, the inbox and the
+omp session transcript's command and search results as `<redacted:rule>`. It does not cover a secret you write to a
+file yourself, one you type into your own reply, or one in a shape no rule knows: never print a credential file or an
+account listing in full (select the non-secret fields), report a secret scan's match as its rule and location
+(`file:line`, key name) and never its value, and never copy a secret into a report.
 
 Working on toli itself (this repository): edit in place, in this checkout, on `develop`, alongside other jawans; no
 worktrees. The live session (Sardar's omp, the minute tick, the OS ticker) runs an installed runtime, a snapshot of

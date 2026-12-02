@@ -31,6 +31,17 @@ describe("omp tool_result masking", () => {
         expect(maskedToolContent({ toolName: "read", content: [{ type: "text", text: listing }] })).toBeUndefined();
     });
 
+    test("a search's matching lines and a subagent's report are masked: a secret scan never lands in the transcript", () => {
+        const hit = `config/app.env:3:MONGO_URI=mongodb://app:${FAKE.password}@db.internal:27017/main`;
+        for (const toolName of ["grep", "ast_grep", "task"]) {
+            const content = [{ type: "text", text: hit }];
+            // No patch (undefined) means omp records the hit as it is.
+            const recorded = JSON.stringify(maskedToolContent({ toolName, content }) ?? content);
+            expect(recorded).not.toContain(FAKE.password);
+            expect(recorded).toContain("<redacted:");
+        }
+    });
+
     test("the redaction-only extension omp loads with -e registers one hook that does the same", () => {
         const handlers: Array<(event: ToolResultEvent) => { content: unknown[] } | undefined> = [];
         redactExtension({ on: (_event, handler) => handlers.push(handler) });

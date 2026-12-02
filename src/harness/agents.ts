@@ -42,6 +42,10 @@ export function agentDefinition(work: WorkType, models: ModelList): string {
         "Never widen its scope, never weaken a test or check to make it pass, and never send signals to omp, claude, tmux,",
         "terminals or the lead. Your final message is your report: the outcome first, then the evidence.",
         "",
+        "Never print a secret's value: your transcript keeps what you write. A match from a secret scan (a key, token,",
+        "password or connection string) is reported as its rule and location (file:line, key name), never the value;",
+        "select the non-secret fields of a credential file or an account listing instead of printing it whole.",
+        "",
     ];
     return lines.join("\n");
 }

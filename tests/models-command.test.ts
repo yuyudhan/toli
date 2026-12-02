@@ -41,6 +41,13 @@ describe("omp subagents per kind of work", () => {
         });
     });
 
+    test("every jawan is told to report a secret as rule and location, never its value", () => {
+        for (const work of ["scout", "qa", "ship", "verify"] as const)
+            expect(agentDefinition(work, [])).toContain(
+                "is reported as its rule and location (file:line, key name), never the value",
+            );
+    });
+
     test("harness sync writes them; --check reports a stale one", () => {
         const box = machine();
         box.ok(["harness", "sync"]);
