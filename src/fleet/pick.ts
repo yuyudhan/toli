@@ -25,7 +25,11 @@ import { perSlot, queueText, slotText } from "./queue.ts";
 import { railCovers, railReason } from "./rail.ts";
 import type { FleetEntry, Resources } from "./resources.ts";
 
-/** One snapshot's figures, as `availabilityLine` lists them. */
+/**
+ * One snapshot's figures, as `availabilityLine` lists them. Jawans show in the digest's unit (`slotText`: spawn runs
+ * and native subagents against `capacity.maxRuns`); the run-record count only for a machine too old to report a queue.
+ * Scheduled-job runs show as jobs: they take no jawan slot.
+ */
 function resourcesText(r: Resources): string {
     return [
         queueText(r.queue),
@@ -33,8 +37,8 @@ function resourcesText(r: Resources): string {
         `load ${r.load1}/${r.cpus} cpus`,
         `mem ${r.memAvailableMB}/${r.memTotalMB} MB free`,
         `disk ${r.diskFreeGB} GB free`,
-        // Native subagent jawans hold run slots without a run record: counted here as the availability reasons count them.
-        `runs ${r.activeRuns + (r.queue?.subagents ?? 0)}/${r.maxRuns}`,
+        ...(r.queue === null ? [`runs ${r.activeRuns}/${r.maxRuns}`] : []),
+        ...(r.activeJobs === undefined || r.activeJobs === 0 ? [] : [`jobs ${r.activeJobs}`]),
         ...(r.buildSlots === undefined ? [] : [`builds ${r.buildSlotsBusy ?? 0}/${r.buildSlots}`]),
         ...(r.buildsOutsideSlots ?? []).map((build) => `build outside the slots: ${outsideBuildText(build)}`),
         `projects ${r.projects.length === 0 ? "none" : r.projects.join(",")}`,

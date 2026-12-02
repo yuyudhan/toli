@@ -71,7 +71,10 @@ export type Resources = {
     memTotalMB: number;
     memAvailableMB: number;
     diskFreeGB: number;
+    /** Jawan runs holding a run record here (spawn and exec runs); the ones `startReasons` checks against maxRuns. */
     activeRuns: number;
+    /** Scheduled-job runs holding a run record here: load, but no jawan; absent from machines on an older toli. */
+    activeJobs?: number;
     maxRuns: number;
     maxLoadPerCpu: number;
     projects: string[];
@@ -93,7 +96,7 @@ export type Resources = {
     verifyOnly?: string[];
 };
 
-/** A unit of work counted as load on this machine: `state/runs/<runId>.json`. */
+/** A unit of work counted as load on this machine: `state/runs/<runId>.json`; `job` names a scheduled job's run. */
 export type RunRecord = {
     runId: string;
     pid: number;
@@ -101,6 +104,7 @@ export type RunRecord = {
     task: string | null;
     startedAt: string;
     title: string;
+    job?: string;
 };
 
 /** One fleet machine as seen from here; `resources` is null when it could not be probed. */
@@ -302,7 +306,7 @@ export function localStartRefusal(): string[] {
     const memory = measureMemory();
     if (typeof memory === "string") return [`memory unknown: ${memory}`];
     const subagents = subagentJawans(loadBacklog().tasks, listRuns());
-    return startReasons({ memAvailableMB: memory.availableMB, activeRuns: countActiveRuns(), subagents }, capacity);
+    return startReasons({ memAvailableMB: memory.availableMB, activeRuns: countActiveRuns().jawans, subagents }, capacity);
 }
 
 const round2 = (value: number): number => Math.round(value * 100) / 100;
@@ -317,12 +321,13 @@ export function localResources(): Resources {
     const disk = measureDisk(paths.root());
     const outside = buildsOutsideSlots();
     const queue = localQueue();
+    const active = countActiveRuns();
     const snapshot: Omit<Measured, "subagents"> = {
         cpus: cpuCount,
         load1: round2(load1),
         memAvailableMB: typeof memory === "string" ? 0 : memory.availableMB,
         diskFreeGB: typeof disk === "string" ? 0 : disk,
-        activeRuns: countActiveRuns(),
+        activeRuns: active.jawans,
     };
     const reasons = [
         ...(typeof memory === "string" ? [`memory unknown: ${memory}`] : []),
@@ -334,6 +339,7 @@ export function localResources(): Resources {
         platform: platform(),
         ...snapshot,
         load5: round2(load5),
+        activeJobs: active.jobs,
         memTotalMB: typeof memory === "string" ? 0 : memory.totalMB,
         maxRuns: capacity.maxRuns,
         maxLoadPerCpu: capacity.maxLoadPerCpu,
@@ -360,21 +366,25 @@ export function removeRun(runId: string): void {
     rmSync(paths.runRecord(runId), { force: true });
 }
 
-/** Run records whose pid is alive; records of dead (or unreadable) runs are deleted as they are counted. */
-export function countActiveRuns(): number {
+/**
+ * Live run records: jawan runs and scheduled-job runs (`job` set), counted apart since only jawans take a jawan slot
+ * (capacity.maxRuns). Records of dead (or unreadable) runs are deleted as they are counted.
+ */
+export function countActiveRuns(): { jawans: number; jobs: number } {
+    const active = { jawans: 0, jobs: 0 };
     const dir = paths.runsDir();
-    if (!existsSync(dir)) return 0;
-    let active = 0;
+    if (!existsSync(dir)) return active;
     for (const file of readdirSync(dir).filter((entry) => entry.endsWith(".json"))) {
         const path = join(dir, file);
-        let pid = 0;
+        let record: Partial<RunRecord> = {};
         try {
-            pid = readJson<Partial<RunRecord>>(path, {}).pid ?? 0;
+            record = readJson<Partial<RunRecord>>(path, {});
         } catch {
-            pid = 0;
+            record = {};
         }
-        if (pidAlive(pid)) active += 1;
-        else rmSync(path, { force: true });
+        if (!pidAlive(record.pid ?? 0)) rmSync(path, { force: true });
+        else if (record.job === undefined) active.jawans += 1;
+        else active.jobs += 1;
     }
     return active;
 }

@@ -182,7 +182,7 @@ while one is running.
 
 ## Capacity and picking a machine
 
-    bin/toli resources [--json]               # this machine: queue, load, memory/disk, runs, build slots, clones
+    bin/toli resources [--json]               # this machine: queue, jawans, load, memory/disk, jobs, build slots, clones
     bin/toli fleet status [--json]            # every machine, probed over ssh in parallel; unreachable is not fatal
     bin/toli fleet queues [--json]            # every machine's queue, lightest per jawan slot first
     bin/toli pick [--project <p>] [--shape s] [--verify] [--title "<t>"] [--brief <file>] [--force] [--json]
@@ -218,8 +218,10 @@ subagents (active tasks recorded with `task start --agent <id>`; a scout, review
 takes no slot, its heavy work waits for a heavy-build slot instead; [harnesses.md](harnesses.md)): with that many
 running, a new spawn (or an automatic continuation) is queued and starts when one ends (`--now` overrides), and
 `resources`, `fleet queues` and the digest say `jawans at cap N/N (...): queue instead`; `resources` and `fleet status`
-count native subagents in `runs N/M` too, so a lead running every jawan as a subagent reads unavailable at its cap
-(`N of N runs active (k native subagents)`), never idle with `runs 0/N`. `capacity.autoResume`
+count native subagents in `jawans N/M` too, so a lead running every jawan as a subagent reads unavailable at its cap
+(`N of N runs active (k native subagents)`), never idle with `jawans 0/N`. A scheduled job running
+headless (`bin/toli job run-due`) is no jawan and takes no slot: `resources` and `fleet status` show it as `jobs N`
+(`activeJobs` in `--json`; `activeRuns` counts the spawn and exec runs holding a run record). `capacity.autoResume`
 (default 3) is how many times a chain of runs that stalled (no progress for `capacity.stallMinutes`, default 30) or
 used an explicit `--max-time` without a report is resumed in the same session
 ([harnesses.md](harnesses.md#jawans-on-any-harness-bintoli-spawn)). Apart from that spawn queue, the build slots

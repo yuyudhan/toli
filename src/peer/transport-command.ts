@@ -101,7 +101,7 @@ export async function askCommand(argv: string[]): Promise<void> {
         [
             `${peer.name} (${ms} ms over HTTPS): ${value.available === true ? "available" : "not available"}`,
             `load ${String(value.load1)} on ${String(value.cpus)} cpus, ${String(value.memAvailableMB)} MB memory free, ${String(value.diskFreeGB)} GB disk free`,
-            `runs ${String(value.activeRuns)} of ${String(value.maxRuns)}${queue === undefined ? "" : `, queue ${JSON.stringify(queue)}`}`,
+            `runs ${String(value.activeRuns)} of ${String(value.maxRuns)}${value.activeJobs === undefined ? "" : `, jobs ${String(value.activeJobs)}`}${queue === undefined ? "" : `, queue ${JSON.stringify(queue)}`}`,
             ...(Array.isArray(value.reasons) && value.reasons.length > 0
                 ? [`why not: ${value.reasons.join("; ")}`]
                 : []),

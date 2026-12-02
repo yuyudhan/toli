@@ -58,6 +58,7 @@ export async function runHeadless(job: JobConfig, begun: BegunRun): Promise<stri
         task: null,
         startedAt: now().toISOString(),
         title: `job ${name}`,
+        job: name,
     });
     // The tick starts toli with PATH alone; omp needs the login profile's provider keys.
     adoptLoginEnv();

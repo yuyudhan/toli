@@ -222,6 +222,7 @@ export function parseResources(text: string): Resources {
         memAvailableMB: num("memAvailableMB"),
         diskFreeGB: num("diskFreeGB"),
         activeRuns: num("activeRuns"),
+        ...(fields.get("activeJobs") === undefined ? {} : { activeJobs: num("activeJobs") }),
         maxRuns: num("maxRuns"),
         maxLoadPerCpu: num("maxLoadPerCpu"),
         projects: strings("projects"),

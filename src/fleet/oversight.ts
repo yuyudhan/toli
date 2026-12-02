@@ -123,10 +123,11 @@ export function checkFleet(
         if (mine?.listener) check.listeners.push({ machine: entry.machine, problem: mine.listener });
         if (mine?.battery) check.battery.push({ machine: entry.machine, line: mine.battery });
         // Busy when any jawan runs (spawn runs and the native subagents a lead starts in its session: the queue's
-        // jawansRunning, as `fleet queues` shows it; `activeRuns` alone misses the subagents) or any agent reports it
-        // runs, tied to a task or not (`agentsLive`): a box with free slots is not idle (T3743).
+        // jawansRunning, as `fleet queues` shows it; `activeRuns` alone misses the subagents), a scheduled job runs, or
+        // any agent reports it runs, tied to a task or not (`agentsLive`): a box with free slots is not idle (T3743).
         const queue = entry.resources.queue;
-        if (entry.resources.activeRuns > 0 || (queue?.jawansRunning ?? 0) > 0 || (queue?.agentsLive ?? 0) > 0) continue;
+        const working = entry.resources.activeRuns + (entry.resources.activeJobs ?? 0);
+        if (working > 0 || (queue?.jawansRunning ?? 0) > 0 || (queue?.agentsLive ?? 0) > 0) continue;
         const clones = new Set(entry.resources.projects);
         const seen = new Set<string>();
         const waiting = [...shared, ...(entry.machine === self ? [] : (mine?.waiting ?? []))].filter((work) => {
