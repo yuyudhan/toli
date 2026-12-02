@@ -418,10 +418,11 @@ commits behind main between releases.
   scan tries again. A branch is held, skipped by the scan and again by the jawan and tried on the next scan, while:
   another live jawan works in its checkout (a running spawn run's directory, or the task workspace of a live subagent
   that has not finished, see the push guard below; a queued run works nowhere yet), or a live run works in the project
-  clone itself; a `bin/toli push` from its checkout is running (`bin/toli push pid <n> of <b> works in it`: its
-  pre-push hook or gate tests that tree, for hours on a big project, T4675); a live native subagent is recorded on an
-  active task of the project (`task start --agent`, the same signal `capacity.maxRuns` counts), wherever it works; its
-  checkout has uncommitted changes to tracked files, or
+  clone itself; a `bin/toli push` or gate runner from its checkout is running
+  (`bin/toli push pid <n> of <b> works in it`, `bin/toli gate pid ...`: its pre-push hook or recipe tests that tree,
+  for hours on a big project, T4675, T4680);
+  a live native subagent is recorded on an active task of the project (`task start --agent`, the same signal
+  `capacity.maxRuns` counts), wherever it works; its checkout has uncommitted changes to tracked files, or
   commits on neither `origin/<branch>` nor main other than earlier catch-up merges
   (`1 commit on <b> not on origin/<b>`; a branch origin lacks is judged by its changes alone); or an open (queued,
   active or held) task of the project already plans this merge: its title or brief (`briefs/T<n>.md`) names the tag,
@@ -604,11 +605,13 @@ while the clone is on the branch it records (or on a detached HEAD): a jawan tha
 has handed it back (T4046).
 A new jawan on the task (`task start <id> --agent <id>`) drops an earlier run's unpinned same-branch record whose
 branch the clone has left, noting it on the task. A running `bin/toli push` holds its checkout the same way for its
-whole run, gates and pre-push hook included: it writes `state/pushes/<pid>.json` (pid, project, checkout, the branch
-it had checked out) before any of them starts and removes it when it ends, however it ends. The record holds that
-checkout only while it is still on that branch (or on a detached HEAD), never another checkout of the project, and
-one whose pid is gone (a killed push) holds nothing and is removed when read; so two pushes of one checkout refuse
-each other, and the catch-up waits (T4675). Refused with
+whole run, gates and pre-push hook included, and so does a gate's runner (`bin/toli gate run`, a push's `--gate`) for
+its own: each writes `state/checkout-holds/<pid>.json` (kind, pid, when the process started, project, checkout, the
+branch it had checked out) before any hook or recipe starts and removes it when it ends, however it ends. The record
+holds that checkout only while it is still on that branch (or on a detached HEAD), never another checkout of the
+project. One whose process is gone (a killed push), or whose pid now names a process that started after it (the
+system reused the pid), holds nothing and is removed when read. Two pushes of one checkout refuse each other and the
+catch-up waits for either (T4675, T4680); a running gate never refuses a push, which may attach to it. Refused with
 `refusing to push <p>: projects/<p> is held (<who> works in it); ...`. The train itself passes `--release-train`. This
 covers every push toli makes, the catch-up jawan's included. toli keeps no separate train or tag lock.
 

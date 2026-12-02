@@ -26,11 +26,13 @@ queues`, `fleet check`, `pick`, `delegate` and the digest no longer probe a pair
 
 ### Fixed
 
-- A release catch-up no longer merges into a checkout while a `bin/toli push` from it is running: the push holds its
-  checkout (`state/pushes/<pid>.json`) from before its gates and pre-push hook start until it ends, so the scan and
-  `catch-up merge` say `held (bin/toli push pid <n> of <b> works in it)` and try again next scan, and a second push of
-  that checkout is refused meanwhile. A catch-up had merged a release into a branch whose 6-hour pre-push hook was
-  testing it, since a running push left no record anywhere (T4675).
+- A release catch-up no longer merges into a checkout while a `bin/toli push` or a gate (`bin/toli gate run`,
+  `push --gate`) runs in it: each holds its checkout (`state/checkout-holds/<pid>.json`) from before its gates,
+  pre-push hook or recipe start until it ends, so the scan and `catch-up merge` say
+  `held (bin/toli push pid <n> of <b> works in it)` (or `bin/toli gate pid ...`) and try again next scan, and a second
+  push of that checkout is refused meanwhile. A record whose pid the system has since given to another process holds
+  nothing. A catch-up had merged a release into a branch whose 6-hour pre-push hook was testing it, since a running
+  push left no record anywhere (T4675, T4680).
 
 - After `bin/toli peer remove <name>`, a machine with a new key under that name (new hardware, a reinstall) pairs
   again with `peer add`, on either side; the removed pin had kept refusing it as "not the one pinned here", so the

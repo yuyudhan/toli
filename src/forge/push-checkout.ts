@@ -137,8 +137,10 @@ const RELEASE_BRANCH = /^release\//;
 
 /**
  * Refuse a push of `project` from `dir`, on `branch`: one on another branch than `expected` (`--branch`), and unless
- * `train` (`--release-train`), one on a `release/*` branch or held by a live jawan (checkoutHolder, the release
- * catch-up's own check; never `ownTask`'s jawan), since the project's pre-push check would run beside that work.
+ * `train` (`--release-train`), one on a `release/*` branch or held by a live jawan or another running push
+ * (checkoutHolder, the release catch-up's own check; never `ownTask`'s jawan), since the project's pre-push check would
+ * run beside that work. A running gate holds the checkout for the catch-up only: it tests the tree a push may attach to
+ * (`--gate`) and changes nothing in it.
  */
 export function requirePushCheckout(
     project: string,
@@ -154,7 +156,7 @@ export function requirePushCheckout(
         throw new ToliError(
             `refusing to push ${project}: ${where} is on ${branch}, a release train's branch; only the train pushes it (--release-train)`,
         );
-    const holder = checkoutHolder(dir, now(), push.ownTask);
+    const holder = checkoutHolder(dir, now(), push.ownTask, ["push"]);
     if (holder !== null)
         throw new ToliError(
             `refusing to push ${project}: ${where} is held (${holder}); its pre-push check would run beside that work. ` +

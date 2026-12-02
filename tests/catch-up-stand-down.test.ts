@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { commitFile, deadPid, livePid, machine, pushRecord, release, runRecord, runs } from "./catch-up-fixture.ts";
+import { commitFile, deadPid, holdRecord, livePid, machine, release, runRecord, runs } from "./catch-up-fixture.ts";
+import { TOLI_BIN } from "./helpers.ts";
 
 // T2276: a catch-up stands down while live work it cannot see as a `bin/toli spawn` run is in the project (a native
 // subagent on an active task, uncommitted changes, commits not on origin that are not its own), or while an open task
@@ -180,12 +181,12 @@ describe("catch-up stands down for live work", () => {
     });
 
     // T4675: a catch-up merged a release into a branch whose `bin/toli push` was mid pre-push hook; the push left no
-    // record while it ran. Its hold record (state/pushes/<pid>.json) holds its checkout until the push ends.
+    // record while it ran. Its hold record (state/checkout-holds/<pid>.json) holds its checkout until the push ends.
     test("a running push from the checkout holds it; once its process is gone the record is dropped", async () => {
         const { box, clone, origin } = machine();
         const push = livePid();
         try {
-            const record = pushRecord(box, push.pid, clone, "nightly");
+            const record = holdRecord(box, "push", push, clone, "nightly");
             release(box, origin, "v1.0.0");
             const held = `nightly: held (bin/toli push pid ${push.pid} of nightly works in it), tried again next scan`;
             expect(box.ok(["catch-up", "scan"])).toContain(held);
@@ -204,10 +205,30 @@ describe("catch-up stands down for live work", () => {
 
     test("a push record whose process is gone holds nothing and is removed", async () => {
         const { box, clone, origin } = machine();
-        const record = pushRecord(box, await deadPid(), clone, "nightly");
+        const record = holdRecord(box, "push", await deadPid(), clone, "nightly");
         release(box, origin, "v1.0.0");
         expect(box.ok(["catch-up", "scan"])).toContain("for nightly");
         expect(existsSync(record)).toBe(false);
+    });
+
+    // T4680: after a killed push the system may hand its pid to another process, which held the checkout until it ended.
+    test("a push record whose pid now belongs to a process started later holds nothing and is removed", async () => {
+        const { box, clone, origin } = machine();
+        const other = livePid();
+        try {
+            const record = holdRecord(
+                box,
+                "push",
+                { pid: other.pid, startedAt: "2020-01-01T00:00:00.000Z" },
+                clone,
+                "nightly",
+            );
+            release(box, origin, "v1.0.0");
+            expect(box.ok(["catch-up", "scan"])).toContain("for nightly");
+            expect(existsSync(record)).toBe(false);
+        } finally {
+            await other.kill();
+        }
     });
 
     test("a running push from another checkout, or of a branch the checkout has left, holds nothing", async () => {
@@ -217,13 +238,28 @@ describe("catch-up stands down for live work", () => {
         const elsewhere = livePid();
         const left = livePid();
         try {
-            pushRecord(box, elsewhere.pid, other, "feature");
-            pushRecord(box, left.pid, clone, "main");
+            holdRecord(box, "push", elsewhere, other, "feature");
+            holdRecord(box, "push", left, clone, "main");
             release(box, origin, "v1.0.0");
             expect(box.ok(["catch-up", "scan"])).toContain("for nightly");
         } finally {
             await elsewhere.kill();
             await left.kill();
         }
+    });
+
+    // T4680: a standalone `bin/toli gate run` tests the checkout's tree for as long as a push's hook does.
+    test("a running gate holds its checkout while its recipe runs, and not after", () => {
+        const { box, origin } = machine();
+        release(box, origin, "v1.0.0");
+        const seen = join(box.root, ".scan");
+        const recipe = `"${process.execPath}" "${TOLI_BIN}" catch-up scan > "${seen}" 2>&1`;
+        box.ok(["gate", "run", "alpha", "--recipe", recipe]);
+        expect(readFileSync(seen, "utf8")).toMatch(
+            /nightly: held \(bin\/toli gate pid \d+ of nightly works in it\), tried again next scan/,
+        );
+        expect(runs(box)).toEqual([]);
+        expect(readdirSync(join(box.root, "state", "checkout-holds"))).toEqual([]);
+        expect(box.ok(["catch-up", "scan"])).toContain("for nightly");
     });
 });

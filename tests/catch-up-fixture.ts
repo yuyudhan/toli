@@ -61,20 +61,34 @@ export function runs(box: Sandbox): RunRecord[] {
         .filter((run) => run.id !== BLOCKER);
 }
 
-/** A running `bin/toli push`'s hold record (src/forge/push-hold.ts) of checkout `dir` on `branch`, under `pid`. */
-export function pushRecord(box: Sandbox, pid: number, dir: string, branch: string | null): string {
-    const holds = join(box.root, "state", "pushes");
+/** A process standing in for a running push or gate: its pid and when it started. */
+export type HoldProcess = { pid: number; startedAt: string };
+
+/**
+ * A running `bin/toli push` or gate runner's hold record (src/forge/checkout-hold.ts) of checkout `dir` on `branch`,
+ * by process `holder`.
+ */
+export function holdRecord(
+    box: Sandbox,
+    kind: "push" | "gate",
+    holder: HoldProcess,
+    dir: string,
+    branch: string | null,
+): string {
+    const holds = join(box.root, "state", "checkout-holds");
     mkdirSync(holds, { recursive: true });
-    const file = join(holds, `${pid}.json`);
-    writeFileSync(file, JSON.stringify({ pid, project: "alpha", dir, branch, startedAt: "2026-11-20T08:00:00.000Z" }));
+    const file = join(holds, `${holder.pid}.json`);
+    const { pid, startedAt } = holder;
+    writeFileSync(file, JSON.stringify({ kind, pid, project: "alpha", dir, branch, startedAt }));
     return file;
 }
 
-/** A live process standing in for a running push, killed by the caller. */
-export function livePid(): { pid: number; kill: () => Promise<void> } {
+/** A live process standing in for a running push or gate, killed by the caller. */
+export function livePid(): HoldProcess & { kill: () => Promise<void> } {
     const child = Bun.spawn(["sleep", "300"]);
     return {
         pid: child.pid,
+        startedAt: new Date().toISOString(),
         kill: async () => {
             child.kill();
             await child.exited;
@@ -82,11 +96,12 @@ export function livePid(): { pid: number; kill: () => Promise<void> } {
     };
 }
 
-/** The pid of a process that has exited. */
-export async function deadPid(): Promise<number> {
+/** A process that has exited. */
+export async function deadPid(): Promise<HoldProcess> {
+    const startedAt = new Date().toISOString();
     const child = Bun.spawn(["true"]);
     await child.exited;
-    return child.pid;
+    return { pid: child.pid, startedAt };
 }
 
 /** The `TOLI_RUN_ID` env of the catch-up run for release `tag`: `catch-up merge` run as that jawan. */

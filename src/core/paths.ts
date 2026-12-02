@@ -258,8 +258,8 @@ export const paths = {
     batteryAlert: () => join(repoRoot(), "state", "battery-alert.json"),
     /** One flock'd file per heavy-build slot, `<n>.lock` (src/fleet/build-slots.ts). */
     buildSlotsDir: () => join(repoRoot(), "state", "build-slots"),
-    /** One record per running `bin/toli push`, `<pid>.json`: the checkout it holds while it runs (src/forge/push-hold.ts). */
-    pushHoldsDir: () => join(repoRoot(), "state", "pushes"),
+    /** One record per running `bin/toli push` or gate runner, `<pid>.json`: the checkout it holds (src/forge/checkout-hold.ts). */
+    checkoutHoldsDir: () => join(repoRoot(), "state", "checkout-holds"),
     /** The cargo shim jawans get first on PATH; it routes heavy cargo commands through a build slot. */
     buildShimsDir: () => join(repoRoot(), "bin", "shims"),
     /** One JSON line per build let outside the clones by TOLI_BUILD_PLACE_OVERRIDE (src/fleet/build-place.ts). */

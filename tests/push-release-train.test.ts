@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { livePid, pushRecord } from "./catch-up-fixture.ts";
+import { holdRecord, livePid } from "./catch-up-fixture.ts";
 import { type Sandbox, sandbox, TOLI_BIN, withProject } from "./helpers.ts";
 
 const TRAIN = "j-20261122-080000-cccc";
@@ -223,7 +223,7 @@ describe("push guards for release trains", () => {
         // in its hook, and gives up after 30 s, instead of pushing again.
         writeFileSync(
             join(clone, ".git", "hooks", "pre-push"),
-            `#!/bin/sh\n[ -n "$SECOND_PUSH" ] && exit 1\ncat "${box.root}"/state/pushes/*.json > "${held}"\n` +
+            `#!/bin/sh\n[ -n "$SECOND_PUSH" ] && exit 1\ncat "${box.root}"/state/checkout-holds/*.json > "${held}"\n` +
                 `SECOND_PUSH=1 perl -e 'alarm 30; exec @ARGV' "${process.execPath}" "${TOLI_BIN}" push alpha ` +
                 `> "${second}" 2>&1\nexit 1\n`,
             { mode: 0o755 },
@@ -231,18 +231,18 @@ describe("push guards for release trains", () => {
         const first = box.toli(["push", "alpha"]);
         expect(first.code).not.toBe(0);
         const hold = JSON.parse(readFileSync(held, "utf8")) as { pid: number; dir: string; branch: string };
-        expect(hold).toMatchObject({ dir: clone, branch: "nightly" });
+        expect(hold).toMatchObject({ kind: "push", dir: clone, branch: "nightly" });
         expect(readFileSync(second, "utf8")).toContain(
             `refusing to push alpha: projects/alpha is held (bin/toli push pid ${hold.pid} of nightly works in it)`,
         );
-        expect(readdirSync(join(box.root, "state", "pushes"))).toEqual([]);
+        expect(readdirSync(join(box.root, "state", "checkout-holds"))).toEqual([]);
     });
 
     test("a push record of a live process holds the checkout; a gone one's does not", async () => {
         const { box, clone, origin } = machine("nightly");
         const other = livePid();
         try {
-            pushRecord(box, other.pid, clone, "nightly");
+            holdRecord(box, "push", other, clone, "nightly");
             const refused = box.toli(["push", "alpha"]);
             expect(refused.code).not.toBe(0);
             expect(refused.stderr).toContain(
@@ -253,5 +253,17 @@ describe("push guards for release trains", () => {
             await other.kill();
         }
         expect(box.ok(["push", "alpha"])).toContain("push log:");
+    });
+
+    // T4680: a gate tests the tree a push may attach to (`push --gate`); only a merge or switch must wait for it.
+    test("a running gate's record never refuses a push of its checkout", async () => {
+        const { box, clone } = machine("nightly");
+        const gate = livePid();
+        try {
+            holdRecord(box, "gate", gate, clone, "nightly");
+            expect(box.ok(["push", "alpha"])).toContain("push log:");
+        } finally {
+            await gate.kill();
+        }
     });
 });

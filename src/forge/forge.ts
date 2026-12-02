@@ -12,11 +12,11 @@ import { type Forge, findProject, type Project } from "../projects/projects.ts";
 import { workDir } from "../projects/workspace.ts";
 import { appendPush, type PushAttribution, pushAttribution, pushLine } from "../records/push-log.ts";
 import { BitbucketClient, bitbucketCredentials, bitbucketCredentialsHelp } from "./bitbucket.ts";
+import { holdCheckout } from "./checkout-hold.ts";
 import { type ForgeClient, GhClient, GlabClient } from "./cli.ts";
 import { parseGateWait } from "./gate.ts";
 import { pushGates, slotFreePushSha } from "./gate-hook.ts";
 import { requirePushAuthority, requirePushCheckout, requireTaskHead, workBranch } from "./push-checkout.ts";
-import { holdCheckout } from "./push-hold.ts";
 import { namedCommit, pushCommit } from "./push-sha.ts";
 import { pushTag } from "./push-tag.ts";
 
@@ -261,8 +261,8 @@ export async function pushCommand(argv: string[]): Promise<void> {
     requirePushAuthority(project, attribution.word);
     requirePushHooks(project, dir, args.bool("no-hooks-ok"));
     const gates = { extra: args.str("gate"), waitMinutes: parseGateWait(args.str("gate-wait")) };
-    // From here a hook or gate tests `dir`'s tree: the push holds it until it ends (T4675, src/forge/push-hold.ts).
-    await holdCheckout(project, dir, () => {
+    // From here a hook or gate tests `dir`'s tree: the push holds it until it ends (T4675, src/forge/checkout-hold.ts).
+    await holdCheckout("push", project, dir, () => {
         if (tag !== undefined) return pushTag(project, dir, tag, attribution);
         if (commit !== null) return pushCommit(project, dir, commit, gates, attribution);
         return pushBranch(project, dir, branch, gates, attribution);

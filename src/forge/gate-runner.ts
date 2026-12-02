@@ -9,6 +9,7 @@ import { now, ToliError } from "../core/util.ts";
 import { launchInScope, scopeFailedWarning } from "../fleet/build-slots.ts";
 import { withCheckSlot } from "../fleet/check-slot.ts";
 import type { Argv } from "../jawans/scope.ts";
+import { holdCheckout } from "./checkout-hold.ts";
 import { changesText, checkoutChanges } from "./gate.ts";
 import { callerSlot, watchCallers } from "./gate-caller.ts";
 import {
@@ -89,11 +90,17 @@ function recordNeverRan(file: string, reason: string): void {
  * whichever process started it. While it waits in line, a caller that runs inside a slot and attached to it lends it
  * that slot (`callerSlot`, T2948): the caller only waits on the gate, so the gate runs there instead of waiting behind
  * it. A recipe whose scope systemd-run could not make never ran: it runs once more without the scope, after one
- * warning line.
+ * warning line. The runner holds the gate's checkout from start to end (`holdCheckout`, T4680): a release catch-up
+ * never merges into the tree it tests.
  */
 export async function runGateProcess(file: string): Promise<void> {
     const record = readRecord(file);
     if (record === null) throw new ToliError(`gate record ${file} is gone`);
+    await holdCheckout("gate", record.project, record.dir, () => runRecipe(file, record));
+}
+
+/** runGateProcess's run of `record`'s recipe, from the gate record `file`. */
+async function runRecipe(file: string, record: GateRecord): Promise<void> {
     // A closed terminal or dropped ssh session never stops a gate by itself; silence or SIGTERM/SIGINT does.
     process.on("SIGHUP", () => {});
     const callersGone = new AbortController();

@@ -8,7 +8,7 @@ import { join, relative } from "node:path";
 import { currentBranch, git, resolveSha } from "../core/git.ts";
 import { paths } from "../core/paths.ts";
 import { now } from "../core/util.ts";
-import { pushHolder } from "../forge/push-hold.ts";
+import { HOLD_KINDS, type HoldKind, runningHolder } from "../forge/checkout-hold.ts";
 import { activeRuns } from "../jawans/runs.ts";
 import { namesTag, tagOwner } from "../jawans/tag-owner.ts";
 import { agentRecordedAt, liveSubagent, workingSubagent } from "../records/agents.ts";
@@ -21,12 +21,17 @@ import { samePath } from "./workspace.ts";
 import { LIVE } from "./workspace-toggle.ts";
 
 /**
- * Who holds checkout `dir`, or null: a jawan working in it (`jawanHolder`), or a running `bin/toli push` whose
- * pre-push hook or gate tests its tree (`pushHolder`, never the calling push; T4675). The catch-up and `bin/toli push`
- * (src/forge/forge.ts) both read it.
+ * Who holds checkout `dir`, or null: a jawan working in it (`jawanHolder`), or a running `bin/toli push` or gate runner
+ * of one of `holds` whose pre-push hook or recipe tests its tree (`runningHolder`, never the calling process; T4675,
+ * T4680). The catch-up and `bin/toli push` (src/forge/forge.ts) both read it.
  */
-export function checkoutHolder(dir: string, at: Date = now(), ownTask: string | null = null): string | null {
-    return jawanHolder(dir, at, ownTask) ?? pushHolder(dir);
+export function checkoutHolder(
+    dir: string,
+    at: Date = now(),
+    ownTask: string | null = null,
+    holds: readonly HoldKind[] = HOLD_KINDS,
+): string | null {
+    return jawanHolder(dir, at, ownTask) ?? runningHolder(dir, holds);
 }
 
 /**
