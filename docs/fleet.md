@@ -217,7 +217,9 @@ instead ([disk.md](disk.md)):
 subagents (active tasks recorded with `task start --agent <id>`; a scout, reviewer or verifier recorded on no task
 takes no slot, its heavy work waits for a heavy-build slot instead; [harnesses.md](harnesses.md)): with that many
 running, a new spawn (or an automatic continuation) is queued and starts when one ends (`--now` overrides), and
-`resources`, `fleet queues` and the digest say `jawans at cap N/N (...): queue instead`. `capacity.autoResume`
+`resources`, `fleet queues` and the digest say `jawans at cap N/N (...): queue instead`; `resources` and `fleet status`
+count native subagents in `runs N/M` too, so a lead running every jawan as a subagent reads unavailable at its cap
+(`N of N runs active (k native subagents)`), never idle with `runs 0/N`. `capacity.autoResume`
 (default 3) is how many times a chain of runs that stalled (no progress for `capacity.stallMinutes`, default 30) or
 used an explicit `--max-time` without a report is resumed in the same session
 ([harnesses.md](harnesses.md#jawans-on-any-harness-bintoli-spawn)). Apart from that spawn queue, the build slots

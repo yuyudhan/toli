@@ -117,7 +117,7 @@ describe("availability thresholds", () => {
         cargoJobs: 9,
         buildSlots: 1,
     };
-    const atLimits = { cpus: 10, load1: 8, memAvailableMB: 2048, diskFreeGB: 5, activeRuns: 1 };
+    const atLimits = { cpus: 10, load1: 8, memAvailableMB: 2048, diskFreeGB: 5, activeRuns: 1, subagents: 0 };
 
     test("every value exactly at its threshold is still available", () => {
         expect(availabilityReasons(atLimits, capacity)).toEqual([]);
@@ -137,7 +137,7 @@ describe("availability thresholds", () => {
 
     test("all breaches are reported together", () => {
         const reasons = availabilityReasons(
-            { cpus: 10, load1: 9, memAvailableMB: 100, diskFreeGB: 1, activeRuns: 3 },
+            { cpus: 10, load1: 9, memAvailableMB: 100, diskFreeGB: 1, activeRuns: 3, subagents: 0 },
             capacity,
         );
         expect(reasons).toEqual([
@@ -155,6 +155,16 @@ describe("availability thresholds", () => {
             "memory 2047 MB available, under 2048 MB",
             "4 of 2 runs active",
         ]);
+    });
+
+    test("native subagent jawans fill jawan slots like spawn runs: a lead running only subagents is full at its cap", () => {
+        expect(availabilityReasons({ ...atLimits, activeRuns: 0, subagents: 2 }, capacity)).toEqual([
+            "2 of 2 runs active (2 native subagents)",
+        ]);
+        expect(startReasons({ ...atLimits, activeRuns: 1, subagents: 1 }, capacity)).toEqual([
+            "2 of 2 runs active (1 native subagent)",
+        ]);
+        expect(startReasons({ ...atLimits, activeRuns: 0, subagents: 1 }, capacity)).toEqual([]);
     });
 
     test("default maxRuns is a quarter of the cpus, never below one; configured values win", () => {

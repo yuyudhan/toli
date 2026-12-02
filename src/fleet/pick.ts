@@ -33,7 +33,8 @@ function resourcesText(r: Resources): string {
         `load ${r.load1}/${r.cpus} cpus`,
         `mem ${r.memAvailableMB}/${r.memTotalMB} MB free`,
         `disk ${r.diskFreeGB} GB free`,
-        `runs ${r.activeRuns}/${r.maxRuns}`,
+        // Native subagent jawans hold run slots without a run record: counted here as the availability reasons count them.
+        `runs ${r.activeRuns + (r.queue?.subagents ?? 0)}/${r.maxRuns}`,
         ...(r.buildSlots === undefined ? [] : [`builds ${r.buildSlotsBusy ?? 0}/${r.buildSlots}`]),
         ...(r.buildsOutsideSlots ?? []).map((build) => `build outside the slots: ${outsideBuildText(build)}`),
         `projects ${r.projects.length === 0 ? "none" : r.projects.join(",")}`,

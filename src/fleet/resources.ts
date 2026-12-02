@@ -6,12 +6,13 @@ import { type CapacityConfig, loadMachine, type Machine } from "../core/config.t
 import { isGitRepo } from "../core/git.ts";
 import { paths } from "../core/paths.ts";
 import { now, out, pidAlive, platform, printJson, readJson, run, ToliError, writeJsonAtomic } from "../core/util.ts";
-import { type ModelTotal, modelTotalsToday } from "../jawans/runs.ts";
+import { listRuns, type ModelTotal, modelTotalsToday } from "../jawans/runs.ts";
 import { loadProjects } from "../projects/projects.ts";
+import { loadBacklog } from "../records/backlog.ts";
 import { buildsOutsideSlots, busyBuildSlots } from "./build-queue.ts";
 import type { OutsideBuild } from "./outside-builds.ts";
 import { availabilityLine } from "./pick.ts";
-import { localQueue, type Queue } from "./queue.ts";
+import { localQueue, type Queue, subagentJawans } from "./queue.ts";
 
 /** The machine's load thresholds (capacityFor); every other CapacityConfig key has a reader of its own. */
 export type Capacity = Required<
@@ -259,7 +260,10 @@ export function capacityFor(machine: Machine, cpuCount: number): Capacity {
     };
 }
 
-export type Measured = Pick<Resources, "cpus" | "load1" | "memAvailableMB" | "diskFreeGB" | "activeRuns">;
+/** `subagents`: native subagent jawans (queue.ts subagentJawans), which hold run slots but no run record. */
+export type Measured = Pick<Resources, "cpus" | "load1" | "memAvailableMB" | "diskFreeGB" | "activeRuns"> & {
+    subagents: number;
+};
 
 /**
  * One reason per breached threshold; a value exactly at its threshold is not a breach (runs: the limit is full). Free
@@ -274,17 +278,22 @@ export function availabilityReasons(measured: Measured, capacity: Capacity): str
 }
 
 /**
- * The thresholds that stop a run from starting even on a machine picked by name: full run slots or free memory under
- * the floor. Load alone does not, since it swings with the builds already running.
+ * The thresholds that stop a run from starting even on a machine picked by name: full run slots (run records plus
+ * native subagent jawans, as src/jawans/launch.ts busySlots counts) or free memory under the floor. Load alone does
+ * not, since it swings with the builds already running.
  */
-export function startReasons(measured: Pick<Measured, "memAvailableMB" | "activeRuns">, capacity: Capacity): string[] {
+export function startReasons(
+    measured: Pick<Measured, "memAvailableMB" | "activeRuns" | "subagents">,
+    capacity: Capacity,
+): string[] {
     const reasons: string[] = [];
     if (measured.memAvailableMB < capacity.minMemAvailableMB) {
         reasons.push(`memory ${measured.memAvailableMB} MB available, under ${capacity.minMemAvailableMB} MB`);
     }
-    if (measured.activeRuns >= capacity.maxRuns)
-        reasons.push(`${measured.activeRuns} of ${capacity.maxRuns} runs active`);
-    return reasons;
+    const { activeRuns, subagents } = measured;
+    if (activeRuns + subagents < capacity.maxRuns) return reasons;
+    const native = subagents === 0 ? "" : ` (${subagents} native subagent${subagents === 1 ? "" : "s"})`;
+    return [...reasons, `${activeRuns + subagents} of ${capacity.maxRuns} runs active${native}`];
 }
 
 /** Why this machine must not start another run now (see startReasons); empty when it may. */
@@ -292,7 +301,8 @@ export function localStartRefusal(): string[] {
     const capacity = capacityFor(loadMachine(), Math.max(1, cpus().length));
     const memory = measureMemory();
     if (typeof memory === "string") return [`memory unknown: ${memory}`];
-    return startReasons({ memAvailableMB: memory.availableMB, activeRuns: countActiveRuns() }, capacity);
+    const subagents = subagentJawans(loadBacklog().tasks, listRuns());
+    return startReasons({ memAvailableMB: memory.availableMB, activeRuns: countActiveRuns(), subagents }, capacity);
 }
 
 const round2 = (value: number): number => Math.round(value * 100) / 100;
@@ -306,7 +316,8 @@ export function localResources(): Resources {
     const memory = measureMemory();
     const disk = measureDisk(paths.root());
     const outside = buildsOutsideSlots();
-    const measured: Measured = {
+    const queue = localQueue();
+    const snapshot: Omit<Measured, "subagents"> = {
         cpus: cpuCount,
         load1: round2(load1),
         memAvailableMB: typeof memory === "string" ? 0 : memory.availableMB,
@@ -315,13 +326,13 @@ export function localResources(): Resources {
     };
     const reasons = [
         ...(typeof memory === "string" ? [`memory unknown: ${memory}`] : []),
-        ...availabilityReasons(measured, capacity),
+        ...availabilityReasons({ ...snapshot, subagents: queue.subagents ?? 0 }, capacity),
     ];
     const projects = loadProjects();
     return {
         machine: machine.name,
         platform: platform(),
-        ...measured,
+        ...snapshot,
         load5: round2(load5),
         memTotalMB: typeof memory === "string" ? 0 : memory.totalMB,
         maxRuns: capacity.maxRuns,
@@ -334,7 +345,7 @@ export function localResources(): Resources {
         reasons,
         at: now().toISOString(),
         models: modelTotalsToday(),
-        queue: localQueue(),
+        queue,
         verifyOnly: projects.filter((project) => project.role === "verify-only").map((project) => project.name),
     };
 }
