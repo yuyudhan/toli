@@ -19,7 +19,8 @@ export type JobResult = {
 
 const STAMP_LENGTH = stamp(new Date(0)).length;
 
-export function listResults(): JobResult[] {
+/** Every job result, oldest first; with `after`, only those stamped above it, and older files are never opened (T4619). */
+export function listResults(after = ""): JobResult[] {
     const base = paths.jobResultsDir();
     if (!existsSync(base)) return [];
     const acked = ackedThrough("jobs");
@@ -28,8 +29,9 @@ export function listResults(): JobResult[] {
         const dir = join(base, job);
         if (!statSync(dir).isDirectory()) continue;
         for (const file of readdirSync(dir).filter((entry) => entry.endsWith(".md"))) {
-            const path = join(dir, file);
             const resultStamp = file.slice(0, STAMP_LENGTH);
+            if (resultStamp <= after) continue;
+            const path = join(dir, file);
             const text = readFileSync(path, "utf8");
             const status = /^- status: (\S+)$/m.exec(text)?.[1] ?? "unknown";
             const quiet = /^- quiet: yes$/m.test(text);

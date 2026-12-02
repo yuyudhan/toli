@@ -62,9 +62,9 @@ function readBody(path: string): string {
 export function takeWake(reader: WakeReader = "session"): WakeItem[] {
     return withLock(paths.lock("wake"), () => {
         const inboxFloor = floor("inbox", reader);
-        const inbox = listInbox().filter((item) => item.stamp > inboxFloor);
+        const inbox = listInbox(inboxFloor);
         const jobsFloor = floor("jobs", reader);
-        const jobs = listResults().filter((result) => !result.quiet && result.stamp > jobsFloor);
+        const jobs = listResults(jobsFloor).filter((result) => !result.quiet);
         const lastInbox = inbox.at(-1);
         if (lastInbox) ackThrough(DELIVERED[reader].inbox, lastInbox.stamp);
         const lastJob = jobs.at(-1);

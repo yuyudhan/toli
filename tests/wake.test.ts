@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Sandbox, sandbox } from "./helpers.ts";
 
@@ -56,6 +56,23 @@ describe("wake", () => {
 
         deliver(box, "later", "2026-03-04T10:02:00Z");
         expect(wake(box).items.map((item) => item.title)).toEqual(["m2: later"]);
+    });
+
+    test("reads only items above the delivered marks: files already taken are never opened again (T4619)", () => {
+        const box = fullWakes();
+        deliver(box, "old", "2026-03-04T10:00:00Z", "old body");
+        finishJob(box, "2026-03-04T10:01:00Z", "old job");
+        const taken = JSON.parse(box.ok(["wake", "--json"])) as { items: { path: string }[] };
+        // A file a wake already delivered is not read again: an unreadable one proves it is never opened.
+        for (const item of taken.items) chmodSync(item.path, 0o000);
+        deliver(box, "new", "2026-03-04T10:02:00Z", "new body");
+        runJob(box, "2026-03-04T10:03:00Z", "new job");
+        const next = wake(box);
+        expect(next.items.map((item) => [item.title, item.body.includes("new")])).toEqual([
+            ["m2: new", true],
+            ["job nightly (ok)", true],
+        ]);
+        for (const item of taken.items) chmodSync(item.path, 0o600);
     });
 
     test("delivery does not acknowledge: the digest still lists items until ack", () => {

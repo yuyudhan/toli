@@ -25,7 +25,8 @@
 //     pushes them into the chat: a new turn when idle, an aside when busy, so a lead blocked in `wait` on its
 //     own jobs or subagents reads it at once instead of when the run ends (src/harness/wake-delivery.ts);
 //   - a failing bin/toli (e.g. a broken checkout) is reported once per distinct
-//     error with a pointer to `bin/toli doctor` (src/harness/cli-health.ts); the tick
+//     error with a pointer to `bin/toli doctor`, one killed at CLI_TIMEOUT_MS as
+//     timed out instead (src/harness/cli-health.ts); the tick
 //     keeps retrying quietly, re-registers the session every tick (so a record
 //     lost while this session runs comes back), and
 //     recovers silently once the CLI works again;
@@ -46,7 +47,7 @@
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CliHealth } from "../../src/harness/cli-health.ts";
+import { CliHealth, CliTimeoutError } from "../../src/harness/cli-health.ts";
 import { LeadActivityTracker } from "../../src/harness/lead-activity.ts";
 import { guardDecision, isBrief, jawanEnv, ompAction } from "../../src/harness/lead-guard.ts";
 import { registerToolRedaction, type ToolResultEvent } from "../../src/harness/tool-redact.ts";
@@ -106,8 +107,14 @@ function runToli(args: string[]): Promise<string> {
     const { promise, resolve: resolvePromise, reject: rejectPromise } = Promise.withResolvers<string>();
     execFile(TOLI_BIN, args, { cwd: REPO_ROOT, timeout: CLI_TIMEOUT_MS }, (error, stdout, stderr) => {
         if (error) {
+            const command = `bin/toli ${args.join(" ")}`;
+            // execFile kills the child at the timeout and marks the error `killed`: a slow CLI, not a broken one.
+            if (error.killed) {
+                rejectPromise(new CliTimeoutError(command, CLI_TIMEOUT_MS));
+                return;
+            }
             const detail = stderr.trim() || error.message;
-            rejectPromise(new Error(`bin/toli ${args.join(" ")}: ${detail}`));
+            rejectPromise(new Error(`${command}: ${detail}`));
             return;
         }
         resolvePromise(stdout);

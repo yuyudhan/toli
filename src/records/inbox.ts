@@ -28,22 +28,26 @@ function itemIdentity(dir: string, file: string): { stamp: string; from: string 
     return { stamp: stamp(new Date(statSync(join(dir, file)).mtimeMs)), from: UNKNOWN_SENDER };
 }
 
-export function listInbox(): InboxItem[] {
+/**
+ * The inbox items, oldest first; with `after`, only those stamped above it. A file at or below `after` is never opened:
+ * the inbox keeps every message ever received, and the wake (a minute tick) must not read them all (T4619).
+ */
+export function listInbox(after = ""): InboxItem[] {
     const dir = paths.inboxDir();
     if (!existsSync(dir)) return [];
     const acked = ackedThrough("inbox");
     return readdirSync(dir)
         .filter((file) => file.endsWith(".md"))
-        .map((file) => {
-            const { stamp: itemStamp, from } = itemIdentity(dir, file);
+        .map((file) => ({ file, ...itemIdentity(dir, file) }))
+        .filter((item) => item.stamp > after)
+        .map(({ file, stamp: itemStamp, from }) => {
             const path = join(dir, file);
-            const firstLine = readFileSync(path, "utf8").split("\n", 1)[0] ?? "";
             return {
                 file,
                 path,
                 stamp: itemStamp,
                 from,
-                title: firstLine.replace(/^#\s*/, ""),
+                title: (readFileSync(path, "utf8").split("\n", 1)[0] ?? "").replace(/^#\s*/, ""),
                 unseen: itemStamp > acked,
             };
         })

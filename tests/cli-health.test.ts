@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { CliHealth } from "../src/harness/cli-health.ts";
+import { CliHealth, CliTimeoutError } from "../src/harness/cli-health.ts";
 
 const BROKEN = new Error(
     "bin/toli job due --json: 1 | import { perTask } from './projects.ts';\n" +
@@ -41,5 +41,13 @@ describe("CliHealth: the extension tick reports a broken CLI once per distinct e
 
     test("an empty error still yields a notice", () => {
         expect(new CliHealth().failed(new Error(""))).toContain("toli CLI is failing: unknown error");
+    });
+
+    test("a timed-out command says it timed out, not that the CLI is failing", () => {
+        const health = new CliHealth();
+        const notice = health.failed(new CliTimeoutError("bin/toli wake --json --pid 7", 20_000));
+        expect(notice).toContain("toli CLI timed out: bin/toli wake --json --pid 7 did not finish within 20 s");
+        expect(notice).not.toContain("failing");
+        expect(health.failed(new CliTimeoutError("bin/toli wake --json --pid 7", 20_000))).toBeNull();
     });
 });
