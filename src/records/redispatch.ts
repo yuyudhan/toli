@@ -1,13 +1,20 @@
 // Re-dispatching a task whose jawan stopped for good (docs/fleet.md "Oversight"): a reboot, an OOM killer or a dead
 // lead session ends a jawan without a report, and its task stays active with no live run until a lead acts. The tick
-// re-dispatches such a task once, with the same brief and the answers recorded since: a spawn run is continued (its
-// omp session resumed, src/jawans/continue.ts), a native subagent that died with its lead session gets a spawn run of
-// the task's brief. A task whose re-dispatched jawan dies too is held with a question, never re-dispatched again. On a
-// machine with no agent activity for oversight.idleMachineMinutes (src/records/idle-machine.ts), a subagent that
-// stopped reporting counts as dead too. A run stopped on a rate/usage limit is resumed after a back-off (30 minutes,
-// doubling per limit stop in a row, at most 4 hours), as often as it takes, never held. A run that ended on its own
-// (done, failed on its harness, killed by `run kill`) stays with the lead, as before, and so does a task answered after
-// its jawan stopped: the answer woke its lead, so toli never raises the same hold again over it (T899).
+// re-dispatches such a task once the stale minutes (oversight.staleTaskMinutes, 15) have passed, with the same brief and
+// the answers recorded since: a spawn run is continued (its omp session resumed, src/jawans/continue.ts), a native
+// subagent that died with its lead session, or ended while its task stayed active, gets a spawn run of the task's
+// brief. A native subagent's end carries no outcome: one that finished closes, holds or hands over its task (a verifier
+// run, `task wait`) before the stale minutes are up, so one whose task is still active then died on its harness (an
+// auth broker or provider failure mid-run) and is re-dispatched like a dead run (T4282: a release rail's subagent sat
+// dead for hours while its stale wake waited on a lead that could not act). A task whose re-dispatched jawan dies again
+// within REDISPATCH_AGAIN_MINUTES is held with a question, never re-dispatched again; a jawan that worked longer than
+// that before it died (a long-lived rail between reboots), or a jawan the lead started after toli's re-dispatch, is a
+// fresh death and is re-dispatched again. On a machine with no agent activity for oversight.idleMachineMinutes
+// (src/records/idle-machine.ts), a subagent that stopped reporting counts as dead too. A run stopped on a rate/usage
+// limit is resumed after a back-off (30 minutes, doubling per limit stop in a row, at most 4 hours), as often as it
+// takes, never held. A spawn run that ended on its own (done, failed on its harness, killed by `run kill`) stays with
+// the lead, as before, and so does a task answered after its jawan stopped: the answer woke its lead, so toli never
+// raises the same hold again over it (T899).
 import { join } from "node:path";
 import { paths } from "../core/paths.ts";
 import { now, readJson, withLock, writeJsonAtomic } from "../core/util.ts";
@@ -17,6 +24,7 @@ import { continueRun } from "../jawans/continue.ts";
 import { diedWithoutOutcome, LIMIT_STOP } from "../jawans/death.ts";
 import { type JawanRun, listRuns } from "../jawans/runs.ts";
 import { spawnJawan } from "../jawans/spawn.ts";
+import { agentReportFile } from "./agents.ts";
 import { loadBacklog, type Task, updateTask } from "./backlog.ts";
 import { watchIdleMachine } from "./idle-machine.ts";
 import { briefPath, findStaleTasks, latestOfChain, type StaleAnswer, type StaleTask } from "./stale.ts";
@@ -31,7 +39,12 @@ type RedispatchState = { tasks: Record<string, Redispatched> };
  */
 type Death = { how: string; run: JawanRun | null; backoffMinutes?: number };
 
-const STARTED_BY = "toli, once, because the run died (a second death holds the task)";
+/**
+ * A re-dispatched jawan that dies within this many minutes of its re-dispatch holds the task (a death loop); one that
+ * worked longer is a fresh death, re-dispatched again.
+ */
+const REDISPATCH_AGAIN_MINUTES = 60;
+const STARTED_BY = `toli, once, because the run died (dying again within ${REDISPATCH_AGAIN_MINUTES} minutes holds the task)`;
 /** The first back-off after a rate/usage-limit stop, and the most it doubles to. */
 const LIMIT_BACKOFF_MINUTES = 30;
 const LIMIT_BACKOFF_MAX_MINUTES = 240;
@@ -59,6 +72,12 @@ function deathOf(task: StaleTask, runs: JawanRun[], at: Date, idleMinutes: numbe
             how: `its agent ${task.agent ?? "?"} stopped reporting, and this machine shows no agent activity for ${idleMinutes} min`,
             run: null,
         };
+    // A native subagent's own end report is what shows it ended (a remote run's record shows a remote end).
+    if (task.reason === "ended" && task.agent !== null && task.evidence === agentReportFile(task.agent))
+        return {
+            how: `its agent ${task.agent} ended at ${task.endedAt ?? "?"} while its task stayed active`,
+            run: null,
+        };
     if (task.reason !== "ended" || task.agent === null || !task.agent.startsWith("j-")) return null;
     const named = runs.find((run) => run.id === task.agent);
     if (named === undefined) return null;
@@ -69,6 +88,20 @@ function deathOf(task: StaleTask, runs: JawanRun[], at: Date, idleMinutes: numbe
     const backoffMinutes = limitBackoff(run, runs);
     if (at.getTime() - Date.parse(run.endedAt) < backoffMinutes * 60_000) return null;
     return { how: LIMIT_STOP, run, backoffMinutes };
+}
+
+/**
+ * Whether `task`'s death is toli's re-dispatch `before` dying again within REDISPATCH_AGAIN_MINUTES of it: a death loop,
+ * held. A jawan the lead started since, or toli's run once it worked longer than that, died a fresh death.
+ */
+function diesAgain(before: Redispatched, task: StaleTask, death: Death, runs: JawanRun[], at: Date): boolean {
+    const toliRun = runs.find((run) => run.id === before.run);
+    const ours =
+        task.agent === before.run ||
+        (death.run !== null && toliRun !== undefined && latestOfChain(toliRun, runs).id === death.run.id);
+    if (!ours) return false;
+    const endedMs = task.endedAt === null ? at.getTime() : Date.parse(task.endedAt);
+    return endedMs - Date.parse(before.at) < REDISPATCH_AGAIN_MINUTES * 60_000;
 }
 
 /** The answers recorded since the jawan died, as lines for its successor. */
@@ -137,12 +170,12 @@ function hold(id: string, question: string): void {
 
 /**
  * The tick's re-dispatch: every stale active task among `tasks` (this machine's backlog) whose jawan died is
- * re-dispatched once; one whose re-dispatch died too, or could not start, is held. A rate/usage-limit stop is resumed
- * once its back-off is over, every time. On a machine with waiting work and no agent activity for
- * oversight.idleMachineMinutes (watchIdleMachine, which also alerts when no lead session lives) a subagent that
- * stopped reporting is dead too. Nothing is re-dispatched on a machine marked full or whose jawans run only as the
- * interactive Sardar's subagents (`lead.dispatch` "subagents"); those tasks stay with the lead through the stale-task
- * wake. Returns the log lines.
+ * re-dispatched; one whose re-dispatch died again within REDISPATCH_AGAIN_MINUTES (diesAgain), or could not start, is
+ * held. A rate/usage-limit stop is resumed once its back-off is over, every time. On a machine with waiting work and
+ * no agent activity for oversight.idleMachineMinutes (watchIdleMachine, which also alerts when no lead session lives)
+ * a subagent that stopped reporting is dead too. Nothing is re-dispatched on a machine marked full or whose jawans run
+ * only as the interactive Sardar's subagents (`lead.dispatch` "subagents"); those tasks stay with the lead through
+ * the stale-task wake. Returns the log lines.
  */
 export function redispatchDeadRuns(tasks: Task[], at: Date = now()): string[] {
     const idle = watchIdleMachine(tasks, at);
@@ -187,7 +220,7 @@ export function redispatchDeadRuns(tasks: Task[], at: Date = now()): string[] {
                 continue;
             }
             const before = kept[task.id];
-            if (before !== undefined) {
+            if (before !== undefined && diesAgain(before, task, death, runs, at)) {
                 hold(
                     task.id,
                     `${task.id}'s jawan ${death.how}, after toli had re-dispatched it once (${before.from} -> ${before.run}): re-dispatch it again (bin/toli spawn --task ${task.id} --brief <file>), finish it by hand, or drop it?`,

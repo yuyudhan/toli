@@ -368,7 +368,7 @@ export function taskCommand(argv: string[]): Promise<void> | undefined {
             break;
         default:
             throw new ToliError(
-                "usage: toli task add|list|start|wait|done|hold|answer|drop|note|pin|unpin|link|escalate|show",
+                "usage: toli task add|list|start|wait|done|hold|answer|drop|note|pin|unpin|link|escalate|show|alive",
             );
     }
 }

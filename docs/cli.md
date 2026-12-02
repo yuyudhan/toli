@@ -116,6 +116,7 @@ the reason on stderr, 2 an unknown command or, for `pick`, no machine reachable 
     task start <id> [--agent <id>] [--reopen] | done <id> [--report <path>] [--commit <sha>] [--note "..."]
     task wait <id> --on "<what it waits on>"   (a held task stays held; "slot ..." when only a free slot here: it is queue)
     task pin <id> [--reason "..."] | unpin <id> | defer <id> --until <date|30m|2h> [--reason "..."]
+    task alive <id> [--json]   (exit 0 while a live jawan works on it, 1 when none does: for loops that hold work for it)
     task hold <id> --question "..." --option "<choice> => <what happens then>" (2-4 times) [--recommend <n|choice>] [--blocks "..."] [--reversible] [--owner-only]
     task answer <id|machine/T<n>|Q<n>> "<answer>" [--from <machine>] | drop <id> [--reason "..."] [--note "..."] | note <id> "<note>"
     task link <id> <machine>/T<n> | escalate <machine>/T<n> | handback <id> --reason "..." [--full] | rehome <machine>/T<n> [--reason "..."]
@@ -211,7 +212,7 @@ says so; a title or body with nothing useful left after redaction is refused ([r
       (--resolved -- [<conflicted paths>] [<merged paths you fix>]: fixes land in the merge, as Merge-amended: trailers; a clean merge too)
     branch <project> <branch>
     catch-up scan [<project>] [--no-fetch] | merge <project> --tag <vX.Y.Z> [--task T<n>] [--json] | undo <project> --branch <b> --merge <sha>
-    workspace prepare T<n> [--reset | --same-branch | --rebase-to <branch> --new-branch] [--json] | list [--project <p>] [--json] | prune [--project <p>] [--json]
+    workspace prepare T<n> [--reset | --same-branch | --rebase-to <branch> --new-branch] [--json] | list [--project <p>] [--json] | prune [--project <p>] [--dry-run] [--json]
     forge <project> [--json]
     push <project> [--task T<n> [--head <branch>]] [--branch <b>] [--tag <name> | --gate "<recipe>" [--gate-wait <minutes>]] [--by <machine>] [--for T<n>] [--word "<owner's word>"] [--no-hooks-ok] [--release-train]
     gate run <project> [--task T<n>] --recipe "<shell command>" [--stall <minutes>] [--json]
@@ -247,7 +248,8 @@ says so; a title or body with nothing useful left after redaction is refused ([r
   `catch-up merge` is that jawan's step: it merges the tag into the working branch's checkout when no one else works in
   it and prints the checks to run and the one push it may make or why the merge stays local, and the `catch-up undo`
   that takes that merge back if the checks fail; it never pushes itself ([projects.md](projects.md#release-catch-up)).
-- `workspace` prepares, lists, and prunes per-task branches and worktrees
+- `workspace` prepares, lists, and prunes per-task branches and worktrees; `prune` also deletes this machine's landed
+  local task and work branches, each saved to a bundle first, and the tick runs it every 6 hours
   ([projects.md](projects.md#workspace-strategy)).
 - `forge`, `push`, `pr`: GitHub, GitLab, and Bitbucket Cloud; never forced, and only on your word or a standing
   grant ([delivery.md](delivery.md#forges-push-and-pull-requests)). Bitbucket calls authenticate with

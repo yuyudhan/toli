@@ -149,6 +149,62 @@ describe("the tick re-dispatches a task whose jawan died, once", () => {
         expect(held.question).toContain(`T1's jawan died: killed by SIGKILL, after toli had re-dispatched it once`);
     });
 
+    test("a re-dispatched run that worked longer than an hour before dying is re-dispatched again, not held", () => {
+        const box = machine();
+        deadTask(box, { error: ORPHANED });
+        box.ok(["job", "tick"], { now: "2026-03-04T09:00:00.000Z" });
+        const next = runs(box).find((run) => run.resumeOf === DEAD);
+        const record = join(box.root, "state", "jawans", `${next?.id}.json`);
+        // A long-lived rail: it ran for two hours, then the machine rebooted under it.
+        const died = { status: "failed", error: ORPHANED, endedAt: "2026-03-04T11:00:00.000Z" };
+        writeFileSync(record, JSON.stringify({ ...JSON.parse(readFileSync(record, "utf8")), ...died }));
+        box.ok(["job", "tick"], { now: "2026-03-04T11:20:00.000Z" });
+        const again = runs(box).find((run) => run.resumeOf === next?.id);
+        expect(again).toMatchObject({ status: "queued", resumeReason: "died" });
+        expect(task(box, "T1")).toMatchObject({ status: "active", agent: again?.id });
+    });
+
+    test("a subagent that ended with its task still active is re-dispatched; so is the lead's next one that dies", () => {
+        const box = machine();
+        box.ok(["task", "add", "alpha", "release rail: merge, gate, tag"]);
+        const briefs = join(box.root, "data", "projects", "alpha", "briefs");
+        mkdirSync(briefs, { recursive: true });
+        writeFileSync(join(briefs, "T1.md"), BRIEF);
+        const agents = join(box.root, "state", "agents");
+        mkdirSync(agents, { recursive: true });
+        /** Native subagent `agent`, recorded at `start` from this live lead session, reported ended at `end`. */
+        const subagentEnded = (agent: string, start: string, end: string): void => {
+            box.ok(["task", "start", "T1", "--agent", agent], { now: start });
+            editBacklog(box, (tasks) => {
+                const t1 = tasks.find((entry) => entry.id === "T1");
+                if (t1 !== undefined) t1.agentSession = { agent, pid: process.pid };
+            });
+            writeFileSync(join(agents, `${agent}.json`), JSON.stringify({ pid: process.pid, at: end, endedAt: end }));
+        };
+        subagentEnded("Rail1", START, "2026-03-04T08:10:00.000Z");
+        // Its lead lives, but nothing closed or re-dispatched the task: 15 stale minutes later toli does.
+        box.ok(["job", "tick"], { now: "2026-03-04T08:20:00.000Z" });
+        expect(runs(box).filter((run) => run.id !== BLOCKER)).toHaveLength(0);
+        box.ok(["job", "tick"], { now: "2026-03-04T08:26:00.000Z" });
+        const first = runs(box).find((run) => run.id !== BLOCKER);
+        expect(first).toMatchObject({ status: "queued" });
+        expect(readFileSync(first?.briefPath ?? "", "utf8")).toContain(
+            "its agent Rail1 ended at 2026-03-04T08:10:00.000Z while its task stayed active",
+        );
+        expect(task(box, "T1")).toMatchObject({ status: "active", agent: first?.id });
+
+        // The lead takes the task back with a subagent of its own, which dies too: a fresh death, not toli's re-dispatch
+        // dying again, so it is re-dispatched rather than held.
+        const record = join(box.root, "state", "jawans", `${first?.id}.json`);
+        const stopped = { status: "killed", endedAt: "2026-03-04T08:30:00.000Z" };
+        writeFileSync(record, JSON.stringify({ ...JSON.parse(readFileSync(record, "utf8")), ...stopped }));
+        subagentEnded("Rail2", "2026-03-04T08:31:00.000Z", "2026-03-04T08:40:00.000Z");
+        box.ok(["job", "tick"], { now: "2026-03-04T08:56:00.000Z" });
+        const second = runs(box).find((run) => run.id !== BLOCKER && run.id !== first?.id);
+        expect(second).toMatchObject({ status: "queued" });
+        expect(task(box, "T1")).toMatchObject({ status: "active", agent: second?.id });
+    });
+
     test("a subagent that died with its lead session gets a spawn run of the task's brief and the answers since", async () => {
         const box = machine();
         box.ok(["task", "add", "alpha", "build the report page"]);

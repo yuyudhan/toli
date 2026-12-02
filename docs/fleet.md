@@ -782,20 +782,28 @@ answer` posts no wake of its own; only an answer forwarded from another machine'
   (`task start --agent`, `spawn --task`) clears it. A task is live while the run it names, or the latest run of that
   run's resume or replace chain, is queued or running, even when that run carries no task id (`task start --agent`
   also records the task on a run spawned without `--task`).
-- **Jawans that died are re-dispatched once.** Before posting, the tick re-dispatches a stale task whose jawan died
-  rather than ended: a `bin/toli spawn` run whose harness was killed by a signal toli did not send (a reboot, an OOM
-  killer) or whose supervisor died with its harness (`the supervisor exited without recording an outcome`), or a
-  native subagent that died with its lead session. A spawn run is continued with the same brief (its omp session
-  resumed, else a fresh run with a RESUME section), a subagent's task gets a spawn run of its brief
-  (`data/projects/<p>/briefs/T<n>.md` or `T<n>-*.md`; without one it stays with the lead) with a `RE-DISPATCHED`
-  section; either way the answers recorded since are added. That is done once per task (`state/redispatched.json`):
-  when the re-dispatched jawan dies too, or the re-dispatch cannot start, the task is held with a question in
-  `bin/toli needs`. A run that ended on its own (done, failed on its harness, `run kill`), a subagent that stopped
-  reporting, a machine marked full (`lead full`) and `lead.dispatch` "subagents" are left to the lead as before. The
-  tick logs each one (`T<n>: re-dispatched as <run> (queued)`, `T<n>: held, its re-dispatched jawan died too`). A task
-  answered after its jawan stopped (by the user, or by its delegator for delegated work) is its lead's: the answer
-  woke it, and the tick neither re-dispatches it nor holds it again with the same question once the answer's grace
-  runs out.
+- **Jawans that died are re-dispatched.** Before posting, the tick re-dispatches a stale task whose jawan died rather
+  than ended: a `bin/toli spawn` run whose harness was killed by a signal toli did not send (a reboot, an OOM killer)
+  or whose supervisor died with its harness (`the supervisor exited without recording an outcome`), a native subagent
+  that died with its lead session, or a native subagent that ended while its task stayed active. A native subagent's
+  end carries no outcome: one that finished closes, holds or hands over its task (a verifier run, `task wait`) within
+  the stale minutes, so one whose task is still active then died on its harness (an auth broker or provider failure
+  mid-run) and is re-dispatched, about `oversight.staleTaskMinutes` (15) after it ended. A spawn run is continued with
+  the same brief (its omp session resumed, else a fresh run with a RESUME section), a subagent's task gets a spawn run
+  of its brief (`data/projects/<p>/briefs/T<n>.md` or `T<n>-*.md`; without one it stays with the lead) with a
+  `RE-DISPATCHED` section; either way the answers recorded since are added. Each re-dispatch is recorded
+  (`state/redispatched.json`): when that re-dispatched jawan dies again within 60 minutes, or the re-dispatch cannot
+  start, the task is held with a question in `bin/toli needs`. A re-dispatched jawan that worked longer before it died
+  (a long-lived release rail between reboots), or a jawan the lead started after toli's re-dispatch, died a fresh death
+  and is re-dispatched again. A spawn run that ended on its own (done, failed on its harness, `run kill`), a subagent
+  that stopped reporting, a machine marked full (`lead full`) and `lead.dispatch` "subagents" are left to the lead as
+  before. The tick logs each one (`T<n>: re-dispatched as <run> (queued)`,
+  `T<n>: held, its re-dispatched jawan died too`). A task answered after its jawan stopped (by the user, or by its
+  delegator for delegated work) is its lead's: the answer woke it, and the tick neither re-dispatches it nor holds it
+  again with the same question once the answer's grace runs out. A loop or helper that holds something for a task's
+  jawan (a release train's clone, lock or phase) asks `bin/toli task alive <T-id>` before it keeps holding it: exit 0
+  while a live jawan works on the task, 1 with the reason (`agent <id> ended at <time>`) when none does, `--json` for
+  `{ id, live, why }`.
 - **A machine that stopped working.** With queued or active work (not waiting on something, or waiting only on a
   free slot here: below) and no agent activity
   for `oversight.idleMachineMinutes` (default 30; activity is a jawan run running, started or ended, a subagent's

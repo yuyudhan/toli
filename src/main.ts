@@ -46,6 +46,7 @@ import { migrateCommand } from "./records/migrate.ts";
 import { needsCommand } from "./records/needs.ts";
 import { pruneCommand } from "./records/prune.ts";
 import { pushLogCommand } from "./records/push-log.ts";
+import { taskAliveCommand } from "./records/task-alive.ts";
 import { wakeCommand } from "./records/wake.ts";
 import { runtimeCommand } from "./release/runtime.ts";
 import { updateCommand } from "./release/update-check.ts";
@@ -77,6 +78,7 @@ const USAGE = `usage: bin/toli <command> [args]
   task start <id> [--agent <id>] [--reopen] | done <id> [--report <path>] [--commit <sha>] [--note "..."]
   task wait <id> --on "<what it waits on>"   (a held task stays held; "slot ..." when only a free slot here: it is queue)
   task pin <id> [--reason "..."] | unpin <id> | defer <id> --until <date|30m|2h> [--reason "..."]
+  task alive <id> [--json]   (exit 0 while a live jawan works on it, 1 when none does: for loops that hold work for it)
   task hold <id> --question "..." --option "<choice> => <what happens then>" (2-4 times) [--recommend <n|choice>] [--blocks "..."] [--reversible] [--owner-only]
   task answer <id|machine/T<n>|Q<n>> "<answer>" [--from <machine>] | drop <id> [--reason "..."] [--note "..."] | note <id> "<note>"
   task link <id> <machine>/T<n> | escalate <machine>/T<n> | handback <id> --reason "..." [--full] | rehome <machine>/T<n> [--reason "..."]
@@ -93,7 +95,7 @@ const USAGE = `usage: bin/toli <command> [args]
     (--resolved -- [<conflicted paths>] [<merged paths you fix>]: fixes land in the merge, as Merge-amended: trailers; a clean merge too)
   catch-up scan [<project>] [--no-fetch] | merge <project> --tag <vX.Y.Z> [--task T<n>] [--json] | undo <project> --branch <b> --merge <sha>
   branch <project> <branch>
-  workspace prepare T<n> [--reset | --same-branch | --rebase-to <branch> --new-branch] [--json] | list [--project <p>] [--json] | prune [--project <p>] [--json]
+  workspace prepare T<n> [--reset | --same-branch | --rebase-to <branch> --new-branch] [--json] | list [--project <p>] [--json] | prune [--project <p>] [--dry-run] [--json]
   self sync [--json] | status [--json]
   forge <project> [--json]
   push <project> [--task T<n> [--head <branch>]] [--branch <b>] [--tag <name> | --gate "<recipe>" [--gate-wait <minutes>]] [--by <machine>] [--for T<n>] [--word "<owner's word>"] [--no-hooks-ok] [--release-train]
@@ -191,6 +193,7 @@ const COMMANDS: Record<string, (argv: string[]) => number | Promise<number>> = {
     },
     project: projectCommand,
     task: async (argv) => {
+        if (argv[0] === "alive") return taskAliveCommand(argv.slice(1));
         await taskCommand(argv);
         return 0;
     },
