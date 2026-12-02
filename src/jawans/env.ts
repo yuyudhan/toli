@@ -82,10 +82,40 @@ const MIN_RUST_TEST_THREADS = 2;
  */
 const VITEST_WORKER_VARS = ["VITEST_MAX_WORKERS", "VITEST_MAX_THREADS", "VITEST_MAX_FORKS"] as const;
 
+/**
+ * The variable recording which of a share's values toli set (`slotShareEnv`), as space-separated `NAME=value`
+ * entries; `CARGO_BUILD_JOBS=3/16` also records the outer cap of 16 it was set under. A share is inherited (a lead
+ * session's, snapshotted at its start, by its native subagents; a jawan's by its build slots), so the next share
+ * tells a value toli set, which it recomputes from the current `capacity.cargoJobs`, from one set outside, which
+ * stands (T4413: an inherited `CARGO_BUILD_JOBS=1` capped every build after the cargo jobs were raised to 3).
+ */
+const SLOT_SHARE_MARK = "TOLI_SLOT_SHARE";
+
 /** One heavy-build slot's share of the cores, as build variables (`slotShareEnv`). */
-export type SlotShare = { CARGO_BUILD_JOBS: string } & Partial<
+export type SlotShare = { CARGO_BUILD_JOBS: string; TOLI_SLOT_SHARE: string } & Partial<
     Record<(typeof TEST_THREAD_VARS)[number] | (typeof VITEST_WORKER_VARS)[number], string>
 >;
+
+/**
+ * The values of `base` set outside toli: each share variable's own, or "" where it holds the value toli's inherited
+ * share recorded (`SLOT_SHARE_MARK`), except `CARGO_BUILD_JOBS`, which then gives the outer cap that share was set
+ * under, if any. A value changed since toli set it is the caller's.
+ */
+function outerShareValues(base: Record<string, string | undefined>): Map<string, string> {
+    const marked = new Map<string, string>();
+    for (const entry of (base[SLOT_SHARE_MARK] ?? "").split(" ")) {
+        const at = entry.indexOf("=");
+        if (at > 0) marked.set(entry.slice(0, at), entry.slice(at + 1));
+    }
+    const outer = new Map<string, string>();
+    for (const name of ["CARGO_BUILD_JOBS", ...TEST_THREAD_VARS, ...VITEST_WORKER_VARS]) {
+        const value = base[name] ?? "";
+        const mark = marked.get(name);
+        const [set = "", cap = ""] = mark === undefined ? [] : mark.split("/");
+        outer.set(name, mark !== undefined && set === value ? cap : value);
+    }
+    return outer;
+}
 
 /**
  * One heavy-build slot's share of the cores over the environment `base`: `CARGO_BUILD_JOBS` at `cargoJobs`, or at
@@ -96,17 +126,28 @@ export type SlotShare = { CARGO_BUILD_JOBS: string } & Partial<
  * where `base` has not set them, so `cargo test` (its test binaries, and rustdoc, which compiles one doctest per test
  * thread with a rustc of its own), nextest and Vitest never run one per core. Cargo and the harnesses read them from
  * the environment however they were reached: the shim, a `just` recipe or a pre-push hook calling them directly.
+ * Only values set outside toli count as `base`'s: one an inherited share set is recomputed (`SLOT_SHARE_MARK`).
  */
 export function slotShareEnv(base: Record<string, string | undefined>, cargoJobs: number): SlotShare {
-    const outer = /^\d+$/.test(base.CARGO_BUILD_JOBS ?? "") ? Number(base.CARGO_BUILD_JOBS) : 0;
+    const values = outerShareValues(base);
+    const outerValue = values.get("CARGO_BUILD_JOBS") ?? "";
+    const outer = /^\d+$/.test(outerValue) ? Number(outerValue) : 0;
     const jobs = outer > 0 ? Math.min(outer, cargoJobs) : cargoJobs;
-    const share: SlotShare = { CARGO_BUILD_JOBS: String(jobs) };
+    // A value the outer cap gave is the caller's; a share toli chose under a higher cap keeps that cap.
+    const marks = outer > 0 && outer <= cargoJobs ? [] : [`CARGO_BUILD_JOBS=${jobs}${outer > 0 ? `/${outer}` : ""}`];
+    const share: SlotShare = { CARGO_BUILD_JOBS: String(jobs), TOLI_SLOT_SHARE: "" };
     for (const name of TEST_THREAD_VARS) {
-        if ((base[name] ?? "") !== "") continue;
+        if ((values.get(name) ?? "") !== "") continue;
         share[name] = String(name === "RUST_TEST_THREADS" ? Math.max(MIN_RUST_TEST_THREADS, jobs) : jobs);
+        marks.push(`${name}=${share[name]}`);
     }
     const workers = String(Math.max(1, Math.floor(jobs / 2)));
-    for (const name of VITEST_WORKER_VARS) if ((base[name] ?? "") === "") share[name] = workers;
+    for (const name of VITEST_WORKER_VARS) {
+        if ((values.get(name) ?? "") !== "") continue;
+        share[name] = workers;
+        marks.push(`${name}=${workers}`);
+    }
+    share.TOLI_SLOT_SHARE = marks.join(" ");
     return share;
 }
 

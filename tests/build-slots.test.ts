@@ -98,6 +98,8 @@ describe("jawan environment", () => {
             VITEST_MAX_WORKERS: "6",
             VITEST_MAX_THREADS: "6",
             VITEST_MAX_FORKS: "6",
+            TOLI_SLOT_SHARE:
+                "CARGO_BUILD_JOBS=12 RUST_TEST_THREADS=12 NEXTEST_TEST_THREADS=12 VITEST_MAX_WORKERS=6 VITEST_MAX_THREADS=6 VITEST_MAX_FORKS=6",
             CARGO_CACHE_RUSTC_INFO: "0",
             RUSTC_WRAPPER: join(paths.buildShimsDir(), "toli-rustc-wrapper"),
             TOLI_RUSTC_WRAPPER_NEXT: "",

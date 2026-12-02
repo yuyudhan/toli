@@ -24,6 +24,8 @@ describe("a lead session's build variables, inherited by its native subagents", 
             VITEST_MAX_WORKERS: "2",
             VITEST_MAX_THREADS: "2",
             VITEST_MAX_FORKS: "2",
+            TOLI_SLOT_SHARE:
+                "CARGO_BUILD_JOBS=4 RUST_TEST_THREADS=4 NEXTEST_TEST_THREADS=4 VITEST_MAX_WORKERS=2 VITEST_MAX_THREADS=2 VITEST_MAX_FORKS=2",
             CARGO_CACHE_RUSTC_INFO: "0",
             RUSTC_WRAPPER: wrapper,
             TOLI_RUSTC_WRAPPER_NEXT: "",
