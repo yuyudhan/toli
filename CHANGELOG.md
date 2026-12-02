@@ -67,6 +67,11 @@ queues`, `fleet check`, `pick`, `delegate` and the digest no longer probe a pair
   (`git branch wf/<key>` beside it), and says so with the flag that sends the task branch instead; it had pushed the
   task branch's name. Two or more such branches are refused, each named with `--head` (docs/delivery.md, T4221).
 
+- `bin/toli push` no longer refuses a task's push in the clone while a release train that tagged goes on with its
+  post-tag steps: a task's record of the shared clone holds it only while the clone is on the branch it records, so
+  switching the clone off it hands it back, and a new jawan on the task drops an earlier run's same-branch record the
+  clone has left (docs/projects.md, T4046).
+
 - toli's cargo shim no longer loops through a wrapper that calls it back (T467). A throwaway `cargo` wrapper first on
   PATH that exec'd `bin/shims/cargo` became the shim's "real" cargo, so `cargo build` looped shim -> `build-slot` ->
   wrapper -> shim, spawning processes for an hour at load 511 with 15 of 15 GB RAM used, and rustc never ran. The shim

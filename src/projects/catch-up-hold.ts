@@ -5,13 +5,13 @@
 // a catch-up merge is recognised (`catchUpMergeTag`).
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
-import { git, resolveSha } from "../core/git.ts";
+import { currentBranch, git, resolveSha } from "../core/git.ts";
 import { paths } from "../core/paths.ts";
 import { now } from "../core/util.ts";
 import { activeRuns } from "../jawans/runs.ts";
 import { namesTag, tagOwner } from "../jawans/tag-owner.ts";
 import { agentRecordedAt, liveSubagent, workingSubagent } from "../records/agents.ts";
-import { loadBacklog, type Task } from "../records/backlog.ts";
+import { loadBacklog, type Task, type TaskWorkspace } from "../records/backlog.ts";
 import { briefPath, staleTaskMinutes } from "../records/stale.ts";
 import { refExists } from "./base-branch.ts";
 import type { CheckedOut } from "./catch-up.ts";
@@ -23,7 +23,8 @@ import { LIVE } from "./workspace-toggle.ts";
  * Who holds checkout `dir`, or null: a live `bin/toli spawn` run working in it (never the calling run, TOLI_RUN_ID;
  * a queued run works nowhere yet), or an active or held task's native subagent whose recorded workspace it is and
  * that works now (`liveSubagent`: live, waiting on nothing) and has not finished (`subagentFinished`; never `ownTask`,
- * the task the caller acts for). The catch-up and `bin/toli push`
+ * the task the caller acts for). A shared clone's record holds only while the clone is on its recorded branch
+ * (`onRecordedBranch`): a jawan that switched it off its branch handed it back (T4046). The catch-up and `bin/toli push`
  * (src/forge/forge.ts) both read it.
  */
 export function checkoutHolder(dir: string, at: Date = now(), ownTask: string | null = null): string | null {
@@ -39,10 +40,22 @@ export function checkoutHolder(dir: string, at: Date = now(), ownTask: string | 
             LIVE.includes(entry.status) &&
             entry.workspace !== undefined &&
             samePath(entry.workspace.path, dir) &&
+            onRecordedBranch(dir, entry.workspace) &&
             !subagentFinished(entry) &&
             liveSubagent(entry, at, grace),
     );
     return task === undefined ? null : `${task.id}'s jawan ${task.agent} works in it`;
+}
+
+/**
+ * Whether `dir`, the checkout of `workspace`, is still on the branch the record names: always for a task's own
+ * worktree (worktree-per-task, whose branch moves are followed elsewhere), a record naming no branch, or a detached
+ * HEAD (nothing tells who left it there); else only when the shared clone has that branch checked out.
+ */
+export function onRecordedBranch(dir: string, workspace: TaskWorkspace): boolean {
+    if (workspace.strategy === "worktree-per-task" || workspace.branch === null) return true;
+    const head = currentBranch(dir);
+    return head === null || head === workspace.branch;
 }
 
 /**

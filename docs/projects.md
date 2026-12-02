@@ -577,7 +577,12 @@ holds the clone only while its subagent works: the task is active, its subagent 
 with an agent still named (`task start <id> --agent none` clears it), and it has not finished: its harness reports its
 end, or it writes its task report (`data/projects/<p>/reports/T<n>.md`, its brief's Record) after it was recorded. Only
 one with neither signal holds on the grace minutes (`oversight.staleTaskMinutes`) from when it was recorded, or while
-the lead session that recorded it runs. Refused with
+the lead session that recorded it runs. A record of the shared clone (same-branch or branch-per-task) holds it only
+while the clone is on the branch it records (or on a detached HEAD): a jawan that switched the clone off that branch
+(a train that recorded its release branch, then tagged and switched the clone back, and goes on with post-tag steps)
+has handed it back (T4046).
+A new jawan on the task (`task start <id> --agent <id>`) drops an earlier run's unpinned same-branch record whose
+branch the clone has left, noting it on the task. Refused with
 `refusing to push <p>: projects/<p> is held (<who> works in it); ...`. The train itself passes `--release-train`. This
 covers every push toli makes, the catch-up jawan's included. toli keeps no separate train or tag lock.
 

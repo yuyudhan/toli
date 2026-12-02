@@ -160,4 +160,56 @@ describe("push guards for release trains", () => {
         expect(box.ok(["push", "alpha"])).toContain("push log:");
         expect(onOrigin(box, origin, "nightly")).toContain("nightly");
     });
+
+    // T4046: a train that tagged hands the clone back (switches it off its branch) and goes on with post-tag steps that
+    // never touch it; its live jawan still held the clone by path, so a task's push in the clone was refused.
+    test("a pinned task holds the clone only while the clone is on the task's recorded branch", () => {
+        const { box, clone, origin } = machine("nightly");
+        pinnedTask(box, clone);
+        box.git(clone, ["switch", "--quiet", "-c", "fix-777"]);
+        expect(box.ok(["push", "alpha"])).toContain("push log:");
+        expect(onOrigin(box, origin, "fix-777")).toContain("fix-777");
+
+        box.git(clone, ["switch", "--quiet", "nightly"]);
+        const refused = box.toli(["push", "alpha"]);
+        expect(refused.code).not.toBe(0);
+        expect(refused.stderr).toContain("projects/alpha is held (T1's jawan AlphaTrain works in it)");
+    });
+
+    test("a new jawan on the task drops an earlier run's same-branch record the clone has left", () => {
+        const read = (box: Sandbox): unknown => {
+            const backlog: unknown = JSON.parse(readFileSync(join(box.root, "data", "backlog.json"), "utf8"));
+            if (
+                typeof backlog !== "object" ||
+                backlog === null ||
+                !("tasks" in backlog) ||
+                !Array.isArray(backlog.tasks)
+            )
+                throw new Error("data/backlog.json has no tasks list");
+            const [task] = backlog.tasks;
+            return typeof task === "object" && task !== null && "workspace" in task ? task.workspace : undefined;
+        };
+        const stale = machine("nightly");
+        pinnedTask(stale.box, stale.clone, {
+            workspace: { strategy: "same-branch", path: stale.clone, branch: "release/v1.0.0", base: null },
+        });
+        stale.box.ok(["task", "start", "T1", "--agent", "AlphaTrain2"]);
+        expect(read(stale.box)).toBeUndefined();
+
+        const current = machine("nightly");
+        pinnedTask(current.box, current.clone);
+        current.box.ok(["task", "start", "T1", "--agent", "AlphaTrain2"]);
+        expect(read(current.box)).toEqual({
+            strategy: "same-branch",
+            path: current.clone,
+            branch: "nightly",
+            base: "main",
+        });
+
+        const kept = { strategy: "same-branch", path: "", branch: "release/v1.0.0", base: null, pinned: true };
+        const pin = machine("nightly");
+        pinnedTask(pin.box, pin.clone, { workspace: { ...kept, path: pin.clone } });
+        pin.box.ok(["task", "start", "T1", "--agent", "AlphaTrain2"]);
+        expect(read(pin.box)).toEqual({ ...kept, path: pin.clone });
+    });
 });
