@@ -125,6 +125,12 @@ describe("redact: key names", () => {
         ])
             expect(redact(line)).toBe(line);
     });
+
+    test("a keychain command's `-w` value is masked, a Freshdesk key there by its own rule", () => {
+        const store = (value: string): string => `security add-generic-password -U -a ana -s freshdesk -w '${value}'`;
+        expect(redact(store(FAKE.freshdesk))).toBe(store(mask("freshdesk-api-key")));
+        expect(redact(store(FAKE.freshdeskClassic))).toBe(store(mask("keychain-password")));
+    });
 });
 
 describe("RedactStream", () => {

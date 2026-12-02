@@ -31,6 +31,24 @@ export const FAKE = {
     /** A value with `#` and `$` in it, as an unquoted env value. */
     symbols: j("Hx7#", "kQ2$", "vLp9", "zR4m"),
     azure: j("Zm9v", "YmFy", "MTIz", "NDU2", "Nzg5", "MGFi", "Y2Rl", "Zg=="),
+    /** A Freshdesk API key: `fwapi_`, 22 letters and digits, 19 digits, 8 hex digits. */
+    freshdesk: j(
+        "fw",
+        "api_",
+        "Qe7Lk2Pz",
+        "Xc4Vb9Nm",
+        "Ad3Sf6",
+        "_",
+        "4821739",
+        "0562",
+        "8817",
+        "3045",
+        "_",
+        "9c4e",
+        "a1f0",
+    ),
+    /** Freshdesk's classic 20-character key, sent as the curl user with the password `X`. */
+    freshdeskClassic: j("Tq8Rz", "3Lw9K", "dP2mX", "7vNc4"),
     pemBody: j(
         "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC",
         "BKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj",
@@ -125,6 +143,22 @@ export const LEAKY: Array<{ line: string; secret: string; rule: string }> = [
         secret: FAKE.azure,
         rule: "azure-key",
     },
+    { line: `freshdesk ${FAKE.freshdesk} ok`, secret: FAKE.freshdesk, rule: "freshdesk-api-key" },
+    {
+        line: `${j("curl -s ", "-u ")}${FAKE.freshdeskClassic}:X https://acme.freshdesk.com/api/v2/tickets`,
+        secret: FAKE.freshdeskClassic,
+        rule: "freshdesk-api-key",
+    },
+    {
+        line: `security add-generic-password -a ana -s acme -w '${FAKE.password}' -U`,
+        secret: FAKE.password,
+        rule: "keychain-password",
+    },
+    {
+        line: `security add-internet-password -a ana -s db.example.test -w ${FAKE.freshdeskClassic}`,
+        secret: FAKE.freshdeskClassic,
+        rule: "keychain-password",
+    },
 ];
 
 /** Output a jawan prints all day: it must come through byte for byte. */
@@ -171,4 +205,6 @@ export const ORDINARY = [
     "password reset\n  password Reset",
     "Refuse when the staged set holds a secret: gitleaks over the private index; not probed this pass: unreachable for reason",
     "const auth = bitbucketCloneAuth(url);\n    privateKey: KeyObject;\nexport function signWith(privateKey: KeyObject, data: string): string {",
+    "security find-generic-password -s acme -w\nsecurity add-generic-password -a ana -s acme -U -w\nwc -w notes.txt",
+    "curl -u ana:X https://api.example.test\nthe fwapi_ prefix marks a Freshdesk key",
 ];

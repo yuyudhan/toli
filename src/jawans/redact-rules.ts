@@ -168,6 +168,7 @@ export const BUILTIN_RULES: readonly Rule[] = [
     shape("sendgrid-key", ["sg."], String.raw`SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}`),
     shape("huggingface-token", ["hf_"], String.raw`hf_[A-Za-z0-9]{34,}\b`),
     shape("llm-api-key", ["sk-"], String.raw`sk-(?:ant-|proj-)?(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{32,}`),
+    shape("freshdesk-api-key", ["fwapi_"], String.raw`fwapi_[A-Za-z0-9]{16,64}_[0-9]{12,32}_[0-9a-fA-F]{6,16}\b`),
     {
         name: "url-credentials",
         hints: ["://"],
@@ -211,7 +212,23 @@ export const BUILTIN_RULES: readonly Rule[] = [
         name: "curl-user",
         hints: ["curl"],
         keep: credential,
-        pattern: /\bcurl\b[^\n|;&]*?[ \t](?:-u|--user|--proxy-user)(?:[ \t]+|=)["']?[^\s:"']+:(?<val>[^\s"']+)/dg,
+        // The user never starts a mask (`-u <redacted:freshdesk-api-key>:X`), so masking twice changes nothing.
+        pattern: /\bcurl\b[^\n|;&]*?[ \t](?:-u|--user|--proxy-user)(?:[ \t]+|=)["']?[^\s:"'<]+:(?<val>[^\s"']+)/dg,
+    },
+    {
+        // Freshdesk's classic key is the curl user, with `X` as the password: `curl -u <key>:X`.
+        name: "freshdesk-api-key",
+        hints: ["curl"],
+        keep: credentialish,
+        pattern: /\bcurl\b[^\n|;&]*?[ \t](?:-u|--user)(?:[ \t]+|=)["']?(?<val>[A-Za-z0-9]{16,40}):X(?![^\s"'])/dg,
+    },
+    {
+        // `security add-generic-password … -w SECRET`: the macOS keychain password given on the command line.
+        name: "keychain-password",
+        hints: ["add-generic-password", "add-internet-password"],
+        keep: credential,
+        pattern:
+            /\bsecurity[ \t]+add-(?:generic|internet)-password\b[^\n|;&]*?[ \t]-w[ \t]+["']?(?<val>[^\s"'-][^\s"']*)/dg,
     },
     {
         // `mysql -pSECRET` (no space: with one, mysql asks for the password); `-P` is the port.

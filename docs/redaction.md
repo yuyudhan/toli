@@ -28,16 +28,19 @@ harness's parent.
 
 ## What it masks
 
-Fixed rules (src/jawans/redact-rules.ts; 34 entries under 26 names), each named: `private-key` (a PEM block, `BEGIN`
+Fixed rules (src/jawans/redact-rules.ts; 36 entries under 28 names), each named: `private-key` (a PEM block, `BEGIN`
 through `END`), `authorization-header` (`Authorization: Bearer|Basic|Digest|Token <value>`), `bearer-token`,
 `cookie-header`, `aws-access-key-id`, `github-token`, `gitlab-token`, `slack-token`, `slack-webhook` (the secret path of
 a `hooks.slack.com` URL), `discord-webhook`, `stripe-key`, `google-api-key`, `jwt`, `npm-token`, `atlassian-token`
-(Atlassian API tokens, `ATATT...`), `sendgrid-key`, `huggingface-token`, `llm-api-key` (`sk-...`), `azure-key`
+(Atlassian API tokens, `ATATT...`), `sendgrid-key`, `huggingface-token`, `llm-api-key` (`sk-...`), `freshdesk-api-key`
+(`fwapi_<letters and digits>_<digits>_<hex>`, and the classic key as the user of `curl -u <key>:X`), `azure-key`
 (`AccountKey=`, `SharedAccessKey=` and the `sig=` of a SAS URL), `url-credentials` (the password in
 `scheme://user:password@host`), `cli-secret-flag` (`--password <value>`), the command-line shapes `curl-user`
 (`curl -u user:password`), `mysql-password` (`mysql -pSECRET`, with no space), `docker-login` (`docker login -p <value>`
-and `echo <value> | docker login --password-stdin`) and `netrc-password` (`login <user> password <value>`, or a
-`password <value>` line), and `secret-field`: the value of a JSON, YAML, env or code field whose key ends in `password`,
+and `echo <value> | docker login --password-stdin`), `keychain-password` (the `-w <value>` of `security
+add-generic-password` or `add-internet-password`; a bare `-w`, which prompts, is left alone) and `netrc-password`
+(`login <user> password <value>`, or a `password <value>` line), and `secret-field`: the value of a JSON, YAML, env or
+code field whose key ends in `password`,
 `passwd`, `passphrase`, `pass`, `pwd`, `secret`, `secret_key` (also `secretKey`, `DJANGO_SECRET_KEY`), `signing_key`,
 `token`, `api_key`, `access_key`, `private_key`, `credential`, `authorization`, `cookie`, or is `auth` (any case, `_` or
 `-`; the key stays). A quoted value of four or more characters is masked. An unquoted value is masked when it is eight or
