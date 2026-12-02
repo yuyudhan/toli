@@ -285,8 +285,12 @@ delegator knows. Each delegation carries an id (`<from>-<timestamp>`, new on eve
 repeat of the same id returns the task already created, so a retried delivery never makes two tasks. So does the same
 work under a new id while the first task is still open: the same delegator, `--for` task, project, title and brief
 (a lead that ran `delegate` again), or the same title for the same `--for` task (a copy queued for the tick that lands
-after a retry went through). When the target is unreachable, the delegation waits in `state/outbox/` and the minute
-tick retries it; running `delegate` again for the same work then queues no second copy. When it lands, the fleet id
+after a retry went through). When the target does not take it now (unreachable, or no answer within the few seconds
+`delegate` waits), the delegation waits in `state/outbox/` and the minute tick retries it: `delegate` prints `queued
+for <machine> (<id>), not delivered yet: <why>` and exits 0, never a failure. Running `delegate` again for the same
+work to that machine then queues no second copy, and to another machine is refused (`not sent: T<n>'s delegation is
+already queued for <machine> ...`) while that copy waits, unless `--force`; other work for the same `--for` task (a
+slice or split) goes to another machine with a warning naming the queued copy. When it lands, the fleet id
 arrives here as a wake. A title over 191 characters (the receiver's limit, [peers.md](peers.md)) goes trimmed to 191
 with an ellipsis, never refused: a warning says so, and the whole title is the first line of the task's note. A
 delegation over 256 KiB fails here before anything is sent or queued. A refusal by the receiver is final: `delegate`
@@ -608,8 +612,10 @@ This machine's own tasks are never compared (the work being placed is usually on
 target that arrived as the same delegation (the same delegator, `--for` task, project, title and brief): the receiver
 answers that one with the task it already made. Work this machine delegated itself is not compared by brief (one lead
 sending the same brief twice means it, such as one brief split across machines), and work it delegated for the same
-`--for` task not by ticket either (a slice or split of that task). `delegate` asks every fleet machine at once within
-the few seconds it already waits for the target; a machine that does not answer in time is not compared. `delegate`
+`--for` task not by ticket either (a slice or split of that task). `delegate` asks the target alone first, and every
+other fleet machine once the target answered or after 1.5 s, all within the few seconds it already waits for the
+target (asked side by side with the whole fleet, a loaded lead read a target's half-second answer only after 5 s); a
+machine that does not answer in time is not compared. `delegate`
 checks no clone: a target without one gets the project's URL and clones it (above).
 
 A ticket a release rail already holds is not placed again either. Each rail records the tickets on its release line

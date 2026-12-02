@@ -12,7 +12,6 @@ import { out, requireName, stamp, ToliError, warn } from "../core/util.ts";
 import { parseOptionalTier } from "../harness/models.ts";
 import { BRIEF_HEADER, followBriefPointer, readBriefText } from "../jawans/brief-input.ts";
 import { type Delivered, queuedText, sendNow } from "../jobs/outbox.ts";
-import { queuedItems, sendingItems } from "../jobs/outbox-queue.ts";
 import { QUICK_MS } from "../peer/client.ts";
 import { bodyLimit, TITLE_MAX } from "../peer/envelope.ts";
 import { loadProjects } from "../projects/projects.ts";
@@ -41,6 +40,7 @@ import {
     ticketKey,
 } from "./placement.ts";
 import { ledgeredAnywhere } from "./placement-local.ts";
+import { queuedCopy } from "./queued-delegations.ts";
 import { railCovers, railReason } from "./rail.ts";
 import { type FleetEntry, localResources } from "./resources.ts";
 
@@ -55,6 +55,11 @@ const TITLE_PREFIX = "delegate ";
 const DELEGATION_TITLE_MAX = TITLE_MAX - TITLE_PREFIX.length;
 /** A `T<n>` word in a brief; the receiver decides which occurrences are ids (src/fleet/delegation-receive.ts). */
 const BARE_TASK_ID = /\bT\d+\b/g;
+/**
+ * How long the placement checks ask the target alone before the rest of the fleet (placementCheck): a peer answers
+ * within half a second on a loaded lead when asked alone.
+ */
+const TARGET_HEAD_MS = 1_500;
 
 /**
  * Record the target's answer to a delivered delegation on the `--for` task (src/records/delegation-sync.ts
@@ -130,9 +135,12 @@ function nextByQueue(entries: FleetEntry[], work: Work, skip: string): string {
  * `refusal`: why the work must not go there, with the machine `pick` would choose instead when the target is the
  * problem; null when it may go, or the target cannot be asked now (its own `delegation receive` then answers).
  * `railWarning` (when `checks.rail`): the target is a release rail for the project (`lead rail`), so the work goes
- * with a warning naming that machine; a rail is never a refusal here. Every machine is asked at once within one wait
- * of QUICK_MS, which the send shares: `unanswered` says why the target did not answer in all of it, and the send then
- * only queues. A machine that does not answer, or publishes none of a check's data, passes that check.
+ * with a warning naming that machine; a rail is never a refusal here. Every machine is asked within one wait of
+ * QUICK_MS, which the send shares: the target alone first, and the rest of the fleet once it answered or after
+ * TARGET_HEAD_MS. Asked side by side with every machine, a loaded lead took 2-5 s to read answers a peer gives in half
+ * a second alone, and reported the target unanswered (T4596). `unanswered` says why the target did not answer in all
+ * of it, and the send then only queues. A machine that does not answer, or publishes none of a check's data, passes
+ * that check.
  */
 async function placementCheck(
     target: FleetMachine,
@@ -142,9 +150,14 @@ async function placementCheck(
     checks: { refuse: boolean; rail: boolean },
 ): Promise<{ refusal: string | null; railWarning: string | null; unanswered?: string }> {
     const deadline = performance.now() + QUICK_MS;
-    const machines = otherFleetMachines();
-    if (!machines.some((machine) => machine.name === target.name)) machines.push(target);
-    const entries = await Promise.all(machines.map((machine) => probeMachine(machine, QUICK_MS)));
+    const own = probeMachine(target, QUICK_MS);
+    const { promise: headStart, resolve } = Promise.withResolvers<void>();
+    const head = setTimeout(resolve, TARGET_HEAD_MS);
+    await Promise.race([own, headStart]);
+    clearTimeout(head);
+    const left = Math.max(1, deadline - performance.now());
+    const others = otherFleetMachines().filter((machine) => machine.name !== target.name);
+    const entries = await Promise.all([own, ...others.map((machine) => probeMachine(machine, left))]);
     const duplicate = checks.refuse ? duplicateOf(entries, placing, target.name) : null;
     if (duplicate !== null)
         return { refusal: `not sent: ${duplicateText(duplicate)}; --force sends it anyway`, railWarning: null };
@@ -185,30 +198,6 @@ async function placementCheck(
         refusal: null,
         railWarning: `${target.name} is a ${railReason(rail, work.name)}; ${how}; --rail-ok sends it without this warning`,
     };
-}
-
-/**
- * A delegation of the same work (delegationKey) already waiting in this machine's outbox for `target`: `sending` when
- * a live process is sending it right now (a claim whose process died is back in the queue first,
- * src/jobs/outbox-queue.ts); null when there is none. A lead that runs `delegate` again (the target was unreachable,
- * or a run was killed mid-send) sends that copy instead of queueing another.
- */
-function queuedCopy(target: string, key: string): { delegation: Delegation; sending: boolean } | null {
-    const copies = [
-        ...sendingItems().map(({ item }) => ({ item, sending: true })),
-        ...queuedItems().map(({ item }) => ({ item, sending: false })),
-    ];
-    for (const { item, sending } of copies) {
-        if (item.kind !== "delegation" || item.to?.name !== target) continue;
-        let delegation: Delegation;
-        try {
-            delegation = parseDelegation(item.body);
-        } catch {
-            continue;
-        }
-        if (delegationKey(delegation) === key) return { delegation, sending };
-    }
-    return null;
 }
 
 /**
@@ -296,7 +285,7 @@ export async function delegateCommand(argv: string[]): Promise<number> {
         );
     const url = project === undefined ? undefined : loadProjects().find((entry) => entry.name === project)?.url;
     const delegation: Delegation = {
-        id: `${self}-${stamp()}`,
+        id: `${self}-${stamp()}-${process.pid}`, // parallel runs never share an id, nor their outbox copy (T4054)
         from: self,
         title,
         brief,
@@ -318,6 +307,7 @@ export async function delegateCommand(argv: string[]): Promise<number> {
         throw new ToliError(
             `the delegation is ${size} bytes; a delegation takes at most ${bodyLimit("delegation")} (the receiver refuses larger ones): shorten the brief`,
         );
+    const earlier = queuedCopy(target.name, delegation, force);
     let unanswered: string | undefined;
     const checks = { refuse: !force, rail: shape === "ship" && !args.bool("rail-ok") };
     if (checks.refuse || checks.rail) {
@@ -343,7 +333,6 @@ export async function delegateCommand(argv: string[]): Promise<number> {
         if (check.railWarning !== null) warn(check.railWarning);
         unanswered = check.unanswered;
     }
-    const earlier = queuedCopy(target.name, delegationKey(delegation));
     if (earlier?.sending === true) {
         out(
             `already queued for ${target.name} (${earlier.delegation.id}) and being sent now: its task id arrives here as a wake; do not delegate it again`,
@@ -370,17 +359,17 @@ export async function delegateCommand(argv: string[]): Promise<number> {
             if (forTask !== undefined) updateTask(forTask, (task) => landSending(task, target.name, sending.id));
             throw new ToliError(queuedText(target.name, sent));
         }
-        if (!sent.pulled) warn(sent.error);
+        // Queued, never failed: the copy waits in the outbox and lands by itself, so the lead must not place it again.
         if (earlier !== null) {
             out(
-                `already queued for ${target.name} (${sending.id}): that copy goes when it can, and its task id arrives here as a wake; do not delegate it again`,
+                `already queued for ${target.name} (${sending.id}), not delivered yet: ${sent.error}; that copy goes when it can, and its task id arrives here as a wake once it lands; do not delegate it again`,
             );
             return 0;
         }
         out(
             sent.pulled
-                ? `${queuedText(target.name, sent)}; its task id arrives here as a wake (${sending.id}); do not delegate it again`
-                : `queued: ${target.name} is unreachable; the minute tick retries, and its task id arrives here as a wake (${sending.id}); do not delegate it again`,
+                ? `${queuedText(target.name, sent)}; its task id arrives here as a wake once it lands (${sending.id}); do not delegate it again`
+                : `queued for ${target.name} (${sending.id}), not delivered yet: ${sent.error}; the minute tick retries, and its task id arrives here as a wake once it lands; do not delegate it again`,
         );
         return 0;
     }

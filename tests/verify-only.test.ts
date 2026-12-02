@@ -36,7 +36,7 @@ describe("the receiving machine", () => {
         // Unreachable when delegated, so only the receiver can tell; the tick delivers it later.
         down();
         const ship = ["delegate", "m2", "the work", "--brief", brief(m1), "--project", "app", "--for", "T1"];
-        expect(m1.ok(ship)).toContain("queued: m2 is unreachable");
+        expect(m1.ok(ship)).toContain("queued for m2 (");
         up();
         m1.ok(["job", "tick"]);
         const reason =
@@ -99,7 +99,7 @@ describe("a delegation handed back by message", () => {
         m1.ok(["task", "add", "app", "parent work"]);
         down();
         const ship = ["delegate", "m2", "the work", "--brief", brief(m1), "--project", "app", "--for", "T1"];
-        expect(m1.ok(ship)).toContain("queued: m2 is unreachable");
+        expect(m1.ok(ship)).toContain("queued for m2 (");
         // m2 gets the delegation by pull and hands it back; its report waits in its outbox while m1 is unreachable.
         down("m1");
         m2.ok(["delegation", "receive", "--from", "m1"], { stdin: outboxBody(m1, "delegation") });

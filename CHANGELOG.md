@@ -26,6 +26,15 @@ queues`, `fleet check`, `pick`, `delegate` and the digest no longer probe a pair
 
 ### Fixed
 
+- `bin/toli delegate` to a target that does not take the delegation now prints
+  `queued for <machine> (<id>), not delivered yet: <why>` and nothing on stderr: a target that gave no answer within
+  the few seconds had printed `<machine> gave no answer within 5 s (unreachable: ...)` as a warning beside the queued
+  line, so a lead took the delegation as failed and sent the same work to two more machines, and the queued copies
+  made three tasks. The same delegation is now refused for another machine while a copy waits in the outbox
+  (`--force` sends it anyway), and other work for the same `--for` task warns naming the queued copy. The placement
+  checks ask the target alone first and the rest of the fleet after it: asked side by side with 27 machines, a loaded
+  lead read a target's half-second answer after 4-5 s and reported it unanswered (docs/sardars.md, T4596).
+
 - `bin/toli workspace prepare` (and `spawn --task`) starts a task branch or worktree from the project's working branch
   as this clone has it when it is at or ahead of origin's copy, so a catch-up merged here and not pushed yet is no
   longer left out; origin's copy only when the local branch is missing or strictly behind it, and the local branch

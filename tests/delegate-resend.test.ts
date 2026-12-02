@@ -44,7 +44,7 @@ describe("delegate to a target that stops answering", () => {
     test("a queued copy that lands after an earlier copy tells the delegator no second task was made", () => {
         const { m1, m2, down, up } = pair();
         down();
-        expect(m1.ok(["delegate", "m2", "later", "--brief", brief(m1)])).toContain("queued: m2 is unreachable");
+        expect(m1.ok(["delegate", "m2", "later", "--brief", brief(m1)])).toContain("queued for m2 (");
         const outbox = join(m1.root, "state", "outbox");
         const [queued = ""] = readdirSync(outbox);
         const { body } = JSON.parse(readFileSync(join(outbox, queued), "utf8")) as { body: string };
@@ -76,8 +76,8 @@ describe("delegate to a target that stops answering", () => {
         // check got no answer within its 5 s, so no send waits.
         expect(ms).toBeLessThan(10_000);
         expect(run.code).toBe(0);
-        expect(run.stdout).toContain("queued: m2 is unreachable");
-        expect(run.stderr).toContain("no answer from host2 within 5s");
+        expect(run.stdout).toStartWith("queued for m2 (");
+        expect(run.stdout).toContain("no answer from host2 within 5s");
         expect(readdirSync(join(m1.root, "state", "outbox")).filter((file) => file.endsWith(".json"))).toHaveLength(1);
         expect(existsSync(join(m2.root, "data", "backlog.json"))).toBe(false);
     });

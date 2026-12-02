@@ -88,7 +88,7 @@ describe("delegate", () => {
     test("an unreachable target gets the delegation from the tick, and the id arrives as a wake", () => {
         const { m1, m2, down, up } = pair();
         down();
-        expect(m1.ok(["delegate", "m2", "later", "--brief", brief(m1)])).toContain("queued: m2 is unreachable");
+        expect(m1.ok(["delegate", "m2", "later", "--brief", brief(m1)])).toContain("queued for m2 (");
         expect(readdirSync(join(m1.root, "state", "outbox"))).toHaveLength(1);
         expect(existsSync(join(m2.root, "data", "backlog.json"))).toBe(false);
         up();
@@ -188,7 +188,7 @@ describe("one open delegation per piece of work", () => {
     test("delegating again while the first copy waits in the outbox queues no second copy", () => {
         const { m1, m2, down, up } = pair();
         down();
-        expect(m1.ok(["delegate", "m2", "later", "--brief", brief(m1)])).toContain("queued: m2 is unreachable");
+        expect(m1.ok(["delegate", "m2", "later", "--brief", brief(m1)])).toContain("queued for m2 (");
         expect(m1.ok(["delegate", "m2", "later", "--brief", brief(m1)])).toContain("already queued for m2");
         expect(readdirSync(join(m1.root, "state", "outbox"))).toHaveLength(1);
         up();
