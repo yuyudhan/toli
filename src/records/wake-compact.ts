@@ -85,16 +85,18 @@ function leadParagraph(body: string): string {
 /**
  * Whether an item carries a decision for the user: a held task or a word asked of them; an ask for the user by any
  * of `names` (`for <name>`, `<name>, keep it?`, `<name>'s call`, `waiting on <name> to`; not `<name>'s` alone); a
- * `Should/Shall I`, `Can/Could/Would you`, `Do you want me to` or `Approve ...?` question; `please approve`, `needs
- * your decision`, `your call`, `let me know which`, `which one do you want`; options with a recommendation; or a
- * decision needed / what needs them. toli's own boilerplate about holds says "the user", so "the user" alone does not
+ * `Should/Shall I`, `Can/Could/Would you`, `Do you want me to` or `Approve ...?` question; `please approve`, `your
+ * call`, `let me know which`, `which one do you want`; options with a recommendation; or a decision needed / what
+ * needs them / needs their decision. toli's own boilerplate about holds says "the user", so "the user" alone does not
  * count. A decision line is negated only when the negation is all its line says (`Decision needed: none.`, `Needs
- * you: nothing new (all clear)`, `No decision needed from <user>.`, `nothing needs you`, an empty `Needs you (0):`
- * digest header); anything more (`no rush, but approve ...`, `no-go or go`, `none (<user> to pick later)`) keeps it,
- * since a lost ask costs more than a false mark.
+ * you: nothing new (all clear)`, `No decision needed from <user>.`, `nothing needs you`, `Nothing needs your
+ * decision.`, an empty `Needs you (0):` digest header); anything more (`no rush, but approve ...`, `no-go or go`,
+ * `none (<user> to pick later)`) keeps it, since a lost ask costs more than a false mark. Bold marks are read past,
+ * so `**Needs <user>:** nothing` is the negated line it reads as.
  */
-function needsYou(title: string, body: string, names: string[]): boolean {
+function needsYou(title: string, item: string, names: string[]): boolean {
     if (HELD_TITLE.test(title)) return true;
+    const body = item.replaceAll("**", "");
     const name = `(${names.map(escapeRegExp).join("|")})`;
     // A question is the rest of its sentence up to a `?`, never past `.`, `!` or a line end.
     const question = "[^.!?\\n]*\\?";
@@ -108,7 +110,6 @@ function needsYou(title: string, body: string, names: string[]): boolean {
         `\\bdo you want (me|us) to\\b${question}`,
         `\\bapprove\\b${question}`,
         "\\bplease approve\\b",
-        "\\bneeds your decision\\b",
         "\\byour call\\b",
         "\\blet me know which\\b",
         "\\bwhich one do you want\\b",
@@ -127,7 +128,7 @@ function needsYou(title: string, body: string, names: string[]): boolean {
     const negatedBefore = new RegExp(`^${from}${tail}`, "i");
     const negation = "(none|nothing( new| more| further)?|no|n/a)";
     const negatedAfter = new RegExp(`^\\s*(\\(0\\)|${from}\\s*[:-]\\s*${negation}${tail})`, "i");
-    for (const match of body.matchAll(new RegExp(`decision needed|\\bneeds (you|${name})\\b`, "gi"))) {
+    for (const match of body.matchAll(new RegExp(`decision needed|\\bneeds (you|your decision|${name})\\b`, "gi"))) {
         const before = body.slice(0, match.index).split("\n").at(-1) ?? "";
         const after = body.slice(match.index + match[0].length).split("\n", 1)[0] ?? "";
         const negated = (/\b(no|nothing)\s+$/i.test(before) && negatedBefore.test(after)) || negatedAfter.test(after);

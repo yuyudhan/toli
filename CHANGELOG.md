@@ -26,6 +26,12 @@ queues`, `fleet check`, `pick`, `delegate` and the digest no longer probe a pair
 
 ### Fixed
 
+- A scheduled headless run whose agent exits 0 without `bin/toli job finish` now records its final message as the
+  result, leading the file so the wake shows the verdict, with the captured output kept after it: `ok` when it states
+  a verdict the job's prompt asks the first line for, else the new status `unfinished` (docs/jobs.md). The wake no
+  longer marks `Nothing needs your decision.` or `**Needs <you>:** nothing.` as `[needs you]`, and the job prompt
+  says plainly that a run is recorded only through `bin/toli job finish` (T4714).
+
 - A release catch-up no longer merges into a checkout while a `bin/toli push` or a gate (`bin/toli gate run`,
   `push --gate`) runs in it: each holds its checkout (`state/checkout-holds/<pid>.json`) from before its gates,
   pre-push hook or recipe start until it ends, so the scan and `catch-up merge` say

@@ -28,8 +28,11 @@ import { noteCron, windowStart } from "./window.ts";
 
 export type JobShape = "scout" | "ship";
 export type Via = "session" | "headless";
-/** A run's recorded status; `timed-out`: a headless run stopped at its job's deadline (`maxMinutes`). */
-export type RunStatus = "ok" | "failed" | "timed-out";
+/**
+ * A run's recorded status; `timed-out`: a headless run stopped at its job's deadline (`maxMinutes`); `unfinished`: a
+ * headless run that exited 0 without `job finish` and whose final message states no verdict (src/jobs/verdict.ts).
+ */
+export type RunStatus = "ok" | "failed" | "timed-out" | "unfinished";
 
 export type JobConfig = {
     name: string;

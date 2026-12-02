@@ -99,6 +99,16 @@ or permissions); that question goes into the result too. The run finishes with `
 which writes the result to `data/jobs/<name>/<stamp>.md`. On a worker machine the result is also sent to the
 coordinator's inbox ([fleet.md](fleet.md)).
 
+A headless run whose agent exits 0 without calling `bin/toli job finish` still printed its final message, and that
+message becomes the result: it leads the result file (so the wake summarises it), with toli's note and the whole
+captured output (stdout and stderr) after it. The status is `ok` when a line of the message starts with one of the
+verdicts the job's prompt asks its result's first line for (the capitalised start of each quoted template after
+"first line", such as `TAGGED` in `the first line is 'TAGGED <tag> at <UTC>'`), and `unfinished` when it states
+none, or printed nothing; a job whose prompt names no such verdict takes any non-empty message as `ok`. An
+unfinished run keeps its omp session for the resume command, like a failed one. The wake marks the result
+`[needs you]` only for what the message itself asks of you; `Nothing needs your decision.` and `Needs <you>:
+nothing.` (bold or not) say the opposite and are not marked.
+
 A run that found nothing to do and changed nothing (an idle tick of a frequent job) finishes with
 `bin/toli job finish <name> <runId> --quiet`. The result is written and the run counts as usual (last run, last
 status, run history, `job results`), but it is never unseen: it does not wake the lead, does not show in the digest

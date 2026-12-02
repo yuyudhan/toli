@@ -28,8 +28,8 @@ export type LimitPause = {
 
 type LimitsFile = { limits: LimitPause[] };
 
-/** A headless attempt's exit code and combined output. */
-export type Outcome = { code: number; output: string };
+/** A headless attempt's exit code, combined output, and stdout alone (omp's final message in print mode). */
+export type Outcome = { code: number; output: string; stdout: string };
 
 /** Longest limit error kept on a pause and quoted in its notice. */
 const LIMIT_ERROR_CHARS = 300;

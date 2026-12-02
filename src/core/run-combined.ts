@@ -1,14 +1,17 @@
 import type { RunOptions } from "./util.ts";
 
-/** Run a program asynchronously with stdout and stderr captured into one interleaved stream; `onStart` gets its pid. */
+/**
+ * Run a program asynchronously with stdout and stderr captured into one interleaved stream (`output`), stdout alone
+ * kept too (`stdout`); `onStart` gets its pid.
+ */
 export async function runCombined(
     cmd: string[],
     options: RunOptions & { onStart?: (pid: number) => void } = {},
-): Promise<{ code: number; output: string }> {
+): Promise<{ code: number; output: string; stdout: string }> {
     const program = cmd[0];
     if (program === undefined) throw new Error("runCombined: empty command");
     const resolved = program.includes("/") ? program : Bun.which(program, { PATH: process.env.PATH ?? "" });
-    if (!resolved) return { code: 127, output: `${program}: command not found\n` };
+    if (!resolved) return { code: 127, output: `${program}: command not found\n`, stdout: "" };
     const chunks: string[] = [];
     const proc = Bun.spawn([resolved, ...cmd.slice(1)], {
         cwd: options.cwd ?? process.cwd(),
@@ -19,12 +22,17 @@ export async function runCombined(
         ...(options.timeoutMs === undefined ? {} : { timeout: options.timeoutMs }),
     });
     options.onStart?.(proc.pid);
-    const pump = async (stream: ReadableStream<Uint8Array>): Promise<void> => {
+    const stdout: string[] = [];
+    const pump = async (stream: ReadableStream<Uint8Array>, own: string[] | null): Promise<void> => {
         const decoder = new TextDecoder();
-        for await (const chunk of stream) chunks.push(decoder.decode(chunk, { stream: true }));
-        chunks.push(decoder.decode());
+        const keep = (text: string): void => {
+            chunks.push(text);
+            own?.push(text);
+        };
+        for await (const chunk of stream) keep(decoder.decode(chunk, { stream: true }));
+        keep(decoder.decode());
     };
-    await Promise.all([pump(proc.stdout), pump(proc.stderr)]);
+    await Promise.all([pump(proc.stdout, stdout), pump(proc.stderr, null)]);
     const code = await proc.exited;
-    return { code, output: chunks.join("") };
+    return { code, output: chunks.join(""), stdout: stdout.join("") };
 }

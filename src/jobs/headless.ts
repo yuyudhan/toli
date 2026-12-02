@@ -1,6 +1,7 @@
 // A scheduled job's headless run (`job tick`, `job run`): one omp on the job's tier's model, registered as load while it
 // runs, stopped at the job's deadline (`maxMinutes` in config/jobs.json) or when it stalls, and its result recorded
-// when the agent never called `job finish`. Details: docs/jobs.md.
+// when the agent never called `job finish`: from its final message when it exited 0 (src/jobs/verdict.ts), else its
+// captured output. Details: docs/jobs.md.
 import { rmSync } from "node:fs";
 import { loadMachine } from "../core/config.ts";
 import { adoptLoginEnv } from "../core/login-env.ts";
@@ -19,6 +20,7 @@ import { loadRetention } from "../records/prune.ts";
 import { type BegunRun, finishJob, type JobConfig, loadJobState, releaseJob } from "./jobs.ts";
 import { holdAwake } from "./keep-awake.ts";
 import { attemptWithinLimits, jobModel, type Outcome } from "./limit-pause.ts";
+import { deriveResult } from "./verdict.ts";
 
 /** A headless run's deadline when its job in config/jobs.json sets no `maxMinutes`. */
 export const DEFAULT_JOB_MAX_MINUTES = 30;
@@ -42,7 +44,8 @@ export function jobMaxMinutes(job: JobConfig): number | null {
  * minute) within the same deadline; a limit that names a later reset also pauses the model's due jobs until then
  * (limitPauseFor). One omp could not start because its auth broker is down is no run: it is released (releaseJob),
  * the job stays due, and the tick starts it once the broker backoff ends (src/harness/broker.ts). If the agent never
- * called `job finish`, record its captured output.
+ * called `job finish`, record its captured output: after its final message as the result when omp exited 0, `ok` when
+ * that states the job's verdict line and `unfinished` when not (deriveResult), else as a `failed` or `timed-out` run.
  */
 export async function runHeadless(job: JobConfig, begun: BegunRun): Promise<string> {
     const name = job.name;
@@ -81,7 +84,7 @@ export async function runHeadless(job: JobConfig, begun: BegunRun): Promise<stri
             const left = deadlineAt === null ? null : deadlineAt - Date.now();
             if (left !== null && left <= 0) {
                 timedOut = true;
-                return { code: 124, output: "" };
+                return { code: 124, output: "", stdout: "" };
             }
             const deadline =
                 left === null
@@ -134,9 +137,16 @@ export async function runHeadless(job: JobConfig, begun: BegunRun): Promise<stri
     else if (stalled) fallback += `; stopped: ${stallText(stall)}`;
     const ran = `omp ${choiceText({ ...choice, model })}${fallback}`;
     const stillRunning = loadJobState()[name]?.running?.runId === begun.runId;
+    // An agent that exited 0 without `job finish` still printed its final message: that is the result (T4714).
+    const derived =
+        stillRunning && !timedOut && !stalled && result.code === 0 ? deriveResult(job.prompt, result.stdout) : null;
     const failed =
-        timedOut || stalled || result.code !== 0 || (!stillRunning && loadJobState()[name]?.lastStatus === "failed");
-    // A failed run's session stays for the resume command omp printed; `bin/toli prune` removes it later.
+        timedOut ||
+        stalled ||
+        result.code !== 0 ||
+        derived?.status === "unfinished" ||
+        (!stillRunning && loadJobState()[name]?.lastStatus === "failed");
+    // A failed or unfinished run's session stays for the resume command omp printed; `bin/toli prune` removes it later.
     const session = failed ? sessionFile(sessionDir) : null;
     if (session === null) rmSync(sessionDir, { recursive: true, force: true });
     const resume =
@@ -148,11 +158,29 @@ export async function runHeadless(job: JobConfig, begun: BegunRun): Promise<stri
               ];
     if (!stillRunning)
         return `job ${name} ${begun.runId}: finished by the agent (${ran}, exit ${result.code})${session === null ? "" : `; session kept in ${sessionDir}`}`;
+    const capture = ["```text", result.output.trimEnd(), "```"];
+    if (derived !== null) {
+        const message = result.stdout.trim();
+        const note =
+            message === ""
+                ? "omp exited 0 without calling `bin/toli job finish` and printed no final message: result unfinished."
+                : `omp exited 0 without calling \`bin/toli job finish\`; toli recorded its final message above as the result, ${derived.status}: ${derived.why}.`;
+        const body = [
+            ...(message === "" ? [] : [message, ""]),
+            note,
+            `Model: ${ran}.`,
+            "",
+            "Captured output (stdout and stderr):",
+            ...capture,
+            ...resume,
+        ].join("\n");
+        const path = finishJob(name, begun.runId, body, derived.status);
+        return `job ${name} ${begun.runId}: ${ran}, exit 0 without job finish, result ${derived.status} from its final message, ${path}`;
+    }
     const lead = timedOut
         ? `Timed out: omp was still running at this job's deadline of ${maxMinutes} min (maxMinutes in config/jobs.json) and was stopped without calling \`bin/toli job finish\`; captured output follows.`
         : `omp exited ${result.code} without calling \`bin/toli job finish\`; captured output follows.`;
-    const body = [lead, `Model: ${ran}.`, "", "```text", result.output.trimEnd(), "```", ...resume].join("\n");
-    const status = timedOut ? "timed-out" : result.code === 0 ? "ok" : "failed";
-    const path = finishJob(name, begun.runId, body, status);
+    const body = [lead, `Model: ${ran}.`, "", ...capture, ...resume].join("\n");
+    const path = finishJob(name, begun.runId, body, timedOut ? "timed-out" : "failed");
     return `job ${name} ${begun.runId}: ${ran}, ${timedOut ? "timed out" : `exit ${result.code}`}, result ${path}`;
 }

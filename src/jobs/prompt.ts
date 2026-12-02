@@ -12,6 +12,7 @@ export function buildPrompt(job: JobConfig, runId: string, via: Via, machine: Ma
         `Scheduled toli job "${job.name}" on machine ${machine.name} (run ${runId}, via ${via}).`,
         "",
         "Rules for scheduled runs:",
+        `- Your last step is the shell command \`bin/toli job finish ${job.name} ${runId}\` (exact form at the end): a run is recorded only through it. Printing the result as your final message records nothing.`,
         "- Never push, merge, or open a PR. Never ask questions: nobody is watching this run.",
         "- Put anything that needs the user's decision into the result instead of asking.",
         userWordRule("Put it in the result instead."),
@@ -25,11 +26,12 @@ export function buildPrompt(job: JobConfig, runId: string, via: Via, machine: Ma
         "Job:",
         job.prompt,
         "",
-        `When done, pipe the final result (outcome, evidence, anything needing a decision) from ${paths.root()} into:`,
+        `Last step, required: run this shell command from ${paths.root()}, the result as its stdin:`,
         `bin/toli job finish ${job.name} ${runId} <<'EOF'`,
-        "<result>",
+        "<result: the line the job asks for first, if any, then the outcome, evidence and anything needing a decision>",
         "EOF",
         "If this run found nothing to do and changed nothing, add --quiet after the run id (never for a failure).",
+        "Run it even when the run failed or found nothing (--status failed after the run id for a failure); then stop.",
     );
     return lines.join("\n");
 }
