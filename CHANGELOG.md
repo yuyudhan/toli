@@ -62,6 +62,11 @@ queues`, `fleet check`, `pick`, `delegate` and the digest no longer probe a pair
   tasks from the branch its clone is checked out on (unless that is a task's own branch) instead of origin's default
   branch (docs/projects.md "Workspace strategy", T768).
 
+- `bin/toli push --task` (and `pr create`/`pr status --task` without `--head`) acts on the branch the work is on when
+  the task worktree stays on its task branch while the project's own name for the work sits at the same commit
+  (`git branch wf/<key>` beside it), and says so with the flag that sends the task branch instead; it had pushed the
+  task branch's name. Two or more such branches are refused, each named with `--head` (docs/delivery.md, T4221).
+
 - toli's cargo shim no longer loops through a wrapper that calls it back (T467). A throwaway `cargo` wrapper first on
   PATH that exec'd `bin/shims/cargo` became the shim's "real" cargo, so `cargo build` looped shim -> `build-slot` ->
   wrapper -> shim, spawning processes for an hour at load 511 with 15 of 15 GB RAM used, and rustc never ran. The shim

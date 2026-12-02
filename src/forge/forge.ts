@@ -15,7 +15,7 @@ import { BitbucketClient, bitbucketCredentials, bitbucketCredentialsHelp } from 
 import { type ForgeClient, GhClient, GlabClient } from "./cli.ts";
 import { parseGateWait } from "./gate.ts";
 import { pushGates, slotFreePushSha } from "./gate-hook.ts";
-import { requireBranch, requirePushAuthority, requirePushCheckout, requireTaskHead } from "./push-checkout.ts";
+import { requirePushAuthority, requirePushCheckout, requireTaskHead, workBranch } from "./push-checkout.ts";
 import { pushTag } from "./push-tag.ts";
 
 /** `--task T<n>`: the project command acts on that task's workspace (its worktree or task branch). */
@@ -221,6 +221,8 @@ export function forgeCommand(argv: string[]): void {
  * src/forge/push-tag.ts), under the same authority, checkout and hook checks; it runs no gate itself. `--head <branch>`
  * (with `--task`) pushes that branch instead of the one the task's worktree is on or records, when the branch is
  * exactly the worktree's HEAD commit; `pr create --task T<n> --head <branch>` then opens the pull request from it.
+ * Without `--head`, the one other branch at a task's HEAD that carries commits its base lacks is the one pushed
+ * (workBranch, T4221).
  */
 export async function pushCommand(argv: string[]): Promise<void> {
     const args = new Args(argv, {
@@ -242,7 +244,7 @@ export async function pushCommand(argv: string[]): Promise<void> {
             "push --head needs --task <T-id> (the task's worktree it names a branch of) and pushes a branch, not a --tag",
         );
     if (named !== undefined) requireTaskHead(work, named, "push", true);
-    const branch = named ?? (tag === undefined ? requireBranch(work, "push") : (currentBranch(dir) ?? "HEAD"));
+    const branch = named ?? (tag === undefined ? workBranch(work, "push") : (currentBranch(dir) ?? "HEAD"));
     const checkout = { expected: args.str("branch"), train: args.bool("release-train"), ownTask: task?.id ?? null };
     requirePushCheckout(project, dir, branch, checkout);
     const attribution = pushAttribution(args, task?.id);

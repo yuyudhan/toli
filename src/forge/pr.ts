@@ -12,7 +12,7 @@ import { workDir } from "../projects/workspace.ts";
 import { MERGE_METHODS, type MergeMethod, type PrStatus, type PrSummary } from "./cli.ts";
 import { clientFor, projectForge } from "./forge.ts";
 import { createVerified, requireOwnPr, updateVerified } from "./pr-verify.ts";
-import { requireBranch, requireTaskHead } from "./push-checkout.ts";
+import { requireTaskHead, workBranch } from "./push-checkout.ts";
 
 /** `--task T<n>`: the command acts on that task's workspace (its worktree or task branch). */
 const TASK_FLAG = "task";
@@ -115,7 +115,7 @@ async function prCreate(argv: string[]): Promise<void> {
     let head: string;
     let checkRev = "HEAD";
     if (named === undefined) {
-        head = requireBranch(work, "open a pull request");
+        head = workBranch(work, "open a pull request");
         requirePushed(dir, pushHint, head, { name: "HEAD", sha: headSha(dir) });
     } else {
         head = named;
@@ -154,8 +154,7 @@ async function prStatus(argv: string[]): Promise<void> {
     const project = findProject(args.pos(0, "project"));
     const work = workDir(project.name, args.str(TASK_FLAG));
     const id = args.positional[1];
-    const ref =
-        id !== undefined ? { id } : { branch: requireBranch(work, "find the pull request of the current branch") };
+    const ref = id !== undefined ? { id } : { branch: workBranch(work, "find the pull request of the current branch") };
     const target = projectForge(project);
     const status = await clientFor(target, work.dir).status(ref);
     requireOwnPr(status, target, ref.branch ?? status.source);

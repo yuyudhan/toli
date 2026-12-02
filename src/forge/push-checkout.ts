@@ -8,17 +8,18 @@ import { relative } from "node:path";
 import { currentBranch, git, headSha, resolveSha } from "../core/git.ts";
 import { paths } from "../core/paths.ts";
 import { addressName } from "../core/persona.ts";
-import { now, ToliError } from "../core/util.ts";
+import { now, ToliError, warn } from "../core/util.ts";
+import { namesTask, refExists } from "../projects/base-branch.ts";
 import { checkoutHolder } from "../projects/catch-up-hold.ts";
-import { loadProjects } from "../projects/projects.ts";
+import { findProject, loadProjects } from "../projects/projects.ts";
 import { requireTaskBranch } from "../projects/task-branch.ts";
-import type { Task } from "../records/backlog.ts";
+import { loadBacklog, type Task } from "../records/backlog.ts";
 
 /**
  * The branch `work.dir` (workDir, src/projects/workspace.ts) has checked out, refusing a detached HEAD or a task's
  * workspace on another branch than the task's own (`work.branch`).
  */
-export function requireBranch(
+function requireBranch(
     work: { dir: string; task: Task | null; branch: string | null; why?: string },
     action: string,
 ): string {
@@ -26,6 +27,65 @@ export function requireBranch(
     const branch = currentBranch(work.dir);
     if (branch === null) throw new ToliError(`refusing to ${action}: ${work.dir} is on a detached HEAD`);
     return branch;
+}
+
+/**
+ * The branch `bin/toli push` and `pr create`/`pr status` act on without `--head` (T4221): requireBranch's, except in a
+ * task's own workspace whose HEAD carries commits its base lacks and is also the tip of another branch (the project's
+ * own name for the work, `git branch wf/<key>` beside the task branch): that one branch is the work's, and is used,
+ * said on stderr with the flag that sends the task branch instead. Several such branches are refused, each named with
+ * the flag that picks it. Never one that is the base, the project's working branch or origin's default, nor another
+ * task's branch (recorded on it or naming it).
+ */
+export function workBranch(
+    work: { dir: string; task: Task | null; branch: string | null; why?: string },
+    action: string,
+): string {
+    const branch = requireBranch(work, action);
+    const task = work.task;
+    if (task === null || work.branch === null) return branch;
+    const base = task.workspace?.base ?? null;
+    const atHead = headSha(work.dir);
+    const bases = base === null ? [] : [`refs/remotes/origin/${base}`, `refs/heads/${base}`];
+    if (
+        bases.some(
+            (ref) => refExists(work.dir, ref) && git(work.dir, ["merge-base", "--is-ancestor", atHead, ref]).code === 0,
+        )
+    )
+        return branch;
+    const project = findProject(task.project);
+    const originHead = git(work.dir, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]);
+    const fixed = new Set([
+        branch,
+        base,
+        project.branch,
+        project.baseBranch,
+        originHead.stdout.trim().replace(/^origin\//, ""),
+    ]);
+    const others = loadBacklog().tasks.filter((other) => other.id !== task.id && other.project === task.project);
+    const listed = git(work.dir, ["for-each-ref", "--points-at", atHead, "--format=%(refname)", "refs/heads"]);
+    const candidates = listed.stdout
+        .split("\n")
+        .filter((ref) => ref.startsWith("refs/heads/"))
+        .map((ref) => ref.slice("refs/heads/".length))
+        .filter(
+            (name) =>
+                !fixed.has(name) &&
+                !others.some((other) => other.workspace?.branch === name || namesTask(name, other.id)),
+        );
+    const [only] = candidates;
+    if (only === undefined) return branch;
+    if (candidates.length > 1)
+        throw new ToliError(
+            `refusing to ${action}: ${work.dir}'s HEAD ${atHead.slice(0, 12)} on ${task.id}'s branch ${branch} is also ` +
+                `the tip of ${candidates.join(", ")}; name the branch the work is on: ` +
+                [...candidates, branch].map((name) => `--head ${name}`).join(" or "),
+        );
+    warn(
+        `toli: ${only} is at ${task.id}'s HEAD ${atHead.slice(0, 12)} beside its branch ${branch}: acting on ${only} ` +
+            `(--head ${branch} acts on the task branch instead)`,
+    );
+    return only;
 }
 
 /**

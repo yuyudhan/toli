@@ -78,6 +78,48 @@ describe("--head with --task", () => {
         }
     });
 
+    // T4221: a project's own branch name for the task's work, made at the worktree's HEAD (`git branch wf/<key>`) while
+    // the worktree stays on the task branch, is the branch the work is on; push had sent the task branch's name.
+    test("the one other branch at the worktree's HEAD is what push and pr create send, with no --head", () => {
+        const fb = taskBox();
+        fb.box.git(fb.wt, ["branch", "idx/camera"]);
+        const push = fb.box.toli(["push", "app", "--task", "T1"], { env: fb.env });
+        expect(push.code).toBe(0);
+        expect(push.stderr).toContain("idx/camera");
+        expect(push.stderr).toContain("--head toli/m1/T1-fix-camera");
+        expect(fb.box.git(fb.wt, ["ls-remote", "origin", "refs/heads/idx/camera"])).toStartWith(fb.sha);
+        expect(fb.box.git(fb.wt, ["ls-remote", "origin", "refs/heads/toli/*"])).toBe("");
+        expect(fb.box.ok(pr(["--task", "T1"]), { env: fb.env })).toContain("/pull/12");
+        expect((created(fb)[0] ?? []).slice(0, 5)).toEqual(["gh", "pr", "create", "--head", "idx/camera"]);
+    });
+
+    test("two other branches at the worktree's HEAD are refused, naming both; --head picks one", () => {
+        const fb = taskBox();
+        fb.box.git(fb.wt, ["branch", "idx/camera"]);
+        fb.box.git(fb.wt, ["branch", "idx/lens"]);
+        const push = fb.box.toli(["push", "app", "--task", "T1"], { env: fb.env });
+        expect(push.code).toBe(1);
+        expect(push.stderr).toContain("--head idx/camera");
+        expect(push.stderr).toContain("--head idx/lens");
+        expect(fb.box.git(fb.wt, ["ls-remote", "origin"])).not.toContain("refs/heads/idx/");
+        expect(fb.box.git(fb.wt, ["ls-remote", "origin", "refs/heads/toli/*"])).toBe("");
+
+        fb.box.ok(["push", "app", "--task", "T1", "--head", "toli/m1/T1-fix-camera"], { env: fb.env });
+        expect(fb.box.git(fb.wt, ["ls-remote", "origin", "refs/heads/toli/m1/T1-fix-camera"])).toStartWith(fb.sha);
+    });
+
+    test("a branch at HEAD with none of the task's commits (the base, before any commit) is not taken", () => {
+        const fb = forgeBox("https://github.com/acme/app.git");
+        fb.box.ok(["project", "set", "app", "--workspace", "worktree-per-task"]);
+        fb.box.ok(["task", "add", "app", "Fix camera"]);
+        fb.box.ok(["workspace", "prepare", "T1"]);
+        const wt = join(fb.box.root, "projects", ".worktrees", "app", "T1");
+        fb.box.git(wt, ["branch", "idx/camera"]);
+        fb.box.ok(["push", "app", "--task", "T1"], { env: fb.env });
+        expect(fb.box.git(wt, ["ls-remote", "origin", "refs/heads/idx/camera"])).toBe("");
+        expect(fb.box.git(wt, ["ls-remote", "origin", "refs/heads/toli/m1/T1-fix-camera"])).not.toBe("");
+    });
+
     test("a branch that does not carry the task's commits is refused, naming why", () => {
         const fb = taskBox();
         fb.box.git(fb.wt, ["branch", "elsewhere", "main"]);

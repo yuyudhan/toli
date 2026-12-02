@@ -106,7 +106,12 @@ With `--task`, `--head` must be a branch the task worktree's commits are on: `pu
 worktree's HEAD commit (it pushes the gated commit), `pr create` a branch whose history contains that HEAD (origin's
 copy when there is no local one); any other branch is refused with the reason, so no temporary worktree is needed.
 When the worktree is on another branch than the task's recorded one, the refusal names the flag to use
-(`--head <the branch it is on>`). `push --head` needs `--task` and cannot combine with `--tag`.
+(`--head <the branch it is on>`). `push --head` needs `--task` and cannot combine with `--tag`. Without `--head`, a
+task worktree that stays on the task branch while the project's own name for the work sits at the same commit
+(`git branch wf/<key>` beside it) pushes, and opens or finds the pull request from, that branch, and says so on stderr
+with the flag that sends the task branch instead (`--head <task branch>`). Only a HEAD with commits the task's base
+lacks counts, and never the base, the project's working branch, origin's default branch or another task's branch; two
+or more such branches are refused, each named with `--head`.
 
 `pr create` and `pr status` never show, edit or re-title a pull request that is not this repository's or not from the
 head asked for: each pull request the forge returns is checked, after lookup and after create, to be on the project's
