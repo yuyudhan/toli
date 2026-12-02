@@ -13,6 +13,7 @@ import { keepDiskBeforeWork } from "../fleet/disk-before-work.ts";
 import { jobsPause } from "../fleet/dispatch-pause.ts";
 import { idleSessionText, sessionPresence } from "../fleet/idle-session.ts";
 import { runDueFleetCheck } from "../fleet/oversight.ts";
+import { alertSilentRails } from "../fleet/rail-silence.ts";
 import type { RunRecord } from "../fleet/resources.ts";
 import { keepSccache } from "../fleet/sccache-keep.ts";
 import { alertSessionMemory } from "../fleet/session-memory.ts";
@@ -302,6 +303,8 @@ export async function tick(): Promise<void> {
     logStep("battery check failed", alertLowBattery);
     // omp's auth broker down on this machine: one alert per outage, forwarded to the coordinator (broker-alert.ts).
     logStep("broker check failed", alertBrokerDown);
+    // A release rail unheard for 30 minutes: one inbox item naming its held tasks and a stand-in (rail-silence.ts).
+    logStep("silent rail check failed", alertSilentRails);
     try {
         const fleet = await runDueFleetCheck();
         if (fleet) log(fleet);

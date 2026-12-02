@@ -251,6 +251,16 @@ For ship work (builds, and verify work, which is ship work's check) of a project
 Scout work, release work sent with `--rail-ok`, and `talk` still reach a rail. Unlike `lead full`, explicit work and
 `pick --shape scout` still go to it; unlike `lead decline`, it leaves scout work of the project to it.
 
+A silent rail gets a stand-in named. The coordinator's tick treats as a rail of a project both the project's landing
+rail (`bin/toli project set <p> --integration-branch <b> --rail <machine>`) and a machine whose last snapshot here
+carries its own `lead rail` mark (for every project: the projects of that snapshot). Once it has not heard from a rail
+for 30 minutes (no fleet probe answer and no outbox pull, the signals the re-home check reads), it posts one inbox
+item: `release rail <machine> silent <time> (<projects>): <n> held tasks, stand-in <machine>`. The item lists each
+task this machine delegated to the rail with its `bin/toli task rehome` command, and names the stand-in: a machine
+heard from in the last 30 minutes that has every project of the rail, another rail of them first, then an available
+machine, then the least loaded per CPU (`none` when no machine qualifies). It is posted once per silence; a rail heard
+from again and then silent again alerts anew (state/rail-silence.json). A rail never heard from here alerts nothing.
+
 ### Release ledgers
 
     bin/toli ledger add <project> <KEY>... --state built|bundled|verified|released [--release <r>] [--task <id>]

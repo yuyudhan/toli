@@ -192,6 +192,8 @@ export const paths = {
     reachState: () => join(repoRoot(), "state", "reach.json"),
     /** Each fleet machine's last `resources` snapshot seen here, shown stale while it is unreachable (fleet-probe.ts). */
     fleetSeen: () => join(repoRoot(), "state", "fleet-seen.json"),
+    /** Each release rail's silence already alerted: its last-heard time when posted (src/fleet/rail-silence.ts). */
+    railSilence: () => join(repoRoot(), "state", "rail-silence.json"),
     /** Each paired peer's heartbeat row: up, degraded or down, since when, and why (src/peer/connectivity.ts). */
     fleetConnectivity: () => join(repoRoot(), "state", "fleet", "connectivity.json"),
     /** Reused ssh connections to fleet machines: the generated client config and one control socket per host. */
