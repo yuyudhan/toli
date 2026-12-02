@@ -35,6 +35,16 @@ function oldestFirst<T extends { item: OutboxItem; path: string; file: string }>
     return dated.map(({ entry }) => entry);
 }
 
+/** The item in `path`, or null once it is gone: its sender finished with it (or claimed it) since the listing. */
+function readItem(path: string): OutboxItem | null {
+    try {
+        return readJson<OutboxItem | null>(path, null);
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+        throw error;
+    }
+}
+
 /**
  * The items being sent right now, oldest first. A claim whose process is gone goes back to the queue first, so the
  * next send takes it at once; so does one claimed (renamed, which sets its ctime) over SENDING_STALE_MS ago.
@@ -63,7 +73,7 @@ export function sendingItems(): Sending[] {
             }
             continue;
         }
-        const item = readJson<OutboxItem | null>(path, null);
+        const item = readItem(path);
         if (item !== null) held.push({ file, item, pid, path });
     }
     return oldestFirst(held).map(({ file, item, pid }) => ({ file, item, pid }));
@@ -77,7 +87,7 @@ export function queuedItems(): Queued[] {
     const entries: Array<Queued & { path: string }> = [];
     for (const file of readdirSync(dir).filter((entry) => entry.endsWith(".json"))) {
         const path = join(dir, file);
-        const item = readJson<OutboxItem | null>(path, null);
+        const item = readItem(path);
         if (item !== null) entries.push({ file, item, path });
     }
     return oldestFirst(entries).map(({ file, item }) => ({ file, item }));
