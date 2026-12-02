@@ -11,7 +11,6 @@ import { POLL_MS, slotHolder, takeInTurn } from "./build-queue.ts";
 import {
     type HeldSlot,
     liveStackProjectAt,
-    nodeHeapEnv,
     resumeDevStacksWhenIdle,
     runInSlot,
     slotSizing,
@@ -28,6 +27,7 @@ import {
 } from "./heavy-step-slot.ts";
 import { idleWatch, sampleIdle } from "./idle-slots.ts";
 import { pauseLiveStacks, resumeLiveStacks, whileStackInUse } from "./live-stack-pause.ts";
+import { nodeHeapEnv } from "./node-heap.ts";
 import { processTable, treeRunning } from "./outside-builds.ts";
 import { projectAt } from "./release-priority.ts";
 import { capacityWhileWaiting } from "./slot-capacity.ts";

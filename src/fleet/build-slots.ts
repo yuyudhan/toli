@@ -41,6 +41,7 @@ import { DEFERRED_SLOT_ENV, deferredSlotRun, slotFromRun } from "./heavy-step-sl
 import { waitForLentBuilds } from "./lent-slots.ts";
 import { resumeAbandonedLiveStacks, whileLiveStacksPaused, whileStackInUse } from "./live-stack-pause.ts";
 import { checkNotLongLived } from "./long-lived-command.ts";
+import { nodeHeapEnv } from "./node-heap.ts";
 import { priorityReleaseRunning, projectAt, realOrNull, within } from "./release-priority.ts";
 import { type Capacity, capacityFor } from "./resources.ts";
 import { capacityWhileWaiting } from "./slot-capacity.ts";
@@ -51,9 +52,6 @@ export const FORWARDED_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 const BUILD_MEMORY_SHARE = 0.58;
 /** The MB a default cap leaves for the system and one project's test stack, where that still leaves half the RAM. */
 const BUILD_MEMORY_RESERVE_MB = 6144;
-/** The share of a build's memory cap one Node process's heap may take (`--max-old-space-size`). */
-const NODE_HEAP_SHARE = 0.5;
-const NODE_HEAP_FLAG = /--max[-_]old[-_]space[-_]size\b/;
 const MB = 1024 * 1024;
 
 /**
@@ -84,18 +82,6 @@ export function buildMemoryMaxMB(machine: Machine, totalMB: number): number {
         throw new ToliError("config/machine.json capacity.buildMemoryMax must be a non-negative integer (MB)");
     }
     return raw;
-}
-
-/**
- * `NODE_OPTIONS` capping each Node process's heap at `NODE_HEAP_SHARE` of a build's memory cap `memoryMaxMB`, added to
- * the caller's `base` options; none when there is no cap or the caller set a heap size of its own. Node sizes its heap
- * from the machine's RAM, not the build's cap, so uncapped it grows until the cap's OOM kill takes it.
- */
-export function nodeHeapEnv(base: Record<string, string | undefined>, memoryMaxMB: number): Record<string, string> {
-    const options = (base.NODE_OPTIONS ?? "").trim();
-    if (memoryMaxMB === 0 || NODE_HEAP_FLAG.test(options)) return {};
-    const cap = `--max-old-space-size=${Math.max(1, Math.floor(memoryMaxMB * NODE_HEAP_SHARE))}`;
-    return { NODE_OPTIONS: options === "" ? cap : `${options} ${cap}` };
 }
 
 /** Where a build runs: its slot's number (0 without a slot) and its scope's memory cap in MB (0: none). */
