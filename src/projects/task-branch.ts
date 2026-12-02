@@ -161,6 +161,7 @@ export function followMovedWorktree(
  * Refuse to commit, push or open a pull request from a task's workspace on another branch than the task's own
  * (`branch`, from workDir in src/projects/workspace.ts), so commit and push always act on the same branch. `headFlag`
  * (push and pr) adds the other way out: `--head <the branch it is on>`, for a branch that carries the task's commits.
+ * A later round that starts over without the task's commits is pointed at `workspace prepare --drop-commits`.
  */
 export function requireTaskBranch(
     target: { dir: string; task: Task | null; branch: string | null; why?: string },
@@ -176,11 +177,17 @@ export function requireTaskBranch(
             ? ` To push or open the pull request from "${actual}" instead, name it on both: push --task ${id} --head ` +
               `${actual}, then pr create --task ${id} --head ${actual} (it must carry ${id}'s commits).`
             : "";
+    const fresh =
+        target.task === null
+            ? ""
+            : ` A later round that starts over on another base without ${id}'s commits gets a new branch of its own, ` +
+              `"${target.branch}" kept: switch back, then bin/toli workspace prepare ${id} --rebase-to <base branch> ` +
+              "--new-branch --drop-commits.";
     throw new ToliError(
         `refusing: ${target.dir} is on ${actual === null ? "a detached HEAD" : `"${actual}"`}, but ${id}'s branch is ` +
             `"${target.branch}"${why}; commit, push and pr act only on it. Switch back (git -C ${target.dir} switch ` +
             `${target.branch}), then keep it, rename it (git -C ${target.dir} branch -m <name>) or re-cut it ` +
             `(git -C ${target.dir} switch -c <name>, then git -C ${target.dir} branch -d ${target.branch}); toli ` +
-            `follows a rename or re-cut.${flag} Else ask ${addressName()}.`,
+            `follows a rename or re-cut.${flag}${fresh} Else ask ${addressName()}.`,
     );
 }

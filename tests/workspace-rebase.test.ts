@@ -1,6 +1,7 @@
 // `workspace prepare T<n> --rebase-to <branch> --new-branch` (T299): a task's own commits rebuilt onto a new base on
-// a fresh `-r<n>` branch, the old branch untouched, and a conflict that stops before anything changes. Run in process
-// so coverage sees src/projects/workspace-rebase.ts.
+// a fresh `-r<n>` branch, the old branch untouched, and a conflict that stops before anything changes; with
+// `--drop-commits` (T1059) the fresh branch carries none of them. Run in process so coverage sees
+// src/projects/workspace-rebase.ts.
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -108,6 +109,33 @@ describe("workspace prepare --rebase-to --new-branch", () => {
         expect(box.ok(["workspace", "prepare", "T1"])).toBe(`worktree-per-task: ${checkout} on ${OLD} from main`);
     });
 
+    test("--drop-commits starts -r2 at the new base with none of the task's commits, and commit --task lands there", () => {
+        const { box, clone, checkout } = prepared("worktree-per-task");
+        commit(box, checkout, { "api.txt": "api\n" }, "add api");
+        const oldTip = box.git(clone, ["rev-parse", OLD]);
+        pushNightly(box, clone, { "nightly.txt": "nightly\n" });
+        const workspace = commandIn(box.root, workspaceCommand);
+
+        expect(
+            workspace(["prepare", "T1", "--rebase-to", "nightly-2", "--new-branch", "--drop-commits"]).split("\n"),
+        ).toEqual([
+            `worktree-per-task: ${checkout} on ${OLD}-r2 from nightly-2`,
+            `started ${OLD}-r2 at nightly-2 with none of ${OLD}'s commits; ${OLD} is untouched`,
+        ]);
+        expect(box.git(checkout, ["rev-parse", "HEAD"])).toBe(box.git(clone, ["rev-parse", "origin/nightly-2"]));
+        expect(existsSync(join(checkout, "api.txt"))).toBe(false);
+        expect(existsSync(join(checkout, "nightly.txt"))).toBe(true);
+
+        writeFileSync(join(checkout, "tests.txt"), "tests\n");
+        const sha = box.ok(["commit", "app", "--task", "T1", "-m", "add tests", "--", "tests.txt"]);
+        expect(box.git(clone, ["rev-parse", `${OLD}-r2`])).toBe(sha);
+        expect(box.git(checkout, ["log", "--format=%s", "origin/nightly-2..HEAD"])).toBe("add tests");
+        expect(box.git(clone, ["rev-parse", OLD])).toBe(oldTip);
+        expect(box.ok(["workspace", "prepare", "T1"])).toBe(
+            `worktree-per-task: ${checkout} on ${OLD}-r2 from nightly-2`,
+        );
+    });
+
     test("refuses uncommitted work, a lone flag, mixed flags and a task without a branch of its own", () => {
         const { box, checkout } = prepared("worktree-per-task");
         commit(box, checkout, { "api.txt": "api\n" }, "add api");
@@ -119,6 +147,8 @@ describe("workspace prepare --rebase-to --new-branch", () => {
         expect(readFileSync(join(checkout, "api.txt"), "utf8")).toBe("edited\n");
         expect(() => workspace(["prepare", "T1", "--rebase-to", "main"])).toThrow("go together");
         expect(() => workspace(["prepare", "T1", "--new-branch"])).toThrow("go together");
+        expect(() => workspace(["prepare", "T1", "--drop-commits"])).toThrow("go together");
+        expect(() => workspace(["prepare", "T1", "--rebase-to", "main", "--drop-commits"])).toThrow("go together");
         expect(() => workspace(["prepare", "T1", "--rebase-to", "main", "--new-branch", "--reset"])).toThrow(
             "--rebase-to goes without --reset and --same-branch",
         );

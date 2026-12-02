@@ -112,6 +112,15 @@ describe("commit --task still refuses an unrelated branch", () => {
         refused(box, work, `"fix/camera" does not carry ${RECORDED}'s commits`);
     });
 
+    test("a fresh branch cut by hand beside the kept old one is refused, naming --drop-commits", () => {
+        const { box, work } = setup("worktree-per-task");
+        commitFile(box, work, "a.txt");
+        const oldTip = box.git(work, ["rev-parse", RECORDED]);
+        box.git(work, ["switch", "--no-track", "-c", "fix/camera-r2", "origin/main"]);
+        refused(box, work, "bin/toli workspace prepare T1 --rebase-to <base branch> --new-branch --drop-commits");
+        expect(box.git(work, ["rev-parse", RECORDED])).toBe(oldTip);
+    });
+
     test("a branch not cut from the task's branch (an orphan)", () => {
         const { box, work } = setup("worktree-per-task");
         box.git(work, ["switch", "--orphan", "fix/camera"]);

@@ -306,28 +306,40 @@ function workspaceLine(workspace: TaskWorkspace): string {
     return `${workspace.strategy}: ${workspace.path} on ${workspace.branch ?? "(detached)"}${workspace.base === null ? "" : ` from ${workspace.base}`}${workspace.pinned === true ? " (pinned)" : ""}`;
 }
 
-/** `--rebase-to <branch> --new-branch`: rebuild the task's commits onto `branch` on a fresh branch (T299). */
+/**
+ * `--rebase-to <branch> --new-branch [--drop-commits]`: rebuild the task's commits onto `branch` on a fresh branch
+ * (T299), or start that branch at `branch` without them (T1059).
+ */
 function rebuildCommand(args: Args, taskId: string, onto: string | undefined): void {
     if (onto === undefined || !args.bool("new-branch"))
         throw new ToliError(
-            "--rebase-to <branch> and --new-branch go together: the rebuild goes to a fresh branch and never rewrites the old one",
+            "--rebase-to <branch> and --new-branch go together (--drop-commits needs both): the rebuild goes to a " +
+                "fresh branch and never rewrites the old one",
         );
     if (args.bool("reset") || args.bool("same-branch"))
         throw new ToliError("--rebase-to goes without --reset and --same-branch");
-    const rebuilt = rebuildWorkspace(taskId, onto);
+    const drop = args.bool("drop-commits");
+    const rebuilt = rebuildWorkspace(taskId, onto, drop);
     if (args.bool("json")) printJson(rebuilt);
     else
         out(
-            `${workspaceLine(rebuilt.workspace)}\nrebuilt ${plural(rebuilt.commits, "commit")} of ${rebuilt.from} onto ${onto}; ${rebuilt.from} is untouched`,
+            `${workspaceLine(rebuilt.workspace)}\n${
+                drop
+                    ? `started ${rebuilt.workspace.branch} at ${onto} with none of ${rebuilt.from}'s commits`
+                    : `rebuilt ${plural(rebuilt.commits, "commit")} of ${rebuilt.from} onto ${onto}`
+            }; ${rebuilt.from} is untouched`,
         );
 }
 
 function prepareCommand(argv: string[]): void {
-    const args = new Args(argv, { booleans: ["json", "reset", "same-branch", "new-branch"], values: ["rebase-to"] });
+    const args = new Args(argv, {
+        booleans: ["json", "reset", "same-branch", "new-branch", "drop-commits"],
+        values: ["rebase-to"],
+    });
     args.maxPositional(1);
     const taskId = args.pos(0, "task id");
     const onto = args.str("rebase-to");
-    if (onto !== undefined || args.bool("new-branch")) {
+    if (onto !== undefined || args.bool("new-branch") || args.bool("drop-commits")) {
         rebuildCommand(args, taskId, onto);
         return;
     }
@@ -337,12 +349,12 @@ function prepareCommand(argv: string[]): void {
 }
 
 const USAGE =
-    "usage: toli workspace prepare <T-id> [--reset | --same-branch | --rebase-to <branch> --new-branch] | " +
-    "list [--project p] | prune [--project p] [--dry-run]";
+    "usage: toli workspace prepare <T-id> [--reset | --same-branch | --rebase-to <branch> --new-branch " +
+    "[--drop-commits]] | list [--project p] | prune [--project p] [--dry-run]";
 
 /**
- * `toli workspace prepare <T-id> [--reset | --same-branch | --rebase-to <branch> --new-branch] [--json]` |
- * `list [--project p] [--json]` | `prune [--project p] [--dry-run] [--json]`.
+ * `toli workspace prepare <T-id> [--reset | --same-branch | --rebase-to <branch> --new-branch [--drop-commits]]
+ * [--json]` | `list [--project p] [--json]` | `prune [--project p] [--dry-run] [--json]`.
  */
 export function workspaceCommand(argv: string[]): void {
     const [sub, ...rest] = argv;

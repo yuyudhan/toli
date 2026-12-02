@@ -75,7 +75,9 @@ had then (merged or cherry-picked). Any other branch is unrelated, and commit, p
 why: a detached HEAD; a second branch while the recorded one still exists; the task's base branch, the project's
 working branch or origin's default branch; another live task's branch or one checked out in another worktree; history
 apart from the base; or a cut that drops the task's commits. So a push never sends a branch the task's commits are
-not on.
+not on. A later round that starts over without them (the earlier round's fix covered by another change, say) gets
+its branch from `workspace prepare T<n> --rebase-to <branch> --new-branch --drop-commits` below, never from a hand
+cut, and the refusal names it.
 
 A task worktree its jawan left off the task's branch, when the task is dispatched again (`bin/toli spawn --task`, the
 tick's re-dispatch of a dead jawan): a branch naming the task (a jawan's `<branch>-r2` for a second round) becomes the
@@ -132,7 +134,9 @@ toli itself never uses worktrees.
   clone to it and records it with `<branch>` as the task's base. The old branch stays exactly where it was: never
   reset, deleted or force-pushed. It refuses, changing nothing, on a conflict (naming the commit and its conflicting
   paths), on uncommitted changes in the workspace, on merge commits in the task branch, and for a task with no task
-  branch of its own.
+  branch of its own. With `--drop-commits` it replays nothing: `<task branch>-r<n>` starts at `<branch>` with none of
+  the task's commits, for a later round that starts over on another base (the earlier round's fix covered elsewhere,
+  only new work kept), and `commit|push|pr --task` act on it from then on; the old branch is kept as above.
 - `branch-per-task` refuses to switch the clone while another active or held task of the project uses it on a
   different branch, or while the clone has uncommitted changes; use `same-branch` for parallel tasks.
 - On macOS, preparing a worktree excludes `projects/.worktrees/<project>/` from Spotlight (a `.metadata_never_index`

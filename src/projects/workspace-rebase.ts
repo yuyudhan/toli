@@ -1,7 +1,9 @@
 // `bin/toli workspace prepare <T-id> --rebase-to <branch> --new-branch` (T299): rebuild a task's own commits onto
 // another base branch (a new nightly, say) on a fresh `<task branch>-r<n>` branch, and record that branch and base on
 // the task. The rebuild runs in git's object store (`git merge-tree` per commit), so a conflict stops it before any
-// branch, worktree or checkout changes. The old task branch is never moved, deleted or pushed.
+// branch, worktree or checkout changes. With `--drop-commits` (T1059) the new branch starts at `<branch>` and carries
+// none of the task's commits: a later round that starts over (an earlier round's fix covered elsewhere). Either way the
+// old task branch is never moved, deleted or pushed.
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { git, gitOk, nulPaths, treeSha } from "../core/git.ts";
@@ -137,9 +139,10 @@ function checkOut(clone: string, dir: string | null, path: string, branch: strin
 
 /**
  * Rebuild task `taskId`'s own commits onto branch `onto` (fetched from origin first) on a fresh `<branch>-r<n>`
- * branch, switch its workspace there and record the new branch and base, under the project's workspace lock.
+ * branch, or with `dropCommits` start that branch at `onto` carrying none of them, switch its workspace there and
+ * record the new branch and base, under the project's workspace lock.
  */
-export function rebuildWorkspace(taskId: string, onto: string): Rebuilt {
+export function rebuildWorkspace(taskId: string, onto: string, dropCommits = false): Rebuilt {
     const id = taskId.toUpperCase();
     const found = loadBacklog().tasks.find((entry) => entry.id === id);
     if (!found) throw new ToliError(`unknown task "${taskId}" (see \`bin/toli task list\`)`);
@@ -159,8 +162,10 @@ export function rebuildWorkspace(taskId: string, onto: string): Rebuilt {
         if (!refExists(clone, `refs/heads/${from}`))
             throw new ToliError(`${id}'s branch ${from} does not exist in projects/${project.name}`);
         const ontoRef = baseRef(clone, onto);
-        const commits = ownCommits(clone, id, from, recorded.base, ontoRef);
-        const { tip, carried } = replay(clone, id, gitOk(clone, ["rev-parse", `${ontoRef}^{commit}`]), commits, onto);
+        const start = gitOk(clone, ["rev-parse", `${ontoRef}^{commit}`]);
+        const { tip, carried } = dropCommits
+            ? { tip: start, carried: 0 }
+            : replay(clone, id, start, ownCommits(clone, id, from, recorded.base, ontoRef), onto);
         const branch = nextBranch(clone, from);
         const made = git(clone, ["branch", "--no-track", branch, tip]);
         if (made.code !== 0) throw new ToliError(`git branch ${branch} failed: ${(made.stderr || made.stdout).trim()}`);
