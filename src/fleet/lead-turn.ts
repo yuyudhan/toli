@@ -6,6 +6,7 @@ import { hasMachine, loadMachine } from "../core/config.ts";
 import { adoptLoginEnv } from "../core/login-env.ts";
 import { paths } from "../core/paths.ts";
 import { addressName } from "../core/persona.ts";
+import { NO_USER_TMUX } from "../core/tmux-env.ts";
 import { now, withLock, writeJsonAtomic } from "../core/util.ts";
 import { type BrokerOutage, noteOmpRun } from "../harness/broker.ts";
 import { leadGuidance, userWordRule } from "../harness/guidance.ts";
@@ -126,7 +127,7 @@ async function runOmp(claim: Claim, resume: string | null): Promise<{ code: numb
         adoptLoginEnv();
         const proc = Bun.spawn([resolved, ...argv.slice(1)], {
             cwd: root,
-            env: { ...process.env, [LEAD_TURN_ENV]: "headless" },
+            env: { ...process.env, ...NO_USER_TMUX, [LEAD_TURN_ENV]: "headless" },
             stdin: "ignore",
             stdout: logFd,
             stderr: logFd,

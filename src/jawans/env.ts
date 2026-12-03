@@ -6,6 +6,7 @@ import { homedir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import type { Machine } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
+import { NO_USER_TMUX } from "../core/tmux-env.ts";
 import { writeTextAtomic } from "../core/util.ts";
 import { LEAD_TURN_ENV } from "../fleet/full.ts";
 import { JOB_RUN_ENV } from "../jobs/run-env.ts";
@@ -292,7 +293,7 @@ export function fakeMediaEnv(base: Record<string, string | undefined>, fakeVideo
  * scoped test builds share the checkout's build folder, where cargo's lock already runs them one at a time, so they
  * never also wait for a heavy-build slot. `preload`: whether the Node preload stub is there to `--require`
  * (`ensureNodePreloadStub`). Every jawan's browser uses fake media (`fakeMediaEnv`, with the machine's
- * `fakeVideoFile`).
+ * `fakeVideoFile`), and its tmux never inherits the lead pane's `TMUX` or `TMUX_PANE` (src/core/tmux-env.ts).
  */
 export function jawanEnv(
     base: Record<string, string | undefined>,
@@ -315,6 +316,8 @@ export function jawanEnv(
     // A jawan the headless lead or a scheduled job run started is not that turn or run: it never inherits its refusals.
     delete env[LEAD_TURN_ENV];
     delete env[JOB_RUN_ENV];
+    // A jawan's tmux never reaches the user's server through the lead's pane (src/core/tmux-env.ts).
+    for (const name of Object.keys(NO_USER_TMUX)) delete env[name];
     Object.assign(env, slotShareEnv(base, cargoJobs), fakeMediaEnv(base, fakeVideoFile));
     if (!liveStack) return { ...env, ...leadBuildEnv(base, cargoJobs, preload) };
     env.PATH = withoutShims(base.PATH).join(delimiter);

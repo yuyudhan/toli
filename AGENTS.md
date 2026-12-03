@@ -203,7 +203,9 @@ jawans stop on any OTP or captcha.
 2. Never discard uncommitted work: no `git reset --hard`, `git checkout -- <path>`, `git restore` over changes
    you did not make, `git stash`, `git clean`, branch deletion, or force push.
    Never send signals (STOP, CONT, TERM, KILL, ...) to omp, claude, tmux, terminals, the lead, or any process you did
-   not start yourself. To pause, stop starting new steps.
+   not start yourself. To pause, stop starting new steps. A test that needs tmux uses a private server
+   (`tmux -S <own socket>` on every call, or `env -u TMUX -u TMUX_PANE tmux ...`: an inherited `TMUX` overrides
+   `TMUX_TMPDIR`), and never runs `kill-server` without `-S <own socket>`.
 3. Destructive, irreversible, or security-sensitive actions always go to the user first.
 4. No git worktrees, including temporary ones (no `git worktree add` to build, test, or commit "cleanly"), no tree
    copies, and no terminal multiplexer windows. Subagents edit `projects/<name>/` (and toli itself) in place and

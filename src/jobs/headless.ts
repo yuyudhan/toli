@@ -7,6 +7,7 @@ import { loadMachine } from "../core/config.ts";
 import { adoptLoginEnv } from "../core/login-env.ts";
 import { paths } from "../core/paths.ts";
 import { runCombined } from "../core/run-combined.ts";
+import { NO_USER_TMUX } from "../core/tmux-env.ts";
 import { now, ToliError, warn } from "../core/util.ts";
 import { registerRun, removeRun, stallMinutes } from "../fleet/resources.ts";
 import { brokerText, noteOmpRun } from "../harness/broker.ts";
@@ -119,8 +120,9 @@ export async function runHeadless(job: JobConfig, begun: BegunRun): Promise<stri
                     headlessOmpArgs(begun.prompt, paths.root(), null, chosen, { dir: sessionDir }),
                     {
                         cwd: paths.root(),
-                        // toli refuses this unwatched run what its prompt forbids (src/jobs/run-guard.ts).
-                        env: { [JOB_RUN_ENV]: `${name} ${begun.runId}` },
+                        // toli refuses this unwatched run what its prompt forbids (src/jobs/run-guard.ts), and its
+                        // tmux never reaches the user's server (src/core/tmux-env.ts).
+                        env: { ...NO_USER_TMUX, [JOB_RUN_ENV]: `${name} ${begun.runId}` },
                         onStart: (started) => {
                             root = { pid: started, spawnedAtMs: Date.now() };
                             if (timedOut) stop();
