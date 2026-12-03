@@ -27,6 +27,7 @@ import { Reach } from "../jobs/reach.ts";
 import { loadBacklog, type Status, type Task } from "./backlog.ts";
 import { forwardAnswer } from "./delegated-answer.ts";
 import { fleetId, splitFleetId } from "./delegation-report.ts";
+import { settleClosedWait } from "./task-end.ts";
 
 /** One machine's task list as last read: `fetchedAt` is when that machine answered; `error` when this refresh failed. */
 export type FleetCopy = { machine: string; fetchedAt: string | null; tasks: Task[]; local: boolean; error?: string };
@@ -168,10 +169,13 @@ export async function listFleet(options: {
     const keep = (task: Task): boolean =>
         (options.status === undefined ? OPEN.includes(task.status) : task.status === options.status) &&
         (options.project === undefined || task.project === options.project);
+    // Another machine's copy may come from a toli that left a closed task's wait on it (T4926).
     const tasks = (copy: FleetCopy): FleetTask[] =>
-        copy.tasks
-            .filter(keep)
-            .map((task) => ({ ...task, fleetId: fleetId(copy.machine, task.id), owner: copy.machine }));
+        copy.tasks.filter(keep).map((task) => {
+            const shown: FleetTask = { ...task, fleetId: fleetId(copy.machine, task.id), owner: copy.machine };
+            settleClosedWait(shown);
+            return shown;
+        });
     if (options.json) {
         printJson(
             copies.map((copy) => ({

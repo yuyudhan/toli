@@ -10,6 +10,16 @@ export function isClosed(status: Status): boolean {
     return CLOSED.includes(status);
 }
 
+/**
+ * A closed task waits on nothing: a `waitingOn` left on it (closed by a path that kept it, or by a toli from before
+ * T4926) moves to its notes, so no check, job or digest chases finished work and the wait is still on record.
+ */
+export function settleClosedWait(task: Task): void {
+    if (!isClosed(task.status) || task.waitingOn === undefined) return;
+    task.notes.push(`waited on: ${task.waitingOn}, until the task was ${task.status}`);
+    delete task.waitingOn;
+}
+
 /** Run local/hooks/task-end for a closed task: `$1` root, `$2` task id, `$3` done|dropped, `$4` project. */
 export function runTaskEnd(task: Pick<Task, "id" | "status" | "project">): void {
     if (!isClosed(task.status)) return;

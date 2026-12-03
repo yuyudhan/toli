@@ -28,7 +28,7 @@ import { rehomeTaskCommand } from "./rehome.ts";
 import { briefPath } from "./stale.ts";
 import { addTaskCommand } from "./task-add.ts";
 import { dropTaskCommand } from "./task-drop.ts";
-import { isClosed, runTaskEnd } from "./task-end.ts";
+import { isClosed, runTaskEnd, settleClosedWait } from "./task-end.ts";
 import { holderName, ownTask, requireOwnReport } from "./task-guard.ts";
 import { describeTask } from "./task-line.ts";
 import { showTaskCommand } from "./task-show.ts";
@@ -123,16 +123,20 @@ export type Task = {
 
 export type BacklogFile = { nextId: number; tasks: Task[] };
 
+/** This machine's backlog, every closed task's wait moved to its notes (settleClosedWait). */
 export function loadBacklog(): BacklogFile {
     const backlog = readJson<BacklogFile>(paths.backlog(), { nextId: 1, tasks: [] });
-    return { nextId: backlog.nextId ?? 1, tasks: backlog.tasks ?? [] };
+    const tasks = backlog.tasks ?? [];
+    for (const task of tasks) settleClosedWait(task);
+    return { nextId: backlog.nextId ?? 1, tasks };
 }
 
-/** Read-modify-write data/backlog.json under the backlog lock. */
+/** Read-modify-write data/backlog.json under the backlog lock; a task `fn` closes keeps no wait. */
 export function updateBacklog<T>(fn: (backlog: BacklogFile) => T): T {
     return withLock(paths.lock("backlog"), () => {
         const backlog = loadBacklog();
         const result = fn(backlog);
+        for (const task of backlog.tasks) settleClosedWait(task);
         writeJsonAtomic(paths.backlog(), backlog);
         return result;
     });
@@ -153,6 +157,7 @@ export function updateTask(id: string, fn: (task: Task) => void): Task {
         // and every way a closed task opens again starts a follow-up round.
         if (task.status !== "dropped") delete task.dropReason;
         if (isClosed(copy.status) && !isClosed(task.status)) task.reopenedAt = now().toISOString();
+        settleClosedWait(task);
         task.updatedAt = now().toISOString();
         return { before: copy, after: { ...task } };
     });

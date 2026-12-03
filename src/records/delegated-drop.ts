@@ -97,7 +97,6 @@ export function receiveDrop(id: string, from: string, words: string, dropId: str
             entry.notes.push(`dropped: ${reason}`);
         }
         if (note !== undefined) entry.notes.push(`${from}'s note: ${note}`);
-        delete entry.waitingOn;
     });
     if (change.was === undefined) {
         out(`${task.id} is ${task.status}: ${from}'s drop changes nothing here`);

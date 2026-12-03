@@ -19,7 +19,6 @@ export function handBack(id: string, reason: string): Task {
         entry.handedBack = reason;
         entry.dropReason = reason;
         entry.notes.push(`handed back to ${entry.delegatedBy.machine}: ${reason}`);
-        delete entry.waitingOn;
     });
 }
 

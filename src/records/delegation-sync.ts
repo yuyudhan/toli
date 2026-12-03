@@ -191,7 +191,6 @@ export function settle(
         task.status = "done";
         task.doneAt = now().toISOString();
         if (commit !== undefined) task.commit = commit;
-        delete task.waitingOn;
     } else task.status = "active";
 }
 
