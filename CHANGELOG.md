@@ -4,7 +4,7 @@ Every toli release is an annotated git tag `vX.Y.Z` (semver) with a section here
 from the commits since the previous tag; `bin/toli upgrade` prints the sections between your version and the new
 one. See docs/releasing.md.
 
-## Unreleased
+## v0.8.0 - unreleased
 
 ### Added
 
@@ -23,6 +23,28 @@ queues`, `fleet check`, `pick`, `delegate` and the digest no longer probe a pair
   `data/projects/<p>/branch-bundles/`. Never a checked-out branch, a live task's, or one with commits origin lacks.
   `--dry-run` shows what would go, and the tick runs the prune every 6 hours (`logs/workspace-prune.log`), so finished
   branches stop piling up and stop counting as unpushed work (T4579).
+
+- `bin/toli commit --branch <b>` commits onto an existing local branch the checkout is not on, from a private index
+  that leaves the checkout's HEAD, index and working tree alone (every guard and hook still runs), and
+  `bin/toli push <p> --sha <commit> --to <b>` pushes one named commit to one origin branch from any checkout, with the
+  same word, gates and push log (docs/projects.md "Committing on another branch", T4750).
+- `bin/toli commit --branch <new> --from <base>` offers a change from a shared same-branch clone as its own new branch
+  cut from `<base>` (`origin/main`, say) without switching the clone. From a task's workspace, one task per branch:
+  `--branch` naming another branch than the task's is refused (T4638).
+- `bin/toli workspace prepare T<n> --rebase-to <branch> --new-branch --drop-commits` starts a later round on a fresh
+  task branch at `<branch>` with none of the task's earlier commits, keeping the old branch.
+- `bin/toli claim check <KEY>...` answers per key whether an open task on any machine or a release ledger already
+  holds it (exit 2 when one is taken); it replaces `ledger check`.
+- `bin/toli project set <p> --build-memory <MB>|none` declares the memory one build of the project needs: a build
+  slot gets at least that when the machine can hold it and is refused before it starts otherwise, and `pick` and
+  `delegate` pass over machines that cannot fit it (T4699).
+- A daily inbox byte quota per paired peer (`peer.inboxBytesPerDay`, default 200 MB): the message that would cross it
+  is refused with a reason naming the quota, and the lead gets one alert per peer per day.
+- `bin/toli pr status` and `pr list` show the PR author (T4745).
+- `bin/toli task alive` tells a loop whether a task's owner is still running; a native subagent that ended with its
+  task still active is dispatched again after the stale minutes (T4282).
+- A `task wait --on` naming another machine that holds no open delegation of the task shows as a stale wait in the
+  digest's Next block and `fleet check` (T578).
 
 ### Fixed
 
@@ -93,6 +115,40 @@ queues`, `fleet check`, `pick`, `delegate` and the digest no longer probe a pair
   the command; an entry that comes back to the same cargo from the process it handed it to, or the fifth entry with no
   cargo run in between, stops with `toli: cargo shim loop: <wrapper> calls toli's cargo shim back` and the chain of
   cargos it chose. Normal use is unchanged.
+
+- The disk keeper now frees space inside a cargo target a live build holds: whole build units that nothing has read
+  or written since before the oldest live build there started, nor for `capacity.diskLiveSweepMinutes` (default a
+  day), are quarantined, checked again and deleted, never anything a process holds open. A release gate had held a
+  target of hundreds of GB for days that the keeper could not trim (T4757). It also no longer reruns `go clean -cache`
+  when that freed nothing (T4748), keeps the Go build cache while a build slot, gate or jawan in a Go project is live
+  (T1424), sees cargo-target Docker volumes (T879), places a build tool with an unreadable working folder by its
+  ancestors, and deletes again a kept folder that regrew to 2 GB or more (T652).
+- Scheduled job runs can no longer answer a held question or act on a held task: a job's headless run refuses
+  `task answer`, `task add`/`start` naming a held task, and spawning anything but scout work; its prompt says a
+  recommended option is not an answer (T4735). Headless job runs keep a Mac awake while they run, and a timed-out run
+  is retried once at once.
+- A job result forwarded to the coordinator and the weekly prune dry-run report stay under the peer inbox body limit:
+  a longer result is cut with a line naming the full result file on the worker, and the report posts counts and the
+  first items with the full list saved in `state/prune-dry-run.txt` (T4813, T4803). Both had been refused, so the
+  coordinator never saw them.
+- A heavy step waiting for its build slot prints `toli: still waiting for a heavy-build slot (N busy)` on its own
+  output, so a hook's idle watchdog no longer kills it, and `push --tag` takes no heavy-build slot for a tag that sends
+  no new commits.
+- Options a command does not declare are refused as unknown instead of being ignored (T4737).
+- `bin/toli commit` runs pre-commit hooks in a tree beside its scratch git directory, so pre-commit.com hooks no longer
+  refuse it, and `commit --merge` refuses hidden edits to adopted merged paths (T4666).
+- A bare `bin/toli lead full` prints the status and changes nothing; marking a machine full needs `--reason`, and the
+  setter is recorded and shown.
+- `resources` and `fleet status` count scheduled-job runs as jobs, not jawans, and count native subagent jawans, so a
+  busy machine no longer reads idle and an idle one no longer reads full.
+- A build slot's Node heap setting never shrinks a project's own larger one (T4710), and toli's inherited slot share
+  is recomputed (T4413).
+- Smaller fixes: the lead logs and retries a lead-lock timeout instead of crashing (T4670); a gate record write
+  survives a full disk and retries (T881); a running gate whose callers are gone runs to its end (T4418); the runtime
+  keeps snapshots live processes run from (T4629); `fleet say`/`start` never type into a pane whose harness exited
+  (T4600); the wake reads only undelivered items (T4619); `lead status` names an interactive lead pausing headless
+  turns (T4729); redaction masks more key shapes and search hits in omp's log (T4647, T3925); toli's Node preload and
+  Bun types stay out of nested projects' module resolution (T572).
 
 ## v0.7.6 - 2026-12-01
 
