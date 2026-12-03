@@ -137,6 +137,9 @@ queues`, `fleet check`, `pick`, `delegate` and the digest no longer probe a pair
 - Options a command does not declare are refused as unknown instead of being ignored (T4737).
 - `bin/toli commit` runs pre-commit hooks in a tree beside its scratch git directory, so pre-commit.com hooks no longer
   refuse it, and `commit --merge` refuses hidden edits to adopted merged paths (T4666).
+- In a project with a declared build check, `bin/toli commit` refuses a tree the check failed on whatever an earlier
+  pass covered, and checks merge commits (`--merge`) the same way on the merged files: start the merge in the checkout,
+  resolve it, run `bin/toli project check <p>`, then commit (docs/projects.md "Build check").
 - A bare `bin/toli lead full` prints the status and changes nothing; marking a machine full needs `--reason`, and the
   setter is recorded and shown.
 - `resources` and `fleet status` count scheduled-job runs as jobs, not jawans, and count native subagent jawans, so a
