@@ -230,7 +230,9 @@ says so; a title or body with nothing useful left after redaction is refused ([r
     pr merge <project> <id> [--method merge|squash|rebase]
 
 - `commit` builds a private index from the branch tip and commits only the named paths and `--patch` hunks (`--patch`
-  repeats; the files apply in the order given, and one that does not apply is named and commits nothing); it
+  repeats; the files apply in the order given, and one that does not apply is named with the files it fails on and
+  commits nothing, writing no file; a lone `git format-patch` file lands with its author, and with its message when
+  `-m` is omitted: land peers' patches this way, never with `git am` or `git apply --3way` in a shared checkout); it
   refuses secrets (gitleaks), lock files that do not parse, a revert of one of the last 20 commits, the wrong branch,
   a branch that moved twice meanwhile, and a message the project's `commit-msg` hook rejects, and strips AI trailers.
   `toli` as the project commits toli itself on `develop`

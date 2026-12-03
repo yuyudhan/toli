@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stripAiTrailers } from "../src/projects/commit.ts";
 import { sandbox, withProject } from "./helpers.ts";
@@ -62,6 +62,74 @@ describe("toli commit", () => {
         expect(refused.code).toBe(1);
         expect(refused.stderr).toContain(`--patch ${clash} does not apply`);
         expect(box.git(dir, ["rev-parse", "HEAD"])).toBe(before);
+    });
+
+    test("a patch that conflicts with the branch tip names its files and leaves the checkout byte-identical", () => {
+        const box = sandbox();
+        box.ok(["init", "--name", "m1", "--role", "coordinator"]);
+        const dir = withProject(box, "app");
+        writeFileSync(join(dir, "x.txt"), "one\ntwo\nthree\n");
+        writeFileSync(join(dir, "y.txt"), "1\n2\n3\n");
+        box.ok(["commit", "app", "-m", "Add x and y", "--", "x.txt", "y.txt"]);
+        // The peer's patch was made against this tip; the branch then moved under it.
+        writeFileSync(join(dir, "x.txt"), "one\nTWO\nthree\n");
+        writeFileSync(join(dir, "y.txt"), "1\nTWO\n3\n");
+        const patch = join(box.root, "peer.patch");
+        writeFileSync(patch, `${box.git(dir, ["diff"])}\n`);
+        writeFileSync(join(dir, "x.txt"), "one\nzwei\nthree\n");
+        writeFileSync(join(dir, "y.txt"), "1\nzwei\n3\n");
+        box.ok(["commit", "app", "-m", "Translate x and y", "--", "x.txt", "y.txt"]);
+        // Another jawan's uncommitted work: an edit to a patched file and a staged new file.
+        writeFileSync(join(dir, "x.txt"), "one\nzwei\nthree\nfour\n");
+        writeFileSync(join(dir, "z.txt"), "z\n");
+        box.git(dir, ["add", "z.txt"]);
+        const snapshot = () =>
+            [
+                box.git(dir, ["rev-parse", "HEAD"]),
+                box.git(dir, ["ls-files", "--stage"]),
+                box.git(dir, ["status", "--porcelain"]),
+                ...["x.txt", "y.txt", "z.txt"].map((file) => readFileSync(join(dir, file)).toString("hex")),
+            ].join("\n");
+        const before = snapshot();
+
+        const refused = box.toli(["commit", "app", "--patch", patch, "-m", "Shout two"]);
+
+        expect(refused.code).toBe(1);
+        expect(refused.stderr).toContain(`--patch ${patch} does not apply to x.txt, y.txt`);
+        expect(snapshot()).toBe(before);
+        expect(box.git(dir, ["ls-files", "--unmerged"])).toBe("");
+    });
+
+    test("a lone format-patch file lands with its own message and author and updates only clean patched files", () => {
+        const box = sandbox();
+        box.ok(["init", "--name", "m1", "--role", "coordinator"]);
+        const dir = withProject(box, "app");
+        writeFileSync(join(dir, "x.txt"), "one\ntwo\n");
+        writeFileSync(join(dir, "y.txt"), "1\n2\n");
+        const base = box.ok(["commit", "app", "-m", "Add x and y", "--", "x.txt", "y.txt"]);
+        // A peer's commit, exported the way --patch-out exports one, then gone from this branch.
+        writeFileSync(join(dir, "x.txt"), "one\nTWO\n");
+        writeFileSync(join(dir, "y.txt"), "1\nTWO\n");
+        box.git(dir, [
+            "commit",
+            "--quiet",
+            "--author=Peer Jawan <peer@example.com>",
+            "-am",
+            "Shout two\n\nWhy: louder.",
+        ]);
+        const patch = join(box.root, "T1.patch");
+        writeFileSync(patch, `${box.git(dir, ["format-patch", "--stdout", "-1", "HEAD"])}\n`);
+        box.git(dir, ["reset", "--quiet", "--hard", base]);
+        // Someone's uncommitted edit to y.txt stays; x.txt still holds the replaced version, so it follows the commit.
+        writeFileSync(join(dir, "y.txt"), "1\n2\nmine\n");
+
+        const sha = box.ok(["commit", "app", "--patch", patch]);
+
+        expect(box.git(dir, ["log", "-1", "--format=%B", sha])).toBe("Shout two\n\nWhy: louder.");
+        expect(box.git(dir, ["log", "-1", "--format=%an <%ae>", sha])).toBe("Peer Jawan <peer@example.com>");
+        expect(box.git(dir, ["show", "--name-only", "--format=", sha])).toBe("x.txt\ny.txt");
+        expect(readFileSync(join(dir, "x.txt"), "utf8")).toBe("one\nTWO\n");
+        expect(readFileSync(join(dir, "y.txt"), "utf8")).toBe("1\n2\nmine\n");
     });
 
     test("repeated -m flags become paragraphs, like git", () => {

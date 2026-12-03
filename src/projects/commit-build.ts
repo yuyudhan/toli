@@ -1,7 +1,7 @@
 // The commit `bin/toli commit` and `--patch-out` build (see commit.ts): stage the named paths and patch hunks in a
 // private index on `parent`, run every check, and write the commit object. No ref moves here.
-import { git, gitOk, gitPaths, nulPaths } from "../core/git.ts";
-import { ToliError } from "../core/util.ts";
+import { gitOk, gitPaths, nulPaths } from "../core/git.ts";
+import { run, ToliError } from "../core/util.ts";
 import type { CommitRequest } from "./commit.ts";
 import { Attempt, absentPaths, applyPatches, checkLockFiles, checkReverts, isLockFile } from "./commit-checks.ts";
 import { checkConflictBlocks, checkResolved } from "./commit-conflicts.ts";
@@ -181,7 +181,18 @@ export function buildCommit(
                   );
         const message = commitMsgHook(attempt, trailed, limit);
         const parents = ["-p", parent, ...(merge === null ? [] : ["-p", merge.commit])];
-        const created = git(dir, ["commit-tree", tree, ...parents, "-F", "-"], `${message}\n`);
+        const author = request.author;
+        const created = run(["git", "-C", dir, "commit-tree", tree, ...parents, "-F", "-"], {
+            stdin: `${message}\n`,
+            env:
+                author === undefined
+                    ? {}
+                    : {
+                          GIT_AUTHOR_NAME: author.name,
+                          GIT_AUTHOR_EMAIL: author.email,
+                          ...(author.date === "" ? {} : { GIT_AUTHOR_DATE: author.date }),
+                      },
+        });
         if (created.code !== 0)
             throw new ToliError(`git commit-tree failed: ${(created.stderr || created.stdout).trim()}`);
         const sha = created.stdout.trim();

@@ -19,6 +19,7 @@ Jawans edit toli in this checkout, on `develop`, many at once; there are no work
 just check                                                   # format check, lint, typecheck, tests
 bin/toli commit toli -m "Fix the digest's footer" -- src/records/digest.ts tests/digest.test.ts
 bin/toli commit toli -m "Fix one hunk" --patch my.diff       # only the hunks in my.diff (--patch repeats)
+bin/toli commit toli --patch T1.patch                         # a peer's git format-patch file: its message and author
 bin/toli commit app -m "Merge feature" --merge feature        # a clean two-parent merge, nothing else named
 bin/toli commit app -m "Merge feature" --merge feature -- Cargo.lock   # plus the lock file the clean merge left stale
 bin/toli commit app -m "Merge feature" --merge feature --resolved -- src/a.rs   # conflicts resolved in the tree
@@ -154,6 +155,20 @@ For toli, it then refreshes the installed runtime (below), so the live session r
 the runtime stays on the previous commit and the commit says so. Run `just check` on the merge, then
 `bin/toli self sync`.
 
+### Landing a peer's patch: `--patch`, never `git am` or `git apply --3way`
+
+A patch from another jawan or machine (a `--patch-out` file, a report's diff) lands with `bin/toli commit toli
+--patch <file>`, after `sha256sum -c <file>.sha256` when it came with one. Never run `git am`, `git am --3way`,
+`git apply --3way` or `git apply` without `--check` in this checkout: a three-way apply that conflicts writes
+`<<<<<<<` markers into the shared working tree and unmerged entries into the shared index, and every other jawan's
+`just check` fails on them until someone aborts (T4952). `--patch` applies the diff to the private index only: when
+it does not apply on the branch tip, the commit is refused with the files it does not apply to and git's hunk
+errors, and no file, index entry or ref changes; rebase the patch or ask its author for a fresh one. When it applies,
+the usual checks run, and after the commit each patched file in the working tree is brought to the commit only if
+it still held the version the patch replaced; a file carrying someone's uncommitted edit is left alone and named. A
+`git format-patch` file given alone (no `-- <paths>`, no second `--patch`) also lands with its author and date, and
+with its message unless `-m` gives one; a file holding several commits is refused, land each from its own file.
+
 ### On a release install: produce a patch, never commit
 
 A machine installed from a release tag (`bin/toli version` prints the tag; HEAD is detached, no `develop`) is not a
@@ -170,10 +185,10 @@ checkout: no ref moves, the shared index, the working tree and the runtime stay 
 live in a private temporary object directory (the checkout's own is read-only). The output is `git format-patch`
 text at `<file>` and its checksum at `<file>.sha256` (`sha256sum` format); it prints both and the release commit the
 patch is on. `--patch` hunks and `--allow-revert` work as usual; `--merge` is refused, since a patch is one commit.
-Send the patch and its checksum to the development machine (`bin/toli delegate` or the task's report); there, in the
-patch's folder, `sha256sum -c <file>.sha256 && git am <file>` on `develop` lands it with the original author, date and
-message. This is a flag of the existing private-index commit code and not a local `develop` branch or a plain
-`git commit` on the install, so the install moves only through `bin/toli upgrade`.
+Send the patch and its checksum to the development machine (`bin/toli delegate` or the task's report); there,
+`sha256sum -c <file>.sha256 && bin/toli commit toli --patch <file>` on `develop` lands it with the original author,
+date and message (above). This is a flag of the existing private-index commit code and not a local `develop` branch
+or a plain `git commit` on the install, so the install moves only through `bin/toli upgrade`.
 
 ## The live session runs an installed runtime
 

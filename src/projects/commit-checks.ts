@@ -338,17 +338,26 @@ export function checkReverts(
     }
 }
 
+/** The files `git apply` names as refused in its stderr (one `error: <file>: <reason>` line per file it refused). */
+const REFUSED_FILE = /^error: (.+): (?:patch does not apply|does not exist in index|already exists in index)$/gm;
+
 /**
- * Apply each `--patch` diff to the attempt's index in order, naming one that fails; returns every file they change,
- * both sides of a rename (T2362: `git apply --numstat` names only a rename's new path, so its old file stayed in the
- * working tree). Read from the index itself, before and after each diff.
+ * Apply each `--patch` diff to the attempt's index in order, naming one that fails and every file it does not apply
+ * to; returns every file they change, both sides of a rename (T2362: `git apply --numstat` names only a rename's new
+ * path, so its old file stayed in the working tree). Read from the index itself, before and after each diff. A refusal
+ * writes nothing outside the private index: no `--3way`, so no conflict ever reaches the shared index or working tree.
  */
 export function applyPatches(attempt: Attempt, patches: { name: string; diff: string }[]): string[] {
     return patches.flatMap((patch) => {
         const before = attempt.gitOk(["write-tree"]);
         const applied = attempt.git(["apply", "--cached", "-"], patch.diff);
-        if (applied.code !== 0)
-            throw new ToliError(`--patch ${patch.name} does not apply: ${(applied.stderr || applied.stdout).trim()}`);
+        if (applied.code !== 0) {
+            const detail = (applied.stderr || applied.stdout).trim();
+            const files = [...new Set([...detail.matchAll(REFUSED_FILE)].map((match) => match[1]))];
+            throw new ToliError(
+                `--patch ${patch.name} does not apply${files.length > 0 ? ` to ${files.join(", ")}` : ""}; nothing was committed and no file was written:\n${detail}`,
+            );
+        }
         const after = attempt.gitOk(["write-tree"]);
         return gitPaths(attempt.dir, ["diff", "--name-only", "-z", "--no-renames", before, after]);
     });

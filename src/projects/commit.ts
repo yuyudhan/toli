@@ -24,10 +24,8 @@
 // `--branch <new> --from <base>` (commit-from.ts) runs it on <base> with the named paths' working-tree change against
 // HEAD and creates <new> there; the checkout's branch, index and working tree stay as they are.
 // `--branch <b>` the checkout is not on (CommitRequest.onto) moves only refs/heads/<b>, from <b>'s tip.
-import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, delimiter, dirname, join, resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { Args } from "../core/args.ts";
 import { currentBranch, git, gitOk, gitPaths, headSha } from "../core/git.ts";
 import { paths } from "../core/paths.ts";
@@ -38,7 +36,9 @@ import { commitTarget, fromTarget, requireOffCheckout } from "./commit-branch.ts
 import { buildCommit } from "./commit-build.ts";
 import { commitFrom } from "./commit-from.ts";
 import { type HookLimit, hookLimit } from "./commit-hooks.ts";
+import { type PatchAuthor, patchMail } from "./commit-mail.ts";
 import { adoptsMerge } from "./commit-merge.ts";
+import { exportPatch, writePatch } from "./commit-patch-out.ts";
 import { syncCommittedWorktree } from "./commit-worktree.ts";
 import { type CheckCover, type CommitCheck, commitCheck, coverText } from "./project-check.ts";
 import { projectCloneDir } from "./projects.ts";
@@ -69,6 +69,8 @@ export type CommitRequest = {
     /** Unified diffs (`git diff` output) whose hunks are committed, applied in order; the working tree is not read for them. */
     patches?: CommitPatch[];
     message: string;
+    /** The commit's author when it is not the committer: a `git format-patch` email's (patchMail). */
+    author?: PatchAuthor;
     /** Commits (sha prefixes) this commit may revert on purpose. */
     allowRevert?: string[];
     /** A ref to merge: the commit gets it as second parent and starts from the clean merge result of the two. */
@@ -144,49 +146,6 @@ function attemptCommit(
     const merged = merge?.files.filter((file) => files.includes(file)) ?? [];
     const start = merge?.tree ?? parent;
     return { sha, branch, parent, start, files, merged, amended, kept, patched, check, attempts: attemptNo };
-}
-
-/** A commit built for export: `patch` is its `git format-patch` text; no ref, index or working tree moved. */
-export type PatchExport = { sha: string; parent: string; files: string[]; patch: string };
-
-/**
- * Build the commit for the named paths and/or patch hunks on HEAD (a branch tip or a detached release tag) and
- * return it as `git format-patch` text, writing nothing to the checkout: no ref moves, and every object git writes
- * goes to a private object directory (the checkout's own is an alternate, read only) that is removed afterwards. All
- * the usual checks run. `--merge` has no patch form and is refused.
- */
-export function exportPatch(request: CommitRequest): PatchExport {
-    if (request.merge !== undefined || request.resolved === true)
-        throw new ToliError("--patch-out cannot carry a merge: a patch is one commit on HEAD");
-    if (request.paths.length === 0 && (request.patches ?? []).length === 0)
-        throw new ToliError(
-            'a patch needs paths after -- or --patch <file>: toli commit toli --patch-out <file> -m "..." -- <path>...',
-        );
-    const { dir } = request;
-    const parent = headSha(dir);
-    const objects = gitOk(dir, ["rev-parse", "--path-format=absolute", "--git-path", "objects"]);
-    const scratch = mkdtempSync(join(tmpdir(), "toli-patch-"));
-    mkdirSync(join(scratch, "objects"));
-    const saved = {
-        directory: process.env.GIT_OBJECT_DIRECTORY,
-        alternates: process.env.GIT_ALTERNATE_OBJECT_DIRECTORIES,
-    };
-    process.env.GIT_OBJECT_DIRECTORY = join(scratch, "objects");
-    process.env.GIT_ALTERNATE_OBJECT_DIRECTORIES = [objects, saved.alternates].filter(Boolean).join(delimiter);
-    try {
-        const { sha, files } = buildCommit(request, parent, "HEAD", false, currentBranch(dir));
-        const patch = gitOk(dir, ["format-patch", "--stdout", "--no-signature", "-1", sha]);
-        return { sha, parent, files, patch: `${patch}\n` };
-    } finally {
-        for (const [key, value] of [
-            ["GIT_OBJECT_DIRECTORY", saved.directory],
-            ["GIT_ALTERNATE_OBJECT_DIRECTORIES", saved.alternates],
-        ] as const) {
-            if (value === undefined) delete process.env[key];
-            else process.env[key] = value;
-        }
-        rmSync(scratch, { recursive: true, force: true });
-    }
 }
 
 /**
@@ -270,25 +229,15 @@ export function safeCommit(request: CommitRequest, hooks: CommitHooks = {}): Com
     );
 }
 
-/** Write `exported` to `file` and its sha256 (`sha256sum` format) to `<file>.sha256`, and say what was written. */
-function writePatch(exported: PatchExport, file: string): void {
-    const sha256 = createHash("sha256").update(exported.patch).digest("hex");
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, exported.patch);
-    writeFileSync(`${file}.sha256`, `${sha256}  ${basename(file)}\n`);
-    out(`patch: ${file}`);
-    out(`sha256: ${sha256}`);
-    out(`on: ${exported.parent.slice(0, 12)} (${exported.files.length} files: ${exported.files.join(", ")})`);
-    out("nothing was committed: HEAD, the branches and the runtime are unchanged; apply with git am on develop");
-}
-
 /**
  * `toli commit <project> [--task T<n>] [--branch <b> [--from <base>]] -m "<message>"... [--merge <ref> [--resolved]]
  * [--patch <file>]... [--allow-revert <sha>]... [--patch-out <file>] [-- <path>...]`; repeated `-m` values become
- * separate paragraphs, as with `git commit`, and repeated `--patch` files all apply, in the order given. `--branch`
- * names the branch the checkout must be on (commitTarget), or with `--from` the new branch cut from `<base>`
- * (commitFrom). `--patch-out` (toli's own checkout only) writes the commit as `git format-patch` text to `<file>`, with
- * its sha256 in `<file>.sha256`, instead of committing.
+ * separate paragraphs, as with `git commit`, and repeated `--patch` files all apply, in the order given. A commit of
+ * one `git format-patch` file and nothing else lands with its author, and with its message when `-m` is omitted
+ * (patchMail): the way to land a peer's patch, never `git am`. `--branch` names the branch the checkout must be on
+ * (commitTarget), or with `--from` the new branch cut from `<base>` (commitFrom). `--patch-out` (toli's own checkout
+ * only) writes the commit as `git format-patch` text to `<file>`, with its sha256 in `<file>.sha256`, instead of
+ * committing.
  */
 export function commitCommand(argv: string[]): void {
     const args = new Args(argv, {
@@ -306,14 +255,18 @@ export function commitCommand(argv: string[]): void {
             '--from <base> needs --branch <new>, the branch to create from it: toli commit <project> --branch <new> --from <base> -m "..." -- <path>...',
         );
     if (from !== undefined && patchOut !== undefined)
-        throw new ToliError("--patch-out builds on HEAD: drop --from (git am applies the patch on any branch)");
+        throw new ToliError(
+            "--patch-out builds on HEAD: drop --from (bin/toli commit toli --patch <file> lands the patch on any branch)",
+        );
     if (from !== undefined && (merge !== undefined || args.bool("resolved")))
         throw new ToliError("--from cannot carry a merge: it commits the named paths' change onto <base>");
     const toliRoot = patchOut === undefined ? null : toliSelfCheckout(name);
     if (patchOut !== undefined && toliRoot === null)
         throw new ToliError("--patch-out is for toli's own checkout: bin/toli commit toli --patch-out <file> ...");
     if (patchOut !== undefined && named !== undefined)
-        throw new ToliError("--patch-out builds on HEAD: drop --branch (the patch names no branch; git am applies it)");
+        throw new ToliError(
+            "--patch-out builds on HEAD: drop --branch (the patch names no branch; bin/toli commit toli --patch <file> lands it)",
+        );
     const target: { dir: string; branch?: string; offCheckout?: boolean } =
         from !== undefined && named !== undefined
             ? fromTarget(name, args.str("task"), named)
@@ -321,24 +274,34 @@ export function commitCommand(argv: string[]): void {
               ? commitTarget(name, args.str("task"), named)
               : { dir: toliRoot };
     const { dir } = target;
-    const paragraphs = args.all("message");
-    if (paragraphs.length === 0) throw new ToliError('commit needs -m "<message>"');
-    const message = stripAiTrailers(paragraphs.join("\n\n"));
-    if (message.trim() === "") throw new ToliError("commit message is empty after removing AI trailers");
     const patches = args
         .all("patch")
         .map((file) => ({ name: file, diff: readFileSync(resolve(process.cwd(), file), "utf8") }));
+    const namedPaths = args.rest.filter((file) => file !== "");
+    // A commit of one format-patch email and nothing else is that email's commit: its author, and its message unless
+    // -m gives one. Named paths are the committer's own work, so they keep the committer as author.
+    const [only] = patches;
+    const mail =
+        only !== undefined && patches.length === 1 && namedPaths.length === 0
+            ? patchMail(dir, only.name, only.diff)
+            : null;
+    const paragraphs = args.all("message");
+    if (paragraphs.length === 0 && mail === null)
+        throw new ToliError('commit needs -m "<message>" (a lone --patch from git format-patch brings its own)');
+    const message = stripAiTrailers(paragraphs.length === 0 && mail !== null ? mail.message : paragraphs.join("\n\n"));
+    if (message.trim() === "") throw new ToliError("commit message is empty after removing AI trailers");
     const check = commitCheck(name, args.str("task"), patchOut === undefined);
     const on =
         target.branch === undefined ? {} : target.offCheckout ? { onto: target.branch } : { branch: target.branch };
     const request: CommitRequest = {
         dir,
         ...on,
-        paths: args.rest.filter((file) => file !== ""),
+        paths: namedPaths,
         patches,
         ...(merge === undefined ? {} : { merge }),
         resolved: args.bool("resolved"),
         message,
+        ...(mail?.author ? { author: mail.author } : {}),
         allowRevert: args.all("allow-revert"),
         hookLimit: hookLimit(name),
         ...(check === undefined ? {} : { check }),

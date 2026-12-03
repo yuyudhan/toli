@@ -143,6 +143,11 @@ the PR/MR?" --option "yes => a jawan pushes and opens the PR/MR" --option "no =>
   GAP.
 - Commit only through `bin/toli commit` (never plain `git commit`, `git add`, or a worktree); if it refuses (moved
   branch, revert of a recent commit, unparseable lock file, secret), that is a GAP to report, not to work around.
+- Landing a patch file (the implementer's `--patch-out` patch or diff): `sha256sum -c <file>.sha256` when it has one,
+  then `bin/toli commit <project> --patch <file> [-m "<message>"]` (a lone `git format-patch` file brings its own
+  message and author). Never `git am`, `git am --3way`, `git apply --3way` or a bare `git apply` in the shared
+  checkout: a conflicting three-way apply leaves conflict markers in files other jawans are testing. A patch
+  `bin/toli commit` refuses as not applying (it names the files and touches nothing) is a GAP to report.
 
 ## Report format
 
