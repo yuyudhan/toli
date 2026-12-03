@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { safeCommit } from "../src/projects/commit.ts";
 import { git, head, repo, useGitEnv } from "./commit-fixture.ts";
@@ -97,6 +98,32 @@ describe("bin/toli commit runs the project's pre-commit hook", () => {
         writeFileSync(join(dir, "README.md"), "# app changed\n");
         const committed = safeCommit({ dir, paths: ["README.md"], message: "Change the readme" });
         expect(head(dir)).toBe(committed.sha);
+    });
+
+    test("the hook runs in a working tree, not inside its git directory (pre-commit.com's root check passes)", () => {
+        const dir = repo();
+        // pre-commit.com's get_root: refuses unless the toplevel is non-empty and git says it is outside the git dir.
+        installHook(
+            dir,
+            ".git/hooks",
+            "pre-commit",
+            [
+                "top=$(git rev-parse --show-toplevel); inside=$(git rev-parse --is-inside-git-dir)",
+                'if [[ -z "$top" || "$inside" != false ]]; then echo "git toplevel unexpectedly empty!" >&2; exit 1; fi',
+            ].join("\n"),
+        );
+        writeFileSync(join(dir, "README.md"), "# app changed\n");
+        // Git compares the cwd's real path with GIT_DIR as given, so under a symlinked temp folder (macOS: /var is
+        // /private/var) a tree inside its git dir is never seen as inside it; the scratch folder must be a real path.
+        const previous = process.env.TMPDIR;
+        process.env.TMPDIR = realpathSync(tmpdir());
+        try {
+            const committed = safeCommit({ dir, paths: ["README.md"], message: "Change the readme" });
+            expect(head(dir)).toBe(committed.sha);
+        } finally {
+            if (previous === undefined) delete process.env.TMPDIR;
+            else process.env.TMPDIR = previous;
+        }
     });
 
     test("checks exactly the commit: other jawans' staged and unstaged files do not fail it", () => {

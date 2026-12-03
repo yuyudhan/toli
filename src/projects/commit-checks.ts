@@ -1,6 +1,6 @@
 // The private index and the refusals of `bin/toli commit` (src/projects/commit.ts): lock files and reverts. The
 // secrets scan is in commit-leaks.ts, the project's own hooks in commit-hooks.ts.
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { git, gitOk, gitPaths } from "../core/git.ts";
@@ -93,10 +93,15 @@ function renamedBack(ours: Rename[], theirs: Rename[], lines: Lines, sides: Side
 export class Attempt {
     readonly index: string;
     private readonly scratch: string;
+    /** The staged tree's git directory (linkStaged), beside the tree rather than above it: git run in a working tree
+     * inside its own git directory reports `--is-inside-git-dir` true, and pre-commit then refuses to run. */
+    private readonly gitDir: string;
 
     constructor(readonly dir: string) {
         this.scratch = mkdtempSync(join(tmpdir(), "toli-index-"));
-        this.index = join(this.scratch, "index");
+        this.gitDir = join(this.scratch, "git");
+        mkdirSync(this.gitDir);
+        this.index = join(this.gitDir, "index");
     }
 
     /** git with this attempt's private index. */
@@ -125,21 +130,21 @@ export class Attempt {
     }
 
     /**
-     * Make the staged tree a repository of its own, as a linked worktree is: the scratch folder becomes its git
-     * directory (HEAD as the checkout's, `commondir` at the checkout's objects and refs, `index` the private index) and
-     * the tree gets a `.git` file pointing at it. Git run in the tree with no GIT_* variables (a hook that unsets them)
-     * then still finds a repository whose index is the private one. Returns that git directory.
+     * Make the staged tree a repository of its own, as a linked worktree is: a scratch folder beside the tree becomes
+     * its git directory (HEAD as the checkout's, `commondir` at the checkout's objects and refs, `index` the private
+     * index) and the tree gets a `.git` file pointing at it. Git run in the tree with no GIT_* variables (a hook that
+     * unsets them) then still finds a repository whose index is the private one. Returns that git directory.
      */
     linkStaged(): string {
         const tree = this.staged();
         const head = this.gitOk(["rev-parse", "--path-format=absolute", "--git-path", "HEAD"]);
-        writeFileSync(join(this.scratch, "HEAD"), readFileSync(head));
+        writeFileSync(join(this.gitDir, "HEAD"), readFileSync(head));
         writeFileSync(
-            join(this.scratch, "commondir"),
+            join(this.gitDir, "commondir"),
             `${this.gitOk(["rev-parse", "--path-format=absolute", "--git-common-dir"])}\n`,
         );
-        writeFileSync(join(tree, ".git"), `gitdir: ${this.scratch}\n`);
-        return this.scratch;
+        writeFileSync(join(tree, ".git"), `gitdir: ${this.gitDir}\n`);
+        return this.gitDir;
     }
 
     /** A path for a scratch file of this attempt, removed with it. */
