@@ -155,12 +155,24 @@ function loadConfig(
  * applied here, by `fingerprinted` (`roots`: the commits the new one is made of, whose history is reviewed), and any
  * other finding refuses the commit. Only gitleaks' exit 1 means findings; any other failure is a scan that did not
  * happen.
+ *
+ * gitleaks diffs the index against HEAD, and the checkout's HEAD need not be `parent` (a `--from <base>` commit is
+ * built on another branch), so GIT_DIR is a scratch git directory sharing the checkout's objects and refs
+ * (`commondir`, as a linked worktree's) whose HEAD is `parent`: the scan covers exactly what the new commit changes,
+ * never a file only the base holds.
  */
-export function scanLeaks(attempt: Attempt, roots: string[]): void {
+export function scanLeaks(attempt: Attempt, parent: string, roots: string[]): void {
     const neutral = attempt.file("gitleaks");
     const configs = attempt.file("gitleaks-config");
+    const gitDir = attempt.file("gitleaks-git");
     mkdirSync(neutral, { recursive: true });
     mkdirSync(configs, { recursive: true });
+    mkdirSync(gitDir, { recursive: true });
+    writeFileSync(join(gitDir, "HEAD"), `${parent}\n`);
+    writeFileSync(
+        join(gitDir, "commondir"),
+        `${attempt.gitOk(["rev-parse", "--path-format=absolute", "--git-common-dir"])}\n`,
+    );
     const stagedConfig = attempt.git(["cat-file", "blob", ":.gitleaks.toml"]);
     const config = attempt.file("gitleaks.toml");
     if (stagedConfig.code === 0) {
@@ -194,7 +206,7 @@ export function scanLeaks(attempt: Attempt, roots: string[]): void {
         {
             cwd: configs,
             env: {
-                GIT_DIR: attempt.gitOk(["rev-parse", "--absolute-git-dir"]),
+                GIT_DIR: gitDir,
                 GIT_WORK_TREE: attempt.gitOk(["rev-parse", "--show-toplevel"]),
                 GIT_INDEX_FILE: attempt.index,
             },

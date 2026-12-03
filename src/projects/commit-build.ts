@@ -138,7 +138,7 @@ export function buildCommit(
             own.filter((file) => !isLockFile(file)),
         );
         if (merge !== null) checkMergeResult(dir, parent, merge, tree, (file) => named.has(file));
-        scanLeaks(attempt, merge === null ? [parent] : [parent, merge.commit]);
+        scanLeaks(attempt, parent, merge === null ? [parent] : [parent, merge.commit]);
         checkLockFiles(
             attempt,
             files,

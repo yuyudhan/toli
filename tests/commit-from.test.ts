@@ -176,6 +176,39 @@ describe("commit --branch <new> --from <base>", () => {
         expect(checkoutState(box, dir)).toBe(before);
     });
 
+    test("scans only what the commit changes on its base: a secret the base already holds does not refuse (T1108)", () => {
+        const { box, dir, commit } = setUp();
+        // Freshly generated GitHub-token-shaped values, as above.
+        const alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+        const generated = (): string =>
+            [
+                "ghp_",
+                ...Array.from(crypto.getRandomValues(new Uint8Array(36)), (byte) => alphabet[byte % 62]),
+                "\n",
+            ].join("");
+        // A release branch holding a secret-shaped file the clone's checked-out `work` branch does not have.
+        const release = join(box.root, "release-worktree");
+        box.git(dir, ["worktree", "add", "--quiet", "-b", "release", release, "origin/main"]);
+        writeFileSync(join(release, "vectors.txt"), generated());
+        box.git(release, ["add", "vectors.txt"]);
+        box.git(release, ["commit", "--quiet", "-m", "release: vectors"]);
+        const base = box.git(dir, ["rev-parse", "release"]);
+        writeFileSync(join(dir, "fix.txt"), "the fix\n");
+        const sha = commit(["app", "--branch", "wf/app-rel", "--from", "release", "-m", "Fix", "--", "fix.txt"]);
+        expect(box.git(dir, ["rev-parse", `${sha}^`])).toBe(base);
+        expect(box.git(dir, ["diff", "--name-only", base, sha])).toBe("fix.txt");
+        // A secret the commit itself adds on that base is still refused, and only it is named.
+        writeFileSync(join(dir, "config.txt"), generated());
+        const before = checkoutState(box, dir);
+        const message = refusal(() =>
+            commit(["app", "--branch", "wf/app-rel2", "--from", "release", "-m", "Config", "--", "config.txt"]),
+        );
+        expect(message).toContain("gitleaks found a secret");
+        expect(message).toContain("config.txt:1:");
+        expect(message).not.toContain("vectors.txt");
+        expect(checkoutState(box, dir)).toBe(before);
+    });
+
     test("refuses the commit-msg hook's veto and an unparsable lock file", () => {
         const { box, dir, commit } = setUp();
         writeFileSync(join(dir, "bun.lock"), "{ not a lock\n");

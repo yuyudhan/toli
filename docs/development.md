@@ -32,7 +32,9 @@ bin/toli commit app -m "Merge feature" --merge feature --resolved -- allow.txt  
    the named paths (deletions included) and the `--patch` hunks. Other jawans' staged or unstaged changes and a stale
    shared index cannot reach the commit.
 2. It refuses, committing nothing, when the staged set: changes a path that was not named; holds a secret (gitleaks
-   over the private index with the staged `.gitleaks.toml`, and the staged copies of the configs its `[extend] path`
+   over the private index's change against the new commit's parent, which for `--from <base>` is the base and not the
+   checkout's HEAD, so a file only the base holds is not scanned; with the staged `.gitleaks.toml`, and the staged
+   copies of the configs its `[extend] path`
    chain names; a config that does not parse, an extend path that is absolute, leaves the repository, names the
    ignore file in any case or is not staged, and a chain that leaves gitleaks no rule are refused; only its exit 1
    means findings, any other failure refuses as an unscanned set; toli, not gitleaks, applies the staged
