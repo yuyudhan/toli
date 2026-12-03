@@ -225,7 +225,7 @@ says so; a title or body with nothing useful left after redaction is refused ([r
     gate check <project> [--task T<n>] [--sha <commit>] --recipe "<shell command>" [--json] | status <project> [--json] | stop <sha|id>
     push-log add <project> [--branch <b>] [--old <sha>] [--new <sha>] [--by <machine>] [--for T<n>] [--word "..."]
     push-log list [--json] | remove <n>
-    pr create <project> --title <t> (--body <b> | --body-file <f>) [--base <b>] [--draft] [--head <branch>] [--update] [--task T<n>]
+    pr create <project> --title <t> (--body <b> | --body-file <f>) [--base <b>] [--draft] [--head <branch>] [--reviewer <name|email|id>]... [--update] [--task T<n>]
     pr status <project> [<id>] [--task T<n>] [--json] | list <project> [--json]
     pr merge <project> <id> [--method merge|squash|rebase]
 
@@ -273,6 +273,14 @@ says so; a title or body with nothing useful left after redaction is refused ([r
 - `forge`, `push`, `pr`: GitHub, GitLab, and Bitbucket Cloud; never forced, and only on your word or a standing
   grant ([delivery.md](delivery.md#forges-push-and-pull-requests)). Bitbucket calls authenticate with
   `BITBUCKET_EMAIL` (the Atlassian account email) and `BITBUCKET_API_TOKEN`; an HTTP 401 says what to set.
+- `pr create --reviewer <name|email|id>` (repeats) requests each reviewer, resolved to the id the forge takes before
+  anything is opened or edited: on GitHub a login, an `org/team` as given, an email by GitHub's user search (public
+  emails only), else a login or display name among the users who can be assigned in the repository; on GitLab a
+  numeric user id, else a username, name or public email from the user search; on Bitbucket a display name,
+  nickname, account id or uuid among the workspace's members, or an email (Bitbucket matches emails only for a
+  workspace admin's token). A reviewer that matches no account, or several, is refused with every such one named, and
+  nothing is opened. With `--update` the reviewers are added to the pull request's own. When the forge refuses the
+  request, its message is followed by each reviewer asked and the id it resolved to (`"Example User" -> example-user`).
 - `pr status` prints an `author:` line, the display name and the account's nickname, username or id
   (`Example User (example-bot)`), and `pr list` ends each line with the same; `unknown` when the forge reports no
   author (a deleted account). With `--json` each pull request carries `author` as `{ "name", "login" }`, or `null`

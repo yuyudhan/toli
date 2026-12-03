@@ -1,9 +1,18 @@
 import { run, ToliError } from "../core/util.ts";
+import { githubReviewers, gitlabReviewers, type Reviewer } from "./reviewers.ts";
 
 export type MergeMethod = "merge" | "squash" | "rebase";
 export const MERGE_METHODS: readonly MergeMethod[] = ["merge", "squash", "rebase"];
 
-export type PrCreate = { title: string; body: string; head: string; base?: string; draft: boolean };
+/** `reviewers`: resolved by the client's resolveReviewers; none when absent. */
+export type PrCreate = {
+    title: string;
+    body: string;
+    head: string;
+    base?: string;
+    draft: boolean;
+    reviewers?: readonly Reviewer[];
+};
 
 /** A pull request by number/id, or the open one whose source is `branch`. */
 export type PrRef = { id: string; branch?: undefined } | { id?: undefined; branch: string };
@@ -35,10 +44,16 @@ export type PrStatus = PrSummary & {
 };
 
 export type ForgeClient = {
+    /**
+     * Each `--reviewer` (a login or username, display name, email or account id) as the id the forge's pull request
+     * API takes, each account once; refuses, naming every one, when any matches no account or several.
+     */
+    resolveReviewers(asked: readonly string[]): Promise<Reviewer[]>;
+    /** Open a pull request requesting `req.reviewers`; returns its URL. */
     create(req: PrCreate): Promise<string>;
     /** The open pull request whose source branch is `head`, or null when there is none. */
     openFrom(head: string): Promise<PrSummary | null>;
-    /** Set an existing pull request's title, body and (when given) base; returns its URL. */
+    /** Set an existing pull request's title, body and (when given) base, adding `req.reviewers`; returns its URL. */
     update(id: string, req: PrCreate): Promise<string>;
     status(ref: PrRef): Promise<PrStatus>;
     list(): Promise<PrSummary[]>;
@@ -98,6 +113,11 @@ function parseJson<T>(text: string, what: string): T {
     }
 }
 
+/** Each of `flag id` for `reviewers`, ids prefixed by `prefix`. */
+function reviewerArgs(flag: string, reviewers: readonly Reviewer[] | undefined, prefix = ""): string[] {
+    return (reviewers ?? []).flatMap((reviewer) => [flag, `${prefix}${reviewer.id}`]);
+}
+
 const GH_OUTCOMES: Record<string, CheckState> = {
     SUCCESS: "success",
     NEUTRAL: "success",
@@ -128,6 +148,10 @@ export class GhClient implements ForgeClient {
         return runCli(["gh", ...args, "-R", this.repo], this.cwd);
     }
 
+    async resolveReviewers(asked: readonly string[]): Promise<Reviewer[]> {
+        return githubReviewers(this.repo, this.cwd, asked);
+    }
+
     private summary(pr: Json): PrSummary {
         return {
             id: String(pr.number),
@@ -153,6 +177,7 @@ export class GhClient implements ForgeClient {
             req.body,
             ...(req.base === undefined ? [] : ["--base", req.base]),
             ...(req.draft ? ["--draft"] : []),
+            ...reviewerArgs("--reviewer", req.reviewers),
         ]);
         return lastUrl(output);
     }
@@ -173,6 +198,7 @@ export class GhClient implements ForgeClient {
             "--body",
             req.body,
             ...(req.base === undefined ? [] : ["--base", req.base]),
+            ...reviewerArgs("--add-reviewer", req.reviewers),
         ]);
         return lastUrl(output);
     }
@@ -230,6 +256,10 @@ export class GlabClient implements ForgeClient {
         return runCli(["glab", ...args, "-R", this.path], this.cwd, { GITLAB_HOST: this.host });
     }
 
+    async resolveReviewers(asked: readonly string[]): Promise<Reviewer[]> {
+        return gitlabReviewers(this.host, this.cwd, asked);
+    }
+
     private summary(mr: Json): PrSummary {
         return {
             id: String(mr.iid),
@@ -259,6 +289,7 @@ export class GlabClient implements ForgeClient {
             this.path,
             ...(req.base === undefined ? [] : ["--target-branch", req.base]),
             ...(req.draft ? ["--draft"] : []),
+            ...reviewerArgs("--reviewer", req.reviewers),
         ]);
         return lastUrl(output);
     }
@@ -279,6 +310,8 @@ export class GlabClient implements ForgeClient {
             "--description",
             req.body,
             ...(req.base === undefined ? [] : ["--target-branch", req.base]),
+            // `+` adds to the merge request's reviewers; a bare username would replace them.
+            ...reviewerArgs("--reviewer", req.reviewers, "+"),
         ]);
         return lastUrl(output);
     }

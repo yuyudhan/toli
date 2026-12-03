@@ -89,14 +89,17 @@ function summaryLine(pr: PrSummary): string {
  * may differ from the task's recorded branch: `push --task T<n> --head <b>` then this with the same `--head`). A pull
  * request already open from that head is refused, naming it, so a checkout on the wrong branch can never silently
  * re-title another PR; `--update` edits that one instead. Every pull request the forge returns is checked to be this
- * repository's and from that head before it is named, edited or printed (src/forge/pr-verify.ts).
+ * repository's and from that head before it is named, edited or printed (src/forge/pr-verify.ts). Each `--reviewer`
+ * is resolved to the forge's id before anything is opened or edited; `--update` adds them to the pull request's.
  */
 async function prCreate(argv: string[]): Promise<void> {
     const args = new Args(argv, {
-        values: ["title", "body", "body-file", "base", "head", TASK_FLAG],
+        values: ["title", "body", "body-file", "base", "head", "reviewer", TASK_FLAG],
         booleans: ["draft", "update"],
     });
     args.maxPositional(1);
+    const asked = args.all("reviewer").map((reviewer) => reviewer.trim());
+    if (asked.includes("")) throw new ToliError("pr create --reviewer needs a name, email or id");
     const project = findProject(args.pos(0, "project"));
     const work = workDir(project.name, args.str(TASK_FLAG));
     const dir = work.dir;
@@ -129,9 +132,10 @@ async function prCreate(argv: string[]): Promise<void> {
     const base = args.str("base") ?? work.task?.workspace?.base ?? undefined;
     requirePrSource(dir, head, base);
     requireHeadCheck(project.name, dir, checkHint(project.name, work.task?.id), checkRev);
-    const req = { title, body, head, draft: args.bool("draft"), ...(base === undefined ? {} : { base }) };
     const target = projectForge(project);
     const client = clientFor(target, dir);
+    const reviewers = asked.length === 0 ? [] : await client.resolveReviewers(asked);
+    const req = { title, body, head, draft: args.bool("draft"), reviewers, ...(base === undefined ? {} : { base }) };
     const found = await client.openFrom(head);
     const open = found === null ? null : requireOwnPr(found, target, head);
     if (update) {

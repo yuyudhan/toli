@@ -22,7 +22,9 @@ export type ForgeBox = { box: Sandbox; dir: string; log: string; env: Record<str
 /**
  * A registered project "app" whose origin URL is `url` (rewritten to a local bare repo via insteadOf), with stub
  * `ssh -G` (alias gh-alias -> github.com), stub gh/glab logging their argv, and an isolated glab config. "app" has a
- * standing push grant, so `bin/toli push app` needs no `--word`.
+ * standing push grant, so `bin/toli push app` needs no `--word`. `gh api` / `glab api` run the executable
+ * `<root>/gh-api` / `<root>/glab-api` a test writes (else answer HTTP 404), and `gh pr create` fails with the content
+ * of `<root>/gh-create-err` when that file exists.
  */
 export function forgeBox(url: string): ForgeBox {
     const box = sandbox();
@@ -45,6 +47,7 @@ export function forgeBox(url: string): ForgeBox {
 case "$1 $2" in
     "auth status") exit 0;;
     "pr create")
+        if [ -f "${join(box.root, "gh-create-err")}" ]; then cat "${join(box.root, "gh-create-err")}" >&2; exit 1; fi
         head=""; prev=""
         for a in "$@"; do if [ "$prev" = "--head" ]; then head="$a"; fi; prev="$a"; done
         rm -f "${join(box.root, "gh-open.json")}"
@@ -61,6 +64,9 @@ case "$1 $2" in
         *) echo '[{"number":12,"title":"T","state":"OPEN","isDraft":false,"headRefName":"feature","baseRefName":"main","url":"https://github.com/acme/app/pull/12"}]';;
     esac;;
     "pr edit") echo "https://github.com/acme/app/pull/12";;
+    "api "*)
+        if [ -x "${join(box.root, "gh-api")}" ]; then exec "${join(box.root, "gh-api")}" "$@"; fi
+        echo "gh: Not Found (HTTP 404)" >&2; exit 1;;
 esac`,
     );
     box.stub(
@@ -86,6 +92,9 @@ case "$1 $2" in
             printf '[{"iid":7,"title":"T","state":"opened","draft":false,"source_branch":"%s","target_branch":"main","web_url":"https://%s/%s/-/merge_requests/7"}]' "$(cat "${join(box.root, "glab-created-head")}")" "$GITLAB_HOST" "$(cat "${join(box.root, "glab-created-repo")}")"
         else echo '[]'; fi;;
     "mr update") printf 'Updated merge request\\nhttps://gitlab.corp.example/team/sub/app/-/merge_requests/7\\n';;
+    "api "*)
+        if [ -x "${join(box.root, "glab-api")}" ]; then exec "${join(box.root, "glab-api")}" "$@"; fi
+        echo "glab: 404 Not Found (HTTP 404)" >&2; exit 1;;
 esac`,
     );
     const env = { GLAB_CONFIG_DIR: glabDir, BITBUCKET_EMAIL: "", BITBUCKET_API_TOKEN: "", GIT_LOG: "" };

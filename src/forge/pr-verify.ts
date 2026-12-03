@@ -3,6 +3,7 @@
 // returns it, so a lookup that matched another repo's number or another branch can never pass for this one.
 import { ToliError } from "../core/util.ts";
 import type { ForgeClient, PrCreate, PrSummary } from "./cli.ts";
+import { namingReviewers } from "./reviewers.ts";
 
 /** The forge host and repository path a pull request must live in (a ForgeTarget's host and repo). */
 export type PrRepo = { host: string; repo: string };
@@ -52,7 +53,7 @@ function sameUrl(left: string, right: string): boolean {
  * `target`'s repository, and an open pull request with exactly that head and URL exists there.
  */
 export async function createVerified(client: ForgeClient, target: PrRepo, req: PrCreate): Promise<string> {
-    const url = await client.create(req);
+    const url = await namingReviewers(req.reviewers ?? [], () => client.create(req));
     if (url === "") throw new ToliError(`refusing: the forge printed no URL for the new pull request from ${req.head}`);
     if (!inRepo(url, target))
         throw new ToliError(
@@ -80,7 +81,7 @@ export async function updateVerified(
     open: PrSummary,
     req: PrCreate,
 ): Promise<string> {
-    const url = (await client.update(open.id, req)) || open.url;
+    const url = (await namingReviewers(req.reviewers ?? [], () => client.update(open.id, req))) || open.url;
     if (url !== "" && !inRepo(url, target))
         throw new ToliError(
             `refusing: the forge answered ${url} for the edit of #${open.id}, which is not in ${repoName(target)}`,

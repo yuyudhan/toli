@@ -12,6 +12,7 @@ import {
     type PrSummary,
     prAuthor,
 } from "./cli.ts";
+import { bitbucketReviewers, type Reviewer } from "./reviewers.ts";
 
 const DEFAULT_API = "https://api.bitbucket.org/2.0";
 
@@ -167,6 +168,11 @@ const CHECK_STATES: Record<string, "success" | "failure" | "pending"> = {
     INPROGRESS: "pending",
 };
 
+/** Bitbucket's reference to a reviewer: a `{uuid}` by uuid, anything else by account id. */
+function reviewerRef(id: string): Json {
+    return id.startsWith("{") ? { uuid: id } : { account_id: id };
+}
+
 /** Bitbucket Cloud REST 2.0 for one `workspace/repo`. */
 export class BitbucketClient implements ForgeClient {
     private readonly base: string;
@@ -210,13 +216,27 @@ export class BitbucketClient implements ForgeClient {
             parsed = { raw: text.slice(0, 300) };
         }
         if (!response.ok) {
-            const detail = field<string>(parsed, "error", "message") ?? field<string>(parsed, "raw") ?? "";
+            const message = field<string>(parsed, "error", "message") ?? field<string>(parsed, "raw") ?? "";
+            // A refused field (a reviewer, say) is named in error.fields: `{ "reviewers": ["<why>"] }`.
+            const fields = Object.entries(field<Json>(parsed, "error", "fields") ?? {}).map(
+                ([name, why]) => `${name}: ${Array.isArray(why) ? why.join(" ") : String(why)}`,
+            );
+            const detail = fields.length === 0 ? message : `${message} (${fields.join("; ")})`.trim();
             const hint = response.status === 401 ? `. ${this.rejectedHint}` : "";
             throw new ToliError(
                 `Bitbucket ${method} ${url} failed: HTTP ${response.status}${detail ? ` ${detail}` : ""}${hint}`,
             );
         }
         return parsed;
+    }
+
+    async resolveReviewers(asked: readonly string[]): Promise<Reviewer[]> {
+        const workspace = encodeURIComponent(this.repo.split("/")[0] as string);
+        return bitbucketReviewers(
+            `${this.base}/workspaces/${workspace}/members`,
+            (url) => this.request("GET", url),
+            asked,
+        );
     }
 
     private summary(pr: Json): PrSummary {
@@ -242,6 +262,7 @@ export class BitbucketClient implements ForgeClient {
             source: { branch: { name: req.head } },
             ...(req.base === undefined ? {} : { destination: { branch: { name: req.base } } }),
             draft: req.draft,
+            ...(req.reviewers?.length ? { reviewers: req.reviewers.map((reviewer) => reviewerRef(reviewer.id)) } : {}),
         });
         return this.summary(pr).url;
     }
@@ -258,11 +279,25 @@ export class BitbucketClient implements ForgeClient {
         return pr === undefined ? null : this.summary(pr);
     }
 
+    /** Bitbucket's PUT replaces the reviewer list, so added reviewers go after the ones the pull request has. */
     async update(id: string, req: PrCreate): Promise<string> {
-        const pr = await this.request("PUT", `/pullrequests/${encodeURIComponent(id)}`, {
+        const path = `/pullrequests/${encodeURIComponent(id)}`;
+        let reviewers: Json[] | undefined;
+        if (req.reviewers?.length) {
+            const current = await this.request("GET", path);
+            const refs = new Map<string, Json>();
+            for (const reviewer of field<Json[]>(current, "reviewers") ?? []) {
+                const key = field<string>(reviewer, "account_id") ?? field<string>(reviewer, "uuid");
+                if (key !== undefined) refs.set(key, reviewerRef(key));
+            }
+            for (const reviewer of req.reviewers) refs.set(reviewer.id, reviewerRef(reviewer.id));
+            reviewers = [...refs.values()];
+        }
+        const pr = await this.request("PUT", path, {
             title: req.title,
             description: req.body,
             ...(req.base === undefined ? {} : { destination: { branch: { name: req.base } } }),
+            ...(reviewers === undefined ? {} : { reviewers }),
         });
         return this.summary(pr).url;
     }
