@@ -23,6 +23,7 @@ import { requireKnownProject } from "../projects/builtin.ts";
 import { list } from "./list.ts";
 import { deliverOutbox, queueOutbox } from "./outbox.ts";
 import { buildPrompt } from "./prompt.ts";
+import { forwardedResult } from "./result-fit.ts";
 import { resultSubcommands } from "./results.ts";
 import { noteCron, windowStart } from "./window.ts";
 
@@ -212,7 +213,8 @@ export function finishJob(name: string, runId: string, body: string, status: Run
         return { path: resultPath, run: running };
     });
     if (!silent && machine.role === "worker" && machine.coordinator) {
-        queueOutbox(machine, `job ${name}`, readFileSync(path, "utf8"), `${stamp(at)}-${name}-${finished.runId}`);
+        const result = forwardedResult(readFileSync(path, "utf8"), path, machine);
+        queueOutbox(machine, `job ${name}`, result, `${stamp(at)}-${name}-${finished.runId}`);
         deliverOutbox(machine);
     }
     return path;
