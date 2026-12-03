@@ -37,6 +37,7 @@ import { queuedItems } from "./outbox-queue.ts";
 import { noteFailedTry, noteReached } from "./outbox-retries.ts";
 import { Reach } from "./reach.ts";
 import { refusalOf } from "./refusal.ts";
+import { forwardedResult } from "./result-fit.ts";
 
 /**
  * `inbox`: `bin/toli inbox add` on the target; `delegation`: `bin/toli delegation receive`; `update`: `bin/toli
@@ -278,11 +279,14 @@ export function deliverOutbox(
     return result;
 }
 
-/** Post one item to this machine's inbox and, on a worker, forward it to the coordinator. Returns the inbox path. */
+/**
+ * Post one item to this machine's inbox and, on a worker, forward it to the coordinator, cut to the peer inbox body
+ * limit with a line naming the full inbox item here. Returns the inbox path.
+ */
 export function notify(machine: Machine, title: string, body: string, outboxId: string): string {
     const inbox = addInboxItem(machine.name, title, body);
     if (machine.role === "worker") {
-        queueOutbox(machine, title, body, outboxId);
+        queueOutbox(machine, title, forwardedResult(body, inbox, machine), outboxId);
         for (const error of deliverOutbox(machine).errors) warn(`outbox: ${error}`);
     }
     return inbox;
