@@ -316,7 +316,11 @@ it runs only <recipe>, which passed on <sha> (tree ..., proof ...)` and logs a `
   is recorded in the push log under `refs/tags/<name>`.
 
 A project whose own pre-push hook runs the same long check skips that step, and only that step, when toli already
-passed it on the trees the push lands; the hook's other steps (a secret scan, a quick lint) run on every push. toli
+passed it on the trees the push lands; the hook's other steps (a secret scan, a quick lint) run on every push. A gate
+pass is per tree, so only tree-scoped steps may sit behind the skip. A step that reads the pushed commits rather than
+the landed tree (a secret scan or commit-message check over the pushed range) must run outside it, before the guard,
+even when the long check also runs it: a commit that adds a secret and a later one that removes it land a clean tree
+that passes the gate, and only a range scan sees the secret. toli
 cannot skip part of a hook itself: it would have to rewrite or partly run the project's script, and only the hook
 knows which of its steps is the gate. So the hook guards its gate step with `gate check`, which answers from the
 sealed pass alone, whoever runs the push (`bin/toli push`, plain `git push`, another tool). git feeds the hook one
@@ -326,6 +330,15 @@ the guard around the check (`app` is the project's toli name, the recipe the exa
 
 ```sh
 refs=$(cat)
+# Steps over the pushed commits (not the landed tree) always run, outside the skip below: a secret scan over each
+# pushed range, commit-message checks. A gate pass covers only the tip's tree, never the commits before it.
+while read -r _ sha _ remote; do
+    case "$sha" in "" | 0000000000000000000000000000000000000000) continue ;; esac
+    case "$remote" in 0000000000000000000000000000000000000000) range="$sha --not --remotes" ;; *) range="$remote..$sha" ;; esac
+    gitleaks git --no-banner --log-opts="$range" || exit 1
+done <<EOF
+$refs
+EOF
 # ... the hook's other steps, which always run (they may read "$refs" too)
 # bin/toli of the install this clone (<toli>/projects/app) or task worktree (<toli>/projects/.worktrees/app/<task>)
 # belongs to: both share the clone's git directory, <toli>/projects/app/.git.
