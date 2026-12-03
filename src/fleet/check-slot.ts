@@ -21,6 +21,7 @@ import { enclosingSlot } from "./enclosing-slot.ts";
 import {
     clearSlotRequest,
     DEFERRED_SLOT_ENV,
+    DEFERRED_SLOT_NOTE_ENV,
     deferredSlotRun,
     dropExitedStepHolds,
     slotRequestFile,
@@ -103,9 +104,11 @@ export async function runCheckInSlot(
 
 /**
  * Run `body`, a check whose heavy steps go through `bin/toli build-slot` (src/fleet/heavy-step-slot.ts), without a
- * slot: it gets this process's pid as TOLI_DEFERRED_SLOT and the Node heap cap a slot's build gets (`nodeHeapEnv`, so
- * a test runner and its workers keep it), and no scope, so its cheap steps run at once. Once a heavy step asks for the
- * slot, this process waits in line for one (saying so, then again every `noteEveryMs`), pauses the stacks as
+ * slot: it gets this process's pid as TOLI_DEFERRED_SLOT, `noteEveryMs` as TOLI_DEFERRED_SLOT_NOTE_MS (a heavy step
+ * waiting for the slot says it still waits that often, on its own output, so neither the gate's stall check nor a
+ * watchdog inside the check reads the wait as a hang, T643) and the Node heap cap a slot's build gets (`nodeHeapEnv`,
+ * so a test runner and its workers keep it), and no scope, so its cheap steps run at once. Once a heavy step asks for
+ * the slot, this process waits in line for one (saying so once), pauses the stacks as
  * `withBuildSlot` does and holds the slot, dropping each step cargo's held record once that cargo exits
  * (`dropExitedStepHolds`), until `body` ends or everything below this process has run nothing for the idle window
  * (T982: a push held its slot through its hook's idle phases and `git push` talking to the remote while builds queued
@@ -139,16 +142,13 @@ async function withSlotAtHeavyStep<T>(
         while (!state.ended) {
             while (!state.ended && !existsSync(slotRequestFile(run))) await Bun.sleep(POLL_MS);
             if (state.ended) return;
-            const capacity = capacityWhileWaiting(slotSizing().capacity);
-            const note = setInterval(
-                () => warn(`toli: still waiting for a heavy-build slot (${capacity().buildSlots} busy)`),
-                noteEveryMs,
+            state.held = await takeInTurn(
+                capacityWhileWaiting(slotSizing().capacity),
+                lock,
+                slotHolder(cwd),
+                run,
+                () => !state.ended,
             );
-            try {
-                state.held = await takeInTurn(capacity, lock, slotHolder(cwd), run, () => !state.ended);
-            } finally {
-                clearInterval(note);
-            }
             if (state.held === null) return;
             pauseDevStacks();
             pauseLiveStacks();
@@ -166,7 +166,11 @@ async function withSlotAtHeavyStep<T>(
         }
     })();
     try {
-        const env = { [DEFERRED_SLOT_ENV]: String(run), ...nodeHeapEnv(process.env, memoryMaxMB) };
+        const env = {
+            [DEFERRED_SLOT_ENV]: String(run),
+            [DEFERRED_SLOT_NOTE_ENV]: String(noteEveryMs),
+            ...nodeHeapEnv(process.env, memoryMaxMB),
+        };
         return await whileStackInUse(stackUser, () => body({ env, scope: null }));
     } finally {
         state.ended = true;

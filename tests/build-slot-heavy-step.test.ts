@@ -158,6 +158,37 @@ describe("a check that takes its heavy-build slot at its first heavy step", () =
         expect(runs(log).find((run) => run.label === "p")).toMatchObject({ slot: "1", jobs: "3", args: "test" });
     });
 
+    // T643: a repo's pre-push hook ran its heavy step under its own idle watchdog, which reads only that step's output.
+    // The step waited for the push's slot in silence (the push said it still waited on its own stderr, outside the
+    // hook), so the watchdog stopped the hook as hung. The waiting step now says so on its own output.
+    test("a hook's heavy step waiting for the push's slot says it still waits on its own output", async () => {
+        const { box, dir, log } = heavyStepProject();
+        const watched = join(box.root, ".watched-step");
+        writeFileSync(
+            join(dir, ".git", "hooks", "pre-push"),
+            `#!/bin/sh\nSTUB_LABEL=p ${TOLI} build-slot -- cargo test > ${watched} 2>&1\n`,
+            { mode: 0o755 },
+        );
+        const holder = await holdSlot(box, log);
+        const push = box.toliAsync(["push", "app"], { env: { ...UNCAPPED, TOLI_RUN_MINUTE_MS: "600" } });
+        try {
+            await until(
+                "the waiting step's own output saying it still waits",
+                () =>
+                    existsSync(watched) &&
+                    readFileSync(watched, "utf8").split("toli: still waiting for a heavy-build slot (1 busy)").length -
+                        1 >=
+                        2,
+            );
+        } finally {
+            writeFileSync(`${log}.done-a`, "");
+        }
+        expect((await holder.done).code).toBe(0);
+        const result = await push;
+        expect(result.code).toBe(0);
+        expect(runs(log).find((run) => run.label === "p")).toMatchObject({ slot: "1", args: "test" });
+    });
+
     // T982: a push held its slot from its first heavy step through the hook's idle phases (waiting on a watchdog, `git
     // push` talking to the remote) while builds queued behind it. Once its steps run nothing for the idle window it
     // gives the slot back, and its next heavy step takes one again.

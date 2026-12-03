@@ -6,16 +6,19 @@
 // The first heavy step asks that run for its slot (a request file, state/build-slots/deferred-<run pid>.want) and waits
 // until the run holds one: the run waits in line itself (src/fleet/build-slots.ts `withSlotAtHeavyStep`) and keeps
 // the slot until the check ends, so every later step of it, heavy or cheap, runs in that one slot without queueing
-// again (`enclosingSlot` finds the run among each step's ancestors).
+// again (`enclosingSlot` finds the run among each step's ancestors). While it waits, the step itself says it still
+// waits on its own stderr, the output a watchdog wrapping that step reads (T643).
 import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { ancestry } from "../core/ancestry.ts";
 import { paths } from "../core/paths.ts";
-import { pidAlive, writeTextAtomic } from "../core/util.ts";
+import { pidAlive, warn, writeTextAtomic } from "../core/util.ts";
 import { busySlots } from "./build-queue.ts";
 
 /** The variable a check run without a slot exports to its steps: its pid, the run that takes the slot for them. */
 export const DEFERRED_SLOT_ENV = "TOLI_DEFERRED_SLOT";
+/** The variable beside it: how many ms a heavy step waiting for the run's slot goes without saying it still waits. */
+export const DEFERRED_SLOT_NOTE_ENV = "TOLI_DEFERRED_SLOT_NOTE_MS";
 /** How often a heavy step looks again whether its run holds the slot it asked for. */
 const REQUEST_POLL_MS = 100;
 
@@ -34,18 +37,25 @@ export function deferredSlotRun(): number | null {
 
 /**
  * Ask run `runPid` for its slot and wait until it holds one: that slot's number, at once when the run holds it already,
- * or null when the run ended first.
+ * or null when the run ended first. While it waits it says so on stderr every DEFERRED_SLOT_NOTE_ENV ms, so a
+ * watchdog that stops a step printing nothing (a repo hook's idle timeout) never takes the wait for a hang (T643).
  */
 export async function slotFromRun(runPid: number): Promise<number | null> {
-    let asked = false;
+    const noteEveryMs = Number(process.env[DEFERRED_SLOT_NOTE_ENV] ?? "");
+    let notedAt: number | null = null; // Set once the step asked.
     for (;;) {
-        const held = busySlots().find((slot) => slot.pid === runPid);
+        const busy = busySlots();
+        const held = busy.find((slot) => slot.pid === runPid);
         if (held !== undefined) return held.slot;
         if (!pidAlive(runPid)) return null;
-        if (!asked) {
+        const at = Date.now();
+        if (notedAt === null) {
             mkdirSync(paths.buildSlotsDir(), { recursive: true });
             writeTextAtomic(slotRequestFile(runPid), `${process.pid}\n`);
-            asked = true;
+            notedAt = at;
+        } else if (noteEveryMs > 0 && at - notedAt >= noteEveryMs) {
+            warn(`toli: still waiting for a heavy-build slot (${busy.length} busy)`);
+            notedAt = at;
         }
         await Bun.sleep(REQUEST_POLL_MS);
     }

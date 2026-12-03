@@ -526,9 +526,12 @@ cargo through the shim or the rustc wrapper) declares it with `bin/toli project 
 Its gate runner and its `bin/toli push` then run the check without a slot, exporting their pid as
 `TOLI_DEFERRED_SLOT`, so its cheap steps (guards, spelling, formatting, type checks, lint) never wait in line, and a
 check that fails on one, or never reaches a heavy step, never queues. Its first heavy step asks the run for the slot;
-the run waits in line once (`toli: waiting for a heavy-build slot (N busy)`, then `toli: still waiting ...` every
-third of the gate's stall minutes, at most five, so the wait never reads as a stall; every five minutes for a push),
-pauses the stacks as any slot does and holds the slot, so every later step runs in it without queueing again, until
+the run waits in line once (`toli: waiting for a heavy-build slot (N busy)`), and the step itself, while it waits,
+prints `toli: still waiting for a heavy-build slot (N busy)` on its own stderr every third of the gate's stall
+minutes, at most five (every five minutes for a push). That line is the step's own output, so neither the gate's
+stall check nor a watchdog the check wraps the step in (a hook that stops a step after N minutes without output,
+N over five) reads the wait as a hang (T643). The run then pauses the stacks as any slot does and holds the slot,
+so every later step runs in it without queueing again, until
 the check ends or everything below the run has run nothing for the idle window (a hook waiting on a watchdog, `git
 push` talking to the remote): it then gives the slot back, and its next heavy step asks for one again (T982: a push
 held its slot through its hook's idle phases while builds queued behind it). Each heavy step runs at one slot's
