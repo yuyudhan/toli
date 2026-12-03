@@ -321,8 +321,10 @@ them (never sudo)`).
       (`go build cache: skipped (<dir>, a Go project: jawan <id> works in it)`): it runs its go steps one after
       another, so between two of them no go process is live, and a cache cleaned then fails the next step. A folder
       is a Go project when it or a folder above it holds `go.mod` or `go.work`, or a folder up to 3 levels below it
-      (never a hidden one, `node_modules`, `target`, `dist` or `vendor`) holds `go.mod`. A machine without go says
-      nothing.
+      (never a hidden one, `node_modules`, `target`, `dist` or `vendor`) holds `go.mod`. Never while the cache holds
+      under 8 MiB, as a cache already cleaned does: cleaning it again frees nothing, so it is not rerun on every tick
+      under the floor (`go build cache: skipped (<dir> holds 1.0 MiB, under 8.0 MiB)`) until it grows past that. A
+      machine without go says nothing.
 
     With `capacity.diskKeep` false neither is touched on its own: the low-disk alert reports both, as a dry run of
     this step (`would trim sccache ...`, `would clean go build cache ...`).

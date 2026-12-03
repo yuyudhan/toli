@@ -17,15 +17,17 @@ const MIB = 1024 * 1024;
 const OWN_CAP = "40 GiB";
 /** capacity.sccacheCapGB of 2 MiB, so two of the four 1 MiB entries go. */
 const CAP_GB = 2 / 1024;
+/** Go's build cache in the fixture: over the 8 MiB under which the keeper leaves it alone. */
+const GO_CACHE_BYTES = 16 * MIB;
 
 type Caches = { box: Sandbox; goCache: string; sccacheDir: string; entries: string[]; goCalls: string };
 
 /**
  * A machine 1 GB free on a 200 GB disk (floor 30) until Go's build cache is cleaned, then 100 GB free; a stub `go`
  * that logs each call and empties its cache on `clean -cache`; a stub `sccache` whose local cache holds four 1 MiB
- * entries, oldest first in `entries`.
+ * entries, oldest first in `entries`. Go's build cache holds one object of `goBytes`.
  */
-function caches(capacity: Record<string, number | boolean>): Caches {
+function caches(capacity: Record<string, number | boolean>, goBytes = GO_CACHE_BYTES): Caches {
     const box = keeperBox();
     box.ok(["init", "--name", "m1", "--role", "coordinator"]);
     setCapacity(box, { diskKeepGB: 30, sccacheCapGB: CAP_GB, ...capacity });
@@ -33,7 +35,7 @@ function caches(capacity: Record<string, number | boolean>): Caches {
     const goCache = join(root, ".go-build");
     const object = join(goCache, "ab", "abcdef-d");
     mkdirSync(join(goCache, "ab"), { recursive: true });
-    writeFileSync(object, Buffer.alloc(MIB));
+    writeFileSync(object, Buffer.alloc(goBytes));
     const goCalls = join(root, ".go-calls");
     box.stub(
         "go",
@@ -103,7 +105,7 @@ describe("the disk keeper's compiler caches under the floor", () => {
         expect(report.lines).toContain(
             `trimmed sccache ${sccacheDir}: 2 oldest entries, 4.0 MiB -> 2.0 MiB (cap 2.0 MiB: capacity.sccacheCapGB; its own 40.0 GiB)`,
         );
-        expect(report.lines).toContain(`cleaned go build cache ${goCache} (go clean -cache): 1.0 MiB`);
+        expect(report.lines).toContain(`cleaned go build cache ${goCache} (go clean -cache): 16.0 MiB`);
         expect(calls(goCalls)).toContain("clean -cache");
         expect(entries.map((entry) => existsSync(entry))).toEqual([false, false, true, true]);
         expect(existsSync(join(goCache, "ab", "abcdef-d"))).toBe(false);
@@ -123,7 +125,7 @@ describe("the disk keeper's compiler caches under the floor", () => {
         expect(existsSync(join(goCache, "ab", "abcdef-d"))).toBe(true);
         // A program merely named like a go tool, outside a go toolchain, is no go build.
         const other = keep(box, fakeProc([{ pid: 4403, comm: "link", exe: "/usr/bin/link" }]));
-        expect(other.report.lines).toContain(`cleaned go build cache ${goCache} (go clean -cache): 1.0 MiB`);
+        expect(other.report.lines).toContain(`cleaned go build cache ${goCache} (go clean -cache): 16.0 MiB`);
     });
 
     keeperTest("leaves Go's build cache alone while a heavy-build slot is held (T1481)", () => {
@@ -147,7 +149,7 @@ describe("the disk keeper's compiler caches under the floor", () => {
         }
         // The slot freed, nothing holds the cache any more.
         const free = keep(box, fakeProc([]));
-        expect(free.report.lines).toContain(`cleaned go build cache ${goCache} (go clean -cache): 1.0 MiB`);
+        expect(free.report.lines).toContain(`cleaned go build cache ${goCache} (go clean -cache): 16.0 MiB`);
     });
 
     keeperTest("leaves Go's build cache alone while a gate runs (T1481)", () => {
@@ -165,7 +167,7 @@ describe("the disk keeper's compiler caches under the floor", () => {
         // The gate passed: its record is no longer running, so the cache goes.
         writeFileSync(file, JSON.stringify({ ...running, status: "passed", endedAt: "" }));
         const ended = keep(box, fakeProc([]));
-        expect(ended.report.lines).toContain(`cleaned go build cache ${goCache} (go clean -cache): 1.0 MiB`);
+        expect(ended.report.lines).toContain(`cleaned go build cache ${goCache} (go clean -cache): 16.0 MiB`);
     });
 
     keeperTest("leaves Go's build cache alone while a jawan works in a Go project (T1424)", () => {
@@ -191,7 +193,7 @@ describe("the disk keeper's compiler caches under the floor", () => {
         // A jawan in a project without Go leaves the cache to be cleaned.
         runningJawan(box, "webapp", checkout(box, "webapp", false));
         const plain = keep(box, fakeProc([]));
-        expect(plain.report.lines).toContain(`cleaned go build cache ${goCache} (go clean -cache): 1.0 MiB`);
+        expect(plain.report.lines).toContain(`cleaned go build cache ${goCache} (go clean -cache): 16.0 MiB`);
     });
 
     keeperTest(
@@ -216,9 +218,20 @@ describe("the disk keeper's compiler caches under the floor", () => {
         expect(report.lines).toContain(
             `would trim sccache ${sccacheDir}: 2 oldest entries, 4.0 MiB -> 2.0 MiB (cap 2.0 MiB: capacity.sccacheCapGB; its own 40.0 GiB)`,
         );
-        expect(report.lines).toContain(`would clean go build cache ${goCache} (go clean -cache): 1.0 MiB`);
+        expect(report.lines).toContain(`would clean go build cache ${goCache} (go clean -cache): 16.0 MiB`);
         expect(calls(goCalls)).not.toContain("clean");
         expect(entries.every((entry) => existsSync(entry))).toBe(true);
+    });
+
+    keeperTest("leaves a near-empty Go build cache alone, tick after tick", () => {
+        // A cache `go clean -cache` already emptied: cleaning it again frees nothing, so no tick runs it (T1131).
+        const { box, goCache, goCalls } = caches({}, 64 * 1024);
+        for (const tick of [1, 2, 3]) {
+            const { report, goCalls: calls } = keep(box, fakeProc([]));
+            expect(report.lines).toContain(`go build cache: skipped (${goCache} holds 0.1 MiB, under 8.0 MiB)`);
+            expect(`tick ${tick}: ${calls(goCalls)}`).not.toContain("clean -cache");
+        }
+        expect(existsSync(join(goCache, "ab", "abcdef-d"))).toBe(true);
     });
 
     keeperTest("over the floor neither cache is touched", () => {
@@ -239,7 +252,7 @@ describe("the compiler caches with capacity.diskKeep false", () => {
         expect(body).toContain(
             `- would trim sccache ${sccacheDir}: 2 oldest entries, 4.0 MiB -> 2.0 MiB (cap 2.0 MiB: capacity.sccacheCapGB; its own 40.0 GiB)`,
         );
-        expect(body).toContain(`- would clean go build cache ${goCache} (go clean -cache): 1.0 MiB`);
+        expect(body).toContain(`- would clean go build cache ${goCache} (go clean -cache): 16.0 MiB`);
         expect(readFileSync(goCalls, "utf8")).not.toContain("clean");
         expect(entries.every((entry) => existsSync(entry))).toBe(true);
     });

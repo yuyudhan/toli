@@ -222,9 +222,15 @@ function goProjectJawan(): string | null {
 }
 
 /**
+ * Under this, Go's build cache is left alone: an emptied cache (its 256 subfolders, recreated by any go command, and a
+ * few files) frees nothing worth a `go clean -cache` on every tick under the floor (T1131).
+ */
+const GO_CACHE_MIN_BYTES = 8 * 1024 ** 2;
+
+/**
  * Delete Go's build cache whole with `go clean -cache` (go rebuilds what it needs), unless a go build of this account
- * is live, a heavy-build slot is held, a gate runs or a jawan works in a Go project. A machine without go says
- * nothing. Returns the GB freed (or, in a dry run, that would be).
+ * is live, a heavy-build slot is held, a gate runs, a jawan works in a Go project or the cache holds under
+ * GO_CACHE_MIN_BYTES. A machine without go says nothing. Returns the GB freed (or, in a dry run, that would be).
  */
 export function cleanGoCache(dryRun: boolean, say: (line: string) => void): number {
     const located = run(["go", "env", "GOCACHE"], { timeoutMs: 30_000 });
@@ -243,6 +249,10 @@ export function cleanGoCache(dryRun: boolean, say: (line: string) => void): numb
         return 0;
     }
     const freedGB = sizeGB(dir);
+    if (freedGB * GIB < GO_CACHE_MIN_BYTES) {
+        say(`go build cache: skipped (${dir} holds ${size(freedGB * GIB)}, under ${size(GO_CACHE_MIN_BYTES)})`);
+        return 0;
+    }
     if (!dryRun) {
         const cleaned = run(["go", "clean", "-cache"], { timeoutMs: 600_000 });
         if (cleaned.code !== 0) {
