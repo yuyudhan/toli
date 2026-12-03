@@ -172,6 +172,55 @@ describe("bin/toli commit and the declared check", () => {
         expect(run.code).toBe(1);
         expect(run.stderr).toContain("the checkout's files changed while it ran");
     });
+
+    test("a failed check of the exact tree being committed refuses it, whatever an earlier pass covered", () => {
+        const { box, dir } = setup();
+        declareBuild(box);
+        const before = head(box, dir);
+        writeFileSync(join(dir, "mine.txt"), "mine\n");
+        writeFileSync(join(dir, "theirs.txt"), "another jawan's edit\n");
+        box.ok(CHECK);
+        // The other edit goes away and the checkout's files are now exactly the commit's tree, which fails.
+        Bun.spawnSync(["rm", "-f", join(dir, "theirs.txt")]);
+        breakBuild(box, true);
+        expect(box.toli(CHECK).code).toBe(1);
+        const refused = box.toli(["commit", "app", "-m", "add mine", "--", "mine.txt"]);
+        expect(refused.code).toBe(1);
+        expect(refused.stderr).toContain("failed on this commit's exact tree");
+        expect(head(box, dir)).toBe(before);
+    });
+
+    test("a merge lands only on a pass of the merged files; a failed check of the merge refuses it", () => {
+        const { box, dir } = setup();
+        const command = declareBuild(box);
+        box.git(dir, ["switch", "--quiet", "-c", "upstream"]);
+        const theirs = commitFile(box, dir, "theirs.txt");
+        box.git(dir, ["switch", "--quiet", "main"]);
+        const before = commitFile(box, dir, "ours.txt");
+        const merge = ["commit", "app", "--merge", "upstream", "-m", "Merge upstream"];
+
+        // Not started in the checkout: its files never held the merge, so no pass covers it.
+        const unstarted = box.toli(merge);
+        expect(unstarted.code).toBe(1);
+        expect(unstarted.stderr).toContain(`app's declared check \`${command}\` has not passed`);
+        expect(unstarted.stderr).toContain("git merge --no-commit upstream");
+        expect(head(box, dir)).toBe(before);
+
+        box.git(dir, ["merge", "--quiet", "--no-commit", "--no-ff", "upstream"]);
+        breakBuild(box, true);
+        expect(box.toli(CHECK).code).toBe(1);
+        const failed = box.toli(merge);
+        expect(failed.code).toBe(1);
+        expect(failed.stderr).toContain("failed on this commit's exact tree");
+        expect(head(box, dir)).toBe(before);
+
+        breakBuild(box, false);
+        expect(box.ok(CHECK)).toContain("build ok");
+        const landed = box.toli(merge);
+        expect(landed.code).toBe(0);
+        expect(landed.stderr).toContain(`check: ${command} passed on this commit's exact tree`);
+        expect(box.git(dir, ["rev-parse", "HEAD^1", "HEAD^2"])).toBe(`${before}\n${theirs}`);
+    });
 });
 
 /** A gh stub whose `pr create` opens pull request `number` from `head`, which `pr list --head` then reports. */

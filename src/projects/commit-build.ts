@@ -91,8 +91,18 @@ export function buildCommit(request: CommitRequest, parent: string, label: strin
         const stray = own.filter((file) => !named.has(file));
         if (stray.length > 0)
             throw new ToliError(`refusing: the staged set changes paths that were not named: ${stray.join(", ")}`);
-        // Before the slower checks and hooks: a commit lands only on files its project's declared check passed on.
-        const check = request.check === undefined ? null : requireCommitCheck(request.check, dir, tree, files);
+        // Before the slower checks and hooks: a commit, a merge included, lands only on files its project's declared
+        // check passed on.
+        const check =
+            request.check === undefined
+                ? null
+                : requireCommitCheck(
+                      request.check,
+                      dir,
+                      tree,
+                      files,
+                      merge === null || merge.adopted ? undefined : request.merge,
+                  );
         const conflicts = merge?.conflicts ?? [];
         // Merge-changed paths the commit changes again on top of the merge result (an evil merge: a refreshed lock
         // file, fixes to files the ref added, an allowlist entry the merge left stale). A resolved merge, conflicted

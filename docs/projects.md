@@ -508,8 +508,10 @@ machine:
   plus other jawans' uncommitted edits. The second prints which other paths the pass included; the exact commit is
   then checked again by the push gate before it leaves the machine (a second checkout to check it alone would break
   hard rule 5). Anything else is refused with the command to run: `run bin/toli project check <p> in the checkout
-first`. A pass on other files (an edit after the check) does not count. Merge commits (`--merge`) are not checked at
-  commit: the checkout never holds the merged tree; their push is.
+first`. A pass on other files (an edit after the check) does not count, and a tree the check failed on is refused
+  whatever an earlier pass covered. Merge commits (`--merge`) are checked the same way, on the merged files: start the
+  merge in the checkout (`git merge --no-commit <ref>`), resolve it, run the check, then commit with `--merge <ref>`;
+  a merge only `git merge-tree` built is refused, since the checkout never held its files.
 - **Push.** Every branch push (`bin/toli push`, the catch-up's too) runs the check as a gate on HEAD's tree first,
   waiting for a shared checkout to match HEAD as `--gate` does, and pushes exactly the commit it passed on. A
   `--gate "<recipe>"` of another recipe runs after it. A tag push runs no gate (it tags a commit already gated). A box

@@ -56,9 +56,9 @@ export function checkHint(project: string, task: string | undefined): string {
 export type CommitCheck = { project: string; recipe: string; hint: string };
 
 /**
- * The check `bin/toli commit` requires of a commit of project `name` (task `task`): its declared one, none for toli's
- * own unregistered checkout or a commit the check does not apply to (`applies` false: a merge, whose merged tree the
- * checkout never holds to check, or a `--patch-out` export), and none with a loud warning when it declares none.
+ * The check `bin/toli commit` requires of a commit of project `name` (task `task`), a merge included: its declared one,
+ * none for toli's own unregistered checkout or a commit the check does not apply to (`applies` false: a `--patch-out`
+ * export), and none with a loud warning when it declares none.
  */
 export function commitCheck(name: string, task: string | undefined, applies: boolean): CommitCheck | undefined {
     const recipe = applies ? declaredCheck(name) : undefined;
@@ -76,21 +76,39 @@ export type CheckCover = { record: GateRecord; others: string[] };
  * The pass of `check` that covers a commit of `files` with tree `tree` in `dir`: a proven pass on exactly `tree`, else
  * the newest proven pass on a tree that holds every one of the commit's `files` exactly as the commit does (a shared
  * checkout's files, other jawans' uncommitted edits included, checked with this commit's files in it). Refuses when
- * none does: the check has not passed on these files, and a pass on other files does not count.
+ * none does (the check has not passed on these files, and a pass on other files does not count), and when the check's
+ * command failed on exactly `tree`: no pass on other files covers a tree known to fail. `merge`: the ref of a merge
+ * not started in the checkout, whose merged files the checkout never held to check; the refusal says how to.
  */
-export function requireCommitCheck(check: CommitCheck, dir: string, tree: string, files: string[]): CheckCover {
+export function requireCommitCheck(
+    check: CommitCheck,
+    dir: string,
+    tree: string,
+    files: string[],
+    merge?: string,
+): CheckCover {
     const exact = readRecord(recordFile(check.project, tree, check.recipe));
     if (exact !== null && provenPass(exact, check.project, tree, check.recipe)) return { record: exact, others: [] };
+    if (exact !== null && exact.status === "failed" && exact.exitCode !== null && exact.exitCode !== 0)
+        throw new ToliError(
+            `refusing: ${check.project}'s declared check \`${check.recipe}\` failed on this commit's exact tree ` +
+                `${short(tree)} (exit ${exact.exitCode}, log ${exact.log}): fix it, run ${check.hint} again, then commit`,
+        );
     for (const record of recipePasses(check.project, check.recipe).slice(0, COVERING_PASSES)) {
         // A tree git no longer has (pruned) covers nothing: any exit but 0 is no match.
         if (git(dir, ["diff", "--quiet", "--no-renames", tree, record.tree, "--", ...files]).code !== 0) continue;
         const others = gitPaths(dir, ["diff", "--name-only", "-z", "--no-renames", tree, record.tree]);
         return { record, others };
     }
+    const merging =
+        merge === undefined
+            ? ""
+            : `; a merge is checked on its merged files: start it in the checkout (git merge --no-commit ${merge}), ` +
+              "resolve any conflicts, run the check, then commit with the same --merge";
     throw new ToliError(
         `refusing: ${check.project}'s declared check \`${check.recipe}\` has not passed on this commit's files ` +
             `(tree ${short(tree)}): run ${check.hint} in the checkout first (it runs once per tree of the checkout's ` +
-            "files; a pass on other files does not count), then commit again",
+            `files; a pass on other files does not count), then commit again${merging}`,
     );
 }
 

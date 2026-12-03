@@ -328,7 +328,7 @@ export function commitCommand(argv: string[]): void {
     const patches = args
         .all("patch")
         .map((file) => ({ name: file, diff: readFileSync(resolve(process.cwd(), file), "utf8") }));
-    const check = commitCheck(name, args.str("task"), patchOut === undefined && merge === undefined);
+    const check = commitCheck(name, args.str("task"), patchOut === undefined);
     const on =
         target.branch === undefined ? {} : target.offCheckout ? { onto: target.branch } : { branch: target.branch };
     const request: CommitRequest = {

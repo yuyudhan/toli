@@ -133,7 +133,10 @@ bin/toli commit app -m "Merge feature" --merge feature --resolved -- allow.txt  
    hashed afresh); name a file to commit your edit of it, listed in a `Merge-amended:` trailer. After the branch moves
    `git merge --quit` ends the merge. Any other commit is
    refused while a merge is in progress, since
-   it would record one parent and drop the merged one; so is an octopus merge.
+   it would record one parent and drop the merged one; so is an octopus merge. A project with a declared build check
+   lands a merge, like any commit, only on a pass of that check on the merged files, and never on a tree it failed
+   on ([projects.md](projects.md#build-check)): start the merge in the checkout (`git merge --no-commit <ref>`),
+   resolve it, run `bin/toli project check <p>`, then commit with `--merge <ref>`.
 6. `--branch <new> --from <base>` (a registered project's clone, never toli's own checkout) commits onto a new branch
    cut from `<base>` without touching the checkout: it stages the named paths on HEAD in a private index, takes their
    change against HEAD as a binary diff, applies it onto `<base>`'s tree (refusing, naming both, when it does not
