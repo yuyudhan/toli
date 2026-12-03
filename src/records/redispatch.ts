@@ -26,7 +26,7 @@ import { now, readJson, withLock, writeJsonAtomic } from "../core/util.ts";
 import { machineDispatch } from "../fleet/dispatch.ts";
 import { currentFull } from "../fleet/full.ts";
 import { briefWork } from "../harness/models.ts";
-import { continueRun } from "../jawans/continue.ts";
+import { continuationBlocker, continueRun } from "../jawans/continue.ts";
 import { diedWithoutOutcome, LIMIT_STOP } from "../jawans/death.ts";
 import { type JawanRun, listRuns } from "../jawans/runs.ts";
 import { spawnJawan } from "../jawans/spawn.ts";
@@ -259,6 +259,12 @@ export function redispatchDeadRuns(tasks: Task[], at: Date = now()): string[] {
             try {
                 run = redispatch(task, death, verify);
             } catch (error) {
+                // A run continued meanwhile, or a task the lead re-spawned (`spawn --task`): its live run carries on.
+                const blocker = death.run === null ? null : continuationBlocker(death.run);
+                if (blocker !== null) {
+                    lines.push(`${task.id}: not re-dispatched: ${blocker}`);
+                    continue;
+                }
                 const reason = error instanceof Error ? error.message : String(error);
                 hold(
                     task.id,

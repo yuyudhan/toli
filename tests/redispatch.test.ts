@@ -224,3 +224,83 @@ describe("the tick backs off a run stopped on a rate/usage limit, then resumes i
         expect(task(box, "T1").status).toBe("active");
     });
 });
+
+// T464: toli's own continuation of a dead run and a lead's `spawn --task` never leave a task with two live runs.
+describe("a dead run's continuation and the lead's spawn for its task exclude each other", () => {
+    /** The live runs (queued, starting, running) working on `id`. */
+    const live = (box: Sandbox, id: string): RunRecord[] =>
+        runs(box).filter((run) => run.task === id && ["queued", "starting", "running"].includes(run.status));
+    /** The lead's `bin/toli spawn --task <id>` of a scout brief; its output, or its refusal on stderr. */
+    const leadSpawn = (box: Sandbox, id: string, extra: string[] = []): { code: number; stderr: string } => {
+        const brief = join(box.root, "lead-brief.md");
+        writeFileSync(brief, `${BRIEF}\nBrowser: none\n`);
+        const result = box.toli(
+            ["spawn", "--task", id, "--work", "scout", "--harness", "omp", "--brief", brief, ...extra],
+            { now: "2026-03-04T08:30:00.000Z" },
+        );
+        return { code: result.code, stderr: result.stderr };
+    };
+    /** T1 worked by DEAD, which died with the machine; T2 names the same dead run as its agent. */
+    const deadRun = (box: Sandbox): void => {
+        box.ok(["task", "add", "alpha", "build the report page"]);
+        box.ok(["task", "add", "alpha", "wire the report page"]);
+        spawnRun(box, DEAD, { task: "T1", project: "alpha", endedAt: "2026-03-04T08:10:00.000Z", error: ORPHANED });
+        box.ok(["task", "start", "T1", "--agent", DEAD], { now: START });
+        box.ok(["task", "start", "T2", "--agent", DEAD], { now: START });
+    };
+
+    test("dead run, then the lead's spawn, then toli's continuation attempts: one live run", () => {
+        const box = machine();
+        deadRun(box);
+        expect(leadSpawn(box, "T1").code).toBe(0);
+        const [lead] = live(box, "T1");
+        expect(lead).toBeDefined();
+        // T3 names a dead run with no task id that ended on its own (not re-dispatched), while BLOCKER, a live run
+        // with no task id, runs: T3 is listed without a hint naming that unrelated run.
+        box.ok(["task", "add", "alpha", "tidy the report page"]);
+        spawnRun(box, "j-20260304-080100-cccc", {
+            project: "alpha",
+            endedAt: "2026-03-04T08:10:00.000Z",
+            error: "the harness printed only errors, no report",
+            exitCode: 1,
+        });
+        box.ok(["task", "start", "T3", "--agent", "j-20260304-080100-cccc"], { now: START });
+        // The tick, past the stale grace for both tasks naming the dead run, continues nothing.
+        box.ok(["job", "tick"], { now: "2026-03-04T09:00:00.000Z" });
+        expect(runs(box).some((run) => run.resumeOf === DEAD)).toBe(false);
+        expect(live(box, "T1").map((run) => run.id)).toEqual([lead?.id ?? ""]);
+        // T2 names the same dead run, and T1's live run's brief may not cover it: listed, naming T1's live run.
+        const posted = inbox(box).find((item) => item.includes("no live run"));
+        expect(posted).toContain(`T2 (alpha) is active but its run ${DEAD} ended`);
+        expect(posted).toContain(`its last run worked on T1, which has live run ${lead?.id}`);
+        expect(posted).not.toContain("T1 (alpha) is active");
+        const t3 = posted?.split("\n").find((line) => line.includes("T3 (alpha) is active"));
+        expect(t3).toContain("its run j-20260304-080100-cccc ended");
+        expect(t3).not.toContain("its last run worked on");
+        // The lead's own continuation of the dead run is refused while the task has a live run.
+        const resumed = box.toli(["resume", DEAD]);
+        expect(resumed.code).not.toBe(0);
+        expect(resumed.stderr).toContain(`T1 already has a live jawan: ${lead?.id}`);
+        expect(runs(box).some((run) => run.resumeOf === DEAD)).toBe(false);
+        expect(live(box, "T1")).toHaveLength(1);
+    });
+
+    test("dead run, then toli's continuation, then the lead's spawn: refused, and --replace keeps one live run", () => {
+        const box = machine();
+        deadRun(box);
+        box.ok(["job", "tick"], { now: "2026-03-04T09:00:00.000Z" });
+        const continued = live(box, "T1");
+        expect(continued).toHaveLength(1);
+        expect(continued[0]).toMatchObject({ resumeOf: DEAD, status: "queued" });
+        const refused = leadSpawn(box, "T1");
+        expect(refused.code).not.toBe(0);
+        expect(refused.stderr).toContain(`T1 already has a live jawan: ${continued[0]?.id}`);
+        expect(live(box, "T1")).toHaveLength(1);
+        expect(leadSpawn(box, "T1", ["--replace"]).code).toBe(0);
+        const now = live(box, "T1");
+        expect(now).toHaveLength(1);
+        expect(now[0]?.id).not.toBe(continued[0]?.id);
+        box.ok(["job", "tick"], { now: "2026-03-04T09:30:00.000Z" });
+        expect(live(box, "T1").map((run) => run.id)).toEqual([now[0]?.id ?? ""]);
+    });
+});

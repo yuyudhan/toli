@@ -72,6 +72,8 @@ export type StaleTask = {
     /** The file that shows the run ended (or a `silent` agent's last report), relative to the toli root. */
     evidence: string | null;
     answers: StaleAnswer[];
+    /** Another task its run worked on, with that task's live run: still listed, as that run's brief may not cover it. */
+    otherLive?: { task: string; run: string };
 };
 
 function lastLineOf(text: string): string | null {
@@ -185,6 +187,10 @@ export function staleTasks(tasks: Task[], input: StaleInput): StaleTask[] {
         const named = task.agent === undefined ? undefined : input.runs.find((entry) => entry.id === task.agent);
         const latest = named === undefined ? undefined : latestOfChain(named, input.runs);
         if (latest !== undefined && ACTIVE.includes(latest.status)) continue;
+        const chainTask = latest?.task === task.id ? null : (latest?.task ?? null);
+        const other = input.runs.find(
+            (run) => chainTask !== null && run.task === chainTask && ACTIVE.includes(run.status),
+        );
         // The lead dispatches an answered task in the turn that recorded the answer. The grace minutes run from the
         // answer too, however long ago its old run ended, so the tick never tells the lead to re-dispatch what it is
         // dispatching right now.
@@ -197,6 +203,7 @@ export function staleTasks(tasks: Task[], input: StaleInput): StaleTask[] {
             title: task.title,
             agent: task.agent ?? null,
             changedAt: task.updatedAt,
+            ...(other === undefined || chainTask === null ? {} : { otherLive: { task: chainTask, run: other.id } }),
         };
         const dispatched = task.dispatchedAt ?? task.startedAt ?? task.createdAt;
         let end: Pick<StaleTask, "reason" | "endedAt" | "lastLine" | "evidence"> & Partial<Pick<StaleTask, "session">>;
@@ -302,7 +309,7 @@ function howEnded(task: StaleTask, at: Date): string {
                 ? `its agent ${task.agent} never reported running (dispatched ${when})`
                 : `its agent ${task.agent} has not reported running since ${when}${evidence}`;
         default:
-            return `its run ${task.agent} ended ${when}${evidence}`;
+            return `its run ${task.agent} ended ${when}${evidence}${task.otherLive === undefined ? "" : `; its last run worked on ${task.otherLive.task}, which has live run ${task.otherLive.run}`}`;
     }
 }
 

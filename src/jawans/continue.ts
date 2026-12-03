@@ -5,13 +5,13 @@
 import { relative } from "node:path";
 import type { Machine } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
-import { now, warn } from "../core/util.ts";
+import { now, ToliError, warn } from "../core/util.ts";
 import { autoResumeLimit } from "../fleet/resources.ts";
 import { loadBacklog, updateTask } from "../records/backlog.ts";
 import { addInboxItem } from "../records/inbox.ts";
 import { baseBriefOf, sessionFile, startOrQueue } from "./launch.ts";
 import { continuePrompt, type ResumeFacts, resumeSection } from "./limits.ts";
-import { type JawanRun, loadRun, updateRun } from "./runs.ts";
+import { ACTIVE, type JawanRun, listRuns, loadRun, updateRun } from "./runs.ts";
 
 /** Add one line to the run's task notes, when the run has a task that is in the backlog. */
 function noteOnTask(run: JawanRun, line: string): void {
@@ -44,6 +44,20 @@ export type ContinueOptions = {
     /** The earliest the continuation may start (a network-fault requeue, src/jawans/network.ts). */
     notBefore?: string | undefined;
 };
+
+/**
+ * Why `run` cannot be continued now, or null when it can: it was continued already, or its task has a live run (a
+ * lead's `bin/toli spawn --task`, or a continuation started for another task naming the same run). One task never gets
+ * two live runs from a continuation and a spawn; `spawn --replace` is the lead's way to supersede a live run.
+ */
+export function continuationBlocker(run: JawanRun, runs: JawanRun[] = listRuns()): string | null {
+    const continuedBy = runs.find((entry) => entry.id === run.id)?.resumedBy ?? run.resumedBy;
+    if (continuedBy !== undefined) return `${run.id} was already continued by ${continuedBy}`;
+    const task = run.task;
+    const live = task === null ? [] : runs.filter((entry) => entry.task === task && ACTIVE.includes(entry.status));
+    if (live.length === 0) return null;
+    return `${task} already has a live jawan: ${live.map((entry) => `${entry.id} (${entry.status})`).join(", ")}`;
+}
 
 /**
  * Start (or queue) the continuation of `run`: on omp with a session left behind, the same session resumed with a
@@ -86,7 +100,15 @@ export function continueRun(run: JawanRun, options: ContinueOptions): JawanRun {
             ...(run.first === true ? { first: true } : {}),
             ...(run.catchUp === undefined ? {} : { catchUp: run.catchUp }),
         },
-        { now: options.now },
+        {
+            now: options.now,
+            // Under the slots lock, as `spawn --task` checks its task: whichever records its run first wins.
+            guard: () => {
+                const blocker = continuationBlocker(run);
+                if (blocker !== null) throw new ToliError(`not continuing ${run.id}: ${blocker}`);
+                return {};
+            },
+        },
     );
     updateRun(run.id, (record) => {
         record.resumedBy = next.id;

@@ -845,7 +845,12 @@ answer` posts no wake of its own; only an answer forwarded from another machine'
   stale-task wake names it. The tick logs each one (`T<n>: re-dispatched as <run> (queued)`,
   `T<n>: held, its re-dispatched jawan died too`). A task answered after its jawan stopped (by the user, or by its
   delegator for delegated work) is its lead's: the answer woke it, and the tick neither re-dispatches it nor holds it
-  again with the same question once the answer's grace runs out. A loop or helper that holds something for a task's
+  again with the same question once the answer's grace runs out. A dead run whose task already has a live run (the
+  lead's `spawn --task` after it died) is not continued (the tick log says
+  `T<n>: not re-dispatched: T<m> already has a live jawan: <run> (<status>)`). Another active task naming that dead
+  run as its agent stays listed as having no live run, with a hint naming the other task's live run
+  (`its last run worked on T<m>, which has live run <run>`), since that run's brief may cover only its own task. A
+  loop or helper that holds something for a task's
   jawan (a release train's clone, lock or phase) asks `bin/toli task alive <T-id>` before it keeps holding it: exit 0
   while a live jawan works on the task, 1 with the reason (`agent <id> ended at <time>`) when none does, `--json` for
   `{ id, live, why }`.

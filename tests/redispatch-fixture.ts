@@ -8,7 +8,14 @@ export const START = "2026-03-04T08:00:00.000Z";
 export const BLOCKER = "j-20260304-075900-aaaa";
 export const BRIEF = "TOLI_BRIEF v1\n\n# T1: build the report page\n";
 
-export type RunRecord = { id: string; status: string; resumeOf?: string; resumeReason?: string; briefPath: string };
+export type RunRecord = {
+    id: string;
+    status: string;
+    task: string | null;
+    resumeOf?: string;
+    resumeReason?: string;
+    briefPath: string;
+};
 type TaskRecord = { id: string; status: string; agent?: string; question?: string; notes: string[] };
 
 /**

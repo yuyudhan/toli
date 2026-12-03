@@ -161,7 +161,8 @@ export function spawnJawan(options: SpawnOptions): JawanRun {
     const resolved = planSpawn(options);
     refuseJobSpawn("spawn", resolved.work, resolved.task, [resolved.brief, options.extra ?? ""]);
     loadMachine();
-    const superseded = resolved.task === null ? [] : liveRunsToReplace(resolved.task, options.replace === true);
+    // Refused before the workspace is prepared; read again under the slots lock below.
+    if (resolved.task !== null) liveRunsToReplace(resolved.task, options.replace === true);
     // A non-scout task run works in its task's workspace, prepared below; toli's own tasks work in place in its checkout.
     const inWorkspace = resolved.project !== null && resolved.work !== "scout" && !isBuiltinProject(resolved.project);
     const own = inWorkspace ? resolved.task : null;
@@ -188,10 +189,11 @@ export function spawnJawan(options: SpawnOptions): JawanRun {
         resolved.brief = `${resolved.brief.trimEnd()}\n${workspaceBrief(resolved.project, own, workspace)}`;
     }
     // `--replace`: the live runs still active are stopped as `run kill` does, under the same lock and only once the
-    // claim held there, so a refused spawn never left the task without its jawan; their ids go on the new record.
+    // claim held there, so a refused spawn never left the task without its jawan; their ids go on the new record. Read
+    // under the lock, a continuation toli recorded since the check above refuses this spawn too, or is replaced.
     const guard = (): { replaces?: string[] } => {
         refuseOwnedTag({ ...claim, cwd: resolved.cwd });
-        const live = superseded.filter((entry) => ACTIVE.includes(loadRun(entry.id).status));
+        const live = resolved.task === null ? [] : liveRunsToReplace(resolved.task, options.replace === true);
         return live.length === 0 ? {} : { replaces: live.map((entry) => stopRunLocked(entry.id).id) };
     };
     const run = startOrQueue(

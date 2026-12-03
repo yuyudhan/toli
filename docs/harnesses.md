@@ -134,7 +134,10 @@ starting or running), naming the run and suggesting `write agent://<id>` to stee
 same copy. `--replace` supersedes it instead: each live run is stopped as `bin/toli run kill` does (its outcome is
 still posted, as killed), the new run records `replaces`, the old one `replacedBy`, and both appear in the inbox
 outcomes. A run whose supervisor died while marked running does not block: it is recorded failed as `bin/toli runs`
-always does, and the spawn proceeds. Runs for other tasks, and spawns without `--task`, are unaffected.
+always does, and the spawn proceeds. Runs for other tasks, and spawns without `--task`, are unaffected. The same holds
+the other way: a continuation (the tick's re-dispatch of a dead run, an automatic resume, `bin/toli resume`) is not
+started while its task already has a live run, such as one the lead spawned after the run died, nor for a run that was
+continued already; the check runs under the jawan-slots lock for both, so whichever is recorded first wins.
 
 **No time limit; stalls are resumed in the same session.** A jawan run has no wall-clock limit: it works until it is
 done, like the lead. toli stops it only when it shows no progress for `capacity.stallMinutes` (default 30): its output
