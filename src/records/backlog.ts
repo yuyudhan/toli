@@ -3,6 +3,7 @@ import { paths } from "../core/paths.ts";
 import { isValidName, now, out, printJson, readJson, ToliError, withLock, writeJsonAtomic } from "../core/util.ts";
 import type { Tier } from "../harness/models.ts";
 import { cancelQueuedRuns } from "../jawans/runs.ts";
+import { refuseJobAnswer } from "../jobs/run-guard.ts";
 import type { Workspace } from "../projects/strategy.ts";
 import { answerWake } from "./answer-wake.ts";
 import { recordDecision } from "./decisions.ts";
@@ -348,6 +349,8 @@ function answer(argv: string[]): void {
 /** Run one `task` subcommand; only `list --fleet` returns a promise (callers await it), so the rest throw synchronously. */
 export function taskCommand(argv: string[]): Promise<void> | undefined {
     const [sub, ...rest] = argv;
+    // A scheduled job's headless run never records an answer, here or routed to its owner (src/jobs/run-guard.ts).
+    if (sub === "answer") refuseJobAnswer();
     // `task answer Q<n>`: the open question numbered Q<n> by `needs --table` stands for its task id.
     if (sub === "answer" && rest[0] !== undefined && isQuestionRef(rest[0]))
         rest[0] = resolveQuestionRef(rest[0], loadBacklog().tasks);

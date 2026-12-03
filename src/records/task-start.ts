@@ -7,6 +7,7 @@ import { paths } from "../core/paths.ts";
 import { isValidName, now, out, ToliError } from "../core/util.ts";
 import { dispatchingSessionPid } from "../fleet/lead-state.ts";
 import { updateRun } from "../jawans/runs.ts";
+import { refuseJobTaskWork } from "../jobs/run-guard.ts";
 import { onRecordedBranch } from "../projects/catch-up-hold.ts";
 import { type TaskWorkspace, updateTask } from "./backlog.ts";
 import { isClosed } from "./task-end.ts";
@@ -30,6 +31,8 @@ function start(argv: string[]): void {
     const agent = args.str("agent");
     let reopened: string | undefined;
     const task = updateTask(args.pos(0, "id"), (entry) => {
+        // A scheduled run never starts a held task or work that names one (src/jobs/run-guard.ts).
+        refuseJobTaskWork(`start ${entry.id}`, [entry.status === "held" ? entry.id : "", entry.title, ...entry.notes]);
         if (isClosed(entry.status)) {
             if (!args.bool("reopen"))
                 throw new ToliError(

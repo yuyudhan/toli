@@ -4,6 +4,7 @@ import { Args } from "../core/args.ts";
 import { now, out } from "../core/util.ts";
 import { parseOptionalTier, type Tier } from "../harness/models.ts";
 import { readJawanBrief, saveTaskBrief } from "../jawans/brief-input.ts";
+import { refuseJobTaskWork } from "../jobs/run-guard.ts";
 import { requireKnownProject } from "../projects/builtin.ts";
 import { type Shape, updateBacklog } from "./backlog.ts";
 import { parseTaskShape } from "./task-shape.ts";
@@ -49,7 +50,9 @@ function add(argv: string[]): void {
     const tier = parseOptionalTier(args.str("tier"));
     const briefSource = args.str("brief");
     const brief = briefSource === undefined ? undefined : readJawanBrief(briefSource);
-    const id = addTask({ project, title, shape, verify, tier, note: args.str("note") });
+    const note = args.str("note");
+    refuseJobTaskWork("add a task", [title, note ?? "", brief ?? ""]);
+    const id = addTask({ project, title, shape, verify, tier, note });
     if (brief !== undefined) saveTaskBrief(project, id, brief);
     out(id);
 }

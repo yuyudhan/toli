@@ -20,6 +20,7 @@ import { loadRetention } from "../records/prune.ts";
 import { type BegunRun, finishJob, type JobConfig, loadJobState, releaseJob } from "./jobs.ts";
 import { holdAwake } from "./keep-awake.ts";
 import { attemptWithinLimits, jobModel, type Outcome } from "./limit-pause.ts";
+import { JOB_RUN_ENV } from "./run-env.ts";
 import { deriveResult } from "./verdict.ts";
 
 /** A headless run's deadline when its job in config/jobs.json sets no `maxMinutes`. */
@@ -107,6 +108,8 @@ export async function runHeadless(job: JobConfig, begun: BegunRun): Promise<stri
                     headlessOmpArgs(begun.prompt, paths.root(), null, chosen, { dir: sessionDir }),
                     {
                         cwd: paths.root(),
+                        // toli refuses this unwatched run what its prompt forbids (src/jobs/run-guard.ts).
+                        env: { [JOB_RUN_ENV]: `${name} ${begun.runId}` },
                         onStart: (started) => {
                             root = { pid: started, spawnedAtMs: Date.now() };
                             if (timedOut) stop();

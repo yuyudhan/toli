@@ -31,6 +31,7 @@ import { subagentJawans } from "../fleet/queue.ts";
 import { capacityFor, stallMinutes } from "../fleet/resources.ts";
 import { briefPointer, type Harness, headlessCommand } from "../harness/harness.ts";
 import type { ModelSource, Tier, WorkType } from "../harness/models.ts";
+import { JOB_RUN_ENV } from "../jobs/run-env.ts";
 import { loadBacklog, updateTask } from "../records/backlog.ts";
 import { isClosed } from "../records/task-end.ts";
 import { deadlineSection } from "./limits.ts";
@@ -231,9 +232,9 @@ function launch(id: string): JawanRun {
         const scoped = inSupervisorScope(id, argv, join(run.runDir, "supervisor.started"));
         try {
             const [command, ...args] = scoped?.argv ?? argv;
-            // The supervisor is not the headless lead turn that may have started it: its queued starts and resumes
-            // must never inherit that turn's refusals.
-            const { [LEAD_TURN_ENV]: _turn, ...env } = process.env;
+            // The supervisor is not the headless lead turn or job run that may have started it: its queued starts and
+            // resumes must never inherit that turn's or run's refusals.
+            const { [LEAD_TURN_ENV]: _turn, [JOB_RUN_ENV]: _job, ...env } = process.env;
             const supervisor = spawnChild(command, args, {
                 cwd: paths.root(),
                 detached: true,

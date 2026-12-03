@@ -127,8 +127,7 @@ export function sandbox(): Sandbox {
         "crontab",
         'if [ "$1" = "-l" ]; then echo "no crontab for test" >&2; else echo "crontab stub: writes refused" >&2; fi; exit 1',
     );
-    // gitleaks stays reachable (bin/toli commit scans every staged set with it; CI installs it before the tests), but
-    // only it: the rest of its directory (gh, glab, no-mistakes, ...) stays off PATH.
+    // gitleaks alone of its directory (gh, glab, ...) stays on PATH: bin/toli commit scans every staged set with it.
     const gitleaks = Bun.which("gitleaks");
     if (gitleaks) symlinkSync(gitleaks, join(stubs, "gitleaks"));
     const path = [stubs, dirname(process.execPath), "/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(":");
@@ -164,10 +163,11 @@ export function sandbox(): Sandbox {
         // The Node preload stub NODE_OPTIONS names (src/jawans/env.ts): never written into the host's ~/.toli.
         TOLI_PRELOAD_HOME: join(root, ".toli-preload"),
         // A spawned jawan's own task and run (src/records/backlog.ts ownTask, src/jawans/replies.ts ownRun), the lead's
-        // turn and an exec's issuing machine (src/peer/store.ts actorFrom): never the host's, when one runs the tests.
+        // turn, a job's run and an exec's issuing machine (src/peer/store.ts actorFrom): never the host's in tests.
         TOLI_TASK: "",
         TOLI_RUN_ID: "",
         TOLI_LEAD_TURN: "",
+        TOLI_JOB_RUN: "",
         TOLI_ISSUED_BY: "",
         // Units never carry the host's omp auth broker (src/jobs/os-scheduler.ts); a test sets its own.
         OMP_AUTH_BROKER_URL: "",

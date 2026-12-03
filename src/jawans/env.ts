@@ -8,6 +8,7 @@ import type { Machine } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
 import { writeTextAtomic } from "../core/util.ts";
 import { LEAD_TURN_ENV } from "../fleet/full.ts";
+import { JOB_RUN_ENV } from "../jobs/run-env.ts";
 
 /** toli's rustc wrapper in the cargo shim folder (bin/shims/toli-rustc-wrapper). */
 export const RUSTC_WRAPPER_NAME = "toli-rustc-wrapper";
@@ -311,8 +312,9 @@ export function jawanEnv(
     delete env.TOLI_BUILD_JOB;
     // The run's own task is set by its supervisor (src/jawans/supervise.ts); an inherited one is never this run's.
     delete env.TOLI_TASK;
-    // A jawan the headless lead started is not that lead turn: it must never inherit its refusals.
+    // A jawan the headless lead or a scheduled job run started is not that turn or run: it never inherits its refusals.
     delete env[LEAD_TURN_ENV];
+    delete env[JOB_RUN_ENV];
     Object.assign(env, slotShareEnv(base, cargoJobs), fakeMediaEnv(base, fakeVideoFile));
     if (!liveStack) return { ...env, ...leadBuildEnv(base, cargoJobs, preload) };
     env.PATH = withoutShims(base.PATH).join(delimiter);

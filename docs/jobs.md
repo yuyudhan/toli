@@ -95,9 +95,14 @@ Scheduled runs follow fixed rules: never push, merge, or open a PR, and never as
 your decision goes into the result. A run never answers, approves or says yes for you, by `bin/toli talk`,
 `bin/toli task answer`, `bin/toli delegate` or any other message, to a question that needs your word (a push, merge,
 PR or release without a standing grant, anything destructive or that discards uncommitted work, secrets, peer pairing
-or permissions); that question goes into the result too. The run finishes with `bin/toli job finish <name> <runId>`,
-which writes the result to `data/jobs/<name>/<stamp>.md`. On a worker machine the result is also sent to the
-coordinator's inbox ([fleet.md](fleet.md)).
+or permissions); that question goes into the result too. A recommended option is not an answer: a held task waits
+for your own reply, so a run never acts on its options. toli enforces this for a headless run (its omp carries
+`TOLI_JOB_RUN=<job> <runId>`): `bin/toli task answer` is refused, as are `task add` and `task start` whose title,
+notes or brief name a held task, and `spawn` and `resume` of anything but scout work (a jawan's brief could merge,
+push, tag or open a PR) or of work naming a held task. Holds, `talk`, findings filed with `task add` and scout jawans
+stay open to it, and a jawan it starts runs free of these refusals. The run finishes with
+`bin/toli job finish <name> <runId>`, which writes the result to `data/jobs/<name>/<stamp>.md`. On a worker machine
+the result is also sent to the coordinator's inbox ([fleet.md](fleet.md)).
 
 A headless run whose agent exits 0 without calling `bin/toli job finish` still printed its final message, and that
 message becomes the result: it leads the result file (so the wake summarises it), with toli's note and the whole

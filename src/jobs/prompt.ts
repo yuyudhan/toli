@@ -16,6 +16,7 @@ export function buildPrompt(job: JobConfig, runId: string, via: Via, machine: Ma
         "- Never push, merge, or open a PR. Never ask questions: nobody is watching this run.",
         "- Put anything that needs the user's decision into the result instead of asking.",
         userWordRule("Put it in the result instead."),
+        "- A recommended option is not an answer: a held task (`bin/toli needs`) waits until the user replies, so never act on its recommended or any other option, nor file, start or dispatch work that does. A headless run is refused `task answer`, a `task add` or `task start` that names a held task, and `spawn` or `resume` of any work but scout.",
         job.shape === "scout"
             ? "- This is a scout job: read and report only; do not edit files."
             : '- If the work needs a commit, use `bin/toli commit <project> -m "..." -- <paths>` on the current branch only.',

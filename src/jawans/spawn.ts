@@ -29,6 +29,7 @@ import {
     type Tier,
     type WorkType,
 } from "../harness/models.ts";
+import { refuseJobSpawn } from "../jobs/run-guard.ts";
 import { isBuiltinProject, projectCheckout, requireKnownProject } from "../projects/builtin.ts";
 import { isLiveStack } from "../projects/projects.ts";
 import { plannedWorkspacePath, prepareWorkspace } from "../projects/workspace.ts";
@@ -158,6 +159,7 @@ function liveRunsToReplace(task: string, replace: boolean): JawanRun[] {
 export function spawnJawan(options: SpawnOptions): JawanRun {
     if (options.briefPath === undefined) throw new ToliError(NO_BRIEF);
     const resolved = planSpawn(options);
+    refuseJobSpawn("spawn", resolved.work, resolved.task, [resolved.brief, options.extra ?? ""]);
     loadMachine();
     const superseded = resolved.task === null ? [] : liveRunsToReplace(resolved.task, options.replace === true);
     // A non-scout task run works in its task's workspace, prepared below; toli's own tasks work in place in its checkout.
@@ -306,6 +308,7 @@ export function resumeCommand(argv: string[]): void {
     refuseHeadlessDispatch("resume");
     listRuns();
     const run = loadRun(args.pos(0, "run id"));
+    refuseJobSpawn("resume", run.work, run.task, [args.str("note") ?? ""]);
     if (ACTIVE.includes(run.status)) throw new ToliError(`refusing: ${run.id} is still ${run.status}`);
     if (run.resumedBy !== undefined) {
         const next = loadRun(run.resumedBy);
