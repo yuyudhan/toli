@@ -313,10 +313,15 @@ async function probe(
             httpsError = `HTTPS: ${firstLine(error instanceof Error ? error.message : String(error))}; `;
         }
     }
-    // Never probed over ssh, and never picked: work for it goes by `delegate`, which it pulls.
+    // Never probed over ssh, and never picked: work for it goes by `delegate`, which it pulls. A paired peer outside
+    // config/fleet.json has no ssh at all, which says nothing of whether it pulls: its HTTPS error alone stands (T1407).
     if (inboundOff(machine)) {
         const off = unreachable("", peer !== undefined, httpsError);
-        return { ...off, entry: { ...off.entry, reasons: [`${httpsError}${inboundOffText(machine)}`] } };
+        const why =
+            machine.ssh === ""
+                ? `${httpsError}not in config/fleet.json, so no ssh`
+                : `${httpsError}${inboundOffText(machine)}`;
+        return { ...off, entry: { ...off.entry, reasons: [why] } };
     }
     const capMs = deadline === undefined ? PROBE_CAP_MS : Math.ceil(deadline - performance.now());
     if (capMs <= 0) return unreachable(`${httpsError}no time left to try ssh ${machine.ssh}`);

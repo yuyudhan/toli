@@ -447,18 +447,26 @@ introducer that is retired or compromised (after `peer deny <it> introduce`).
 
 `bin/toli outbox list [--to <m>]` shows what waits, to whom and for how long, and what a live process is sending
 right now (`sending (pid N)`); `fleet status` and the digest add a "waiting to send: 3 to beta, oldest 2 d" line per
-machine. `bin/toli peer list` (`waiting` in `--json`) and `peer status` show, per peer, how many items wait, the
-oldest's age, the failed delivery tries since it last answered with the last error (`state/outbox-retries.json`:
-every HTTPS flush and ssh delivery records whether it reached its target), and when they are tried next: each
-minute's tick and its announce, through its relay, or when it pulls them. When a machine's oldest item has waited 1
-hour, 1 day and then each further day, the tick posts one inbox item here per machine and threshold, after that
-pass's own delivery and retries: an item still waiting then is one they could not deliver. At 3 days the alert
-escalates instead (`escalated: N messages to <m> undelivered for 3 d`): it asks the lead to put the choice to the user
-(keep waiting, fix the route, or give up), and it is the last one for that machine. From then on the items are
-stale: `outbox list` (`stale` in `--json`), `peer list` and the "waiting to send" lines say so. `outbox cancel
-<id>|--to <m>` and `outbox expire --older <N>d` give up on items; they move to `state/outbox/cancelled/` (`outbox list
---cancelled`) with an inbox note. Nothing expires by itself and nothing is dropped silently. `peer remove` cancels
-what waits for that peer the same way (a worker's own results for its coordinator stay queued for ssh).
+machine. `bin/toli peer list` (`waiting` in `--json`) and `peer status` show, per peer, how many items wait (one being
+sent right now included), the oldest's age, the failed delivery tries since it last answered with the last error
+(`state/outbox-retries.json`: every HTTPS flush and ssh delivery records whether it reached its target; only receipts
+the peer signed, directly or through its relay, count as reaching it, so items its relay merely holds are a failed try,
+`relay <r> holds N items for it to pull`, and a flush that found the items already being sent records nothing), when
+the peer last asked here for what waits for it (`last pulled here 3 min ago`, `never pulled here`; `lastPulledAt` in
+`--json`), and when they are tried next: each minute's tick and its announce, through its relay, or when it pulls
+them. A peer that HTTPS cannot reach and that never pulls here gets nothing until one of those changes. When a
+machine's oldest item has waited 1 hour, 1 day and then each further day, the tick posts one inbox item here per
+machine and threshold, after that pass's own delivery and retries: an item still waiting then is one they could not
+deliver. Each alert has a `Route:` line with the failed tries, the last error and when that machine last pulled here
+(`never pulled here`). At 3 days the alert escalates instead (`escalated: N messages to <m> undelivered for 3 d`): it asks the lead
+to put the choice to the user (keep waiting, fix the route, or give up), and it is the last one for that machine (an
+item being sent at that moment still counts as waiting, so a send in flight never posts it again). From then on the
+items are stale: `outbox list` (`stale` in `--json`), `peer list` and the "waiting to send" lines say so. `outbox
+cancel <id>|--to <m>` and `outbox expire --older <N>d` give up on items; they move to `state/outbox/cancelled/`
+(`outbox list --cancelled`) with an inbox note. An item a live process is sending when `outbox cancel` runs is waited
+for (up to a minute): it is then delivered, or back in the queue and cancelled; one still being sent after that is
+named as such. Nothing expires by itself and nothing is dropped silently. `peer remove` cancels what waits for that
+peer the same way (a worker's own results for its coordinator stay queued for ssh).
 
 A send someone waits for (`talk`, `delegate`, `share`) is written to the queue first and tried for a few seconds: 5 s
 per HTTPS request (`peer flush --quick`), and over ssh 5 s to connect and 10 s in all. `delegate`'s verify-only check

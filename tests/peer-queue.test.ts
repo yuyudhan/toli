@@ -270,7 +270,7 @@ describe("a peer that does not answer (T2126)", () => {
         // 15 s less the ~1 s bun start the twin's run now accounts for.
         expect(ms).toBeLessThan(14_000);
         expect(sent.code).toBe(0);
-        expect(sent.stdout).toContain("queued for beta");
+        expect(sent.stdout).toContain("queued for beta (unreachable); the minute tick retries");
         expect(queued(alpha).map((item) => [item.to, item.state])).toEqual([["beta", "queued"]]);
     });
 

@@ -2,7 +2,7 @@
 // with a 4-digit code, the HTTPS listener, discovery and delivery timings.
 import { Args } from "../core/args.ts";
 import { hasMachine, loadMachine } from "../core/config.ts";
-import { isJsonObject, out, printJson, readStdin, ToliError } from "../core/util.ts";
+import { isJsonObject, now, out, printJson, readStdin, ToliError, waited } from "../core/util.ts";
 import { railSetting } from "../fleet/rail.ts";
 import { type WaitingState, waitingStates } from "../jobs/outbox-admin.ts";
 import { scanCommand } from "./discover.ts";
@@ -237,13 +237,20 @@ function peerWaiting(peer: Peer, states: ReadonlyMap<string, WaitingState>): Pee
     return { ...state, next };
 }
 
-/** `oldest 2 h, 5 failed tries, last: <error>; next try: <when>`, and `; stale` past STALE_DAYS. */
+/**
+ * `oldest 2 h, 5 failed tries, last: <error>; last pulled here 3 min ago; next try: <when>`, and `; stale` past
+ * STALE_DAYS. When this machine last saw the peer pull says whether it collects what HTTPS cannot push (T1407).
+ */
 function waitingText(waiting: PeerWaiting): string {
     const tries =
         waiting.failures === 0
             ? "no failed try yet"
             : `${waiting.failures} failed tr${waiting.failures === 1 ? "y" : "ies"}, last: ${waiting.lastError}`;
-    return `oldest ${waiting.age}, ${tries}; next try: ${waiting.next}${waiting.stale ? "; stale" : ""}`;
+    const pulled =
+        waiting.lastPulledAt === null
+            ? "never pulled here"
+            : `last pulled here ${waited(now().getTime() - Date.parse(waiting.lastPulledAt))} ago`;
+    return `oldest ${waiting.age}, ${tries}; ${pulled}; next try: ${waiting.next}${waiting.stale ? "; stale" : ""}`;
 }
 
 /**

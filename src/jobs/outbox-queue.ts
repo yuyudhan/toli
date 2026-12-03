@@ -92,3 +92,33 @@ export function queuedItems(): Queued[] {
     }
     return oldestFirst(entries).map(({ file, item }) => ({ file, item }));
 }
+
+/** How many times waitingItems reads the directory again when a file it listed moved before it was read. */
+const WAITING_SCANS = 3;
+
+/**
+ * Every item still waiting for its target, oldest first: queued, or claimed by a live process sending it right now
+ * (that send may yet fail). What counts the waiting (the waiting alerts, `peer list`) uses this, so a send in flight
+ * never makes its items look delivered. A file renamed between listing and reading (claimed, or put back) is read again
+ * under its new name.
+ */
+export function waitingItems(): Queued[] {
+    const dir = paths.outboxDir();
+    if (!existsSync(dir)) return [];
+    sendingItems();
+    let entries: Array<Queued & { path: string }> = [];
+    for (let scan = 0; scan < WAITING_SCANS; scan++) {
+        entries = [];
+        let moved = false;
+        for (const name of readdirSync(dir)) {
+            const file = name.endsWith(".json") ? name : CLAIM.exec(name)?.[1];
+            if (file === undefined) continue;
+            const path = join(dir, name);
+            const item = readJson<OutboxItem | null>(path, null);
+            if (item === null) moved ||= !existsSync(path);
+            else entries.push({ file, item, path });
+        }
+        if (!moved) break;
+    }
+    return oldestFirst(entries).map(({ file, item }) => ({ file, item }));
+}

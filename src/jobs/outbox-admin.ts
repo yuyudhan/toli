@@ -9,17 +9,25 @@ import { join } from "node:path";
 import { Args, parseMinutes } from "../core/args.ts";
 import { coordinatorTarget, hasMachine, loadMachine, type Machine } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
-import { now, out, printJson, readJson, ToliError, waited, withLock, writeJsonAtomic } from "../core/util.ts";
+import { now, out, printJson, readJson, ToliError, waited, warn, withLock, writeJsonAtomic } from "../core/util.ts";
 import { activePeer } from "../peer/store.ts";
 import { answerCancelled } from "../records/delegated-answer.ts";
 import { addInboxItem } from "../records/inbox.ts";
 import { stopUnrecordedReports } from "../records/report-refusal.ts";
 import type { OutboxItem } from "./outbox.ts";
-import { type Queued, queuedItems, sendingItems } from "./outbox-queue.ts";
+import { type Queued, queuedItems, sendingItems, waitingItems } from "./outbox-queue.ts";
 import { readRetries } from "./outbox-retries.ts";
+import type { Pullers } from "./pull.ts";
 
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
+
+/**
+ * How long `outbox cancel` waits for a send in flight (an item claimed by a live process: a flush, an announce's send)
+ * to end before it leaves that item alone; a send gives up on an unreachable peer well within this.
+ */
+const CANCEL_WAIT_MS = 60_000;
+const CANCEL_POLL_MS = 250;
 
 /**
  * Days after which what waits for a target is stale: its waiting alert escalates, once, instead of re-notifying each
@@ -118,7 +126,7 @@ export function itemsFor(target: string): Queued[] {
 export function waitingLines(): string[] {
     const byTarget = new Map<string, { count: number; oldest: number }>();
     const coordinator = coordinatorLabel();
-    for (const { item } of queuedItems()) {
+    for (const { item } of waitingItems()) {
         const target = waitingFor(item, coordinator);
         const entry = byTarget.get(target) ?? { count: 0, oldest: 0 };
         entry.count += 1;
@@ -132,8 +140,9 @@ export function waitingLines(): string[] {
 }
 
 /**
- * What waits for one target, as `peer list` and `peer status` show it: how many items, the oldest's age, whether it is
- * stale, and the failed delivery tries since the target last answered (src/jobs/outbox-retries.ts).
+ * What waits for one target, as `peer list` and `peer status` show it: how many items (a send in flight included), the
+ * oldest's age, whether it is stale, the failed delivery tries since the target last answered
+ * (src/jobs/outbox-retries.ts), and when it last asked here for what waits for it (a pull; null: never).
  */
 export type WaitingState = {
     count: number;
@@ -143,14 +152,16 @@ export type WaitingState = {
     failures: number;
     lastError: string | null;
     lastTryAt: string | null;
+    lastPulledAt: string | null;
 };
 
 /** Every target something waits for, with its WaitingState. */
 export function waitingStates(): Map<string, WaitingState> {
     const retries = readRetries();
+    const pullers = readJson<Pullers>(paths.pullers(), {});
     const coordinator = coordinatorLabel();
     const states = new Map<string, WaitingState>();
-    for (const { item } of queuedItems()) {
+    for (const { item } of waitingItems()) {
         const target = waitingFor(item, coordinator);
         const known = states.get(target);
         if (known !== undefined) {
@@ -158,6 +169,7 @@ export function waitingStates(): Map<string, WaitingState> {
             continue;
         }
         const retry = retries[target];
+        const pulledAt = pullers[target];
         states.set(target, {
             count: 1,
             oldestAt: new Date(now().getTime() - ageOf(item)).toISOString(),
@@ -166,6 +178,7 @@ export function waitingStates(): Map<string, WaitingState> {
             failures: retry?.failures ?? 0,
             lastError: retry?.lastError ?? null,
             lastTryAt: retry?.lastAt ?? null,
+            lastPulledAt: pulledAt === undefined ? null : new Date(pulledAt).toISOString(),
         });
     }
     return states;
@@ -180,19 +193,23 @@ function threshold(ms: number): number {
 /**
  * The tick's waiting alerts: one inbox item here per target whose oldest item crossed a new threshold (1 hour, 1 day,
  * each further day), recorded in state/outbox-alerts.json so it fires once. At STALE_DAYS the alert escalates instead:
- * it asks for the user's decision, and is the last one for that target. A target with nothing queued is cleared.
- * Returns the alerts posted.
+ * it asks for the user's decision, and is the last one for that target. Each alert says how the route stands: the
+ * failed tries and last error, and when the target last pulled here, so a peer that neither answers nor pulls shows as
+ * such (T1407). A target with nothing waiting is cleared; an item a send has claimed right now still waits, so a send
+ * in flight never re-arms the alerts (T1407). Returns the alerts posted.
  */
 export function postWaitingAlerts(): string[] {
     return withLock(paths.lock("outbox-alerts"), () => {
         const fired = readJson<Record<string, number>>(paths.outboxAlerts(), {});
         const byTarget = new Map<string, Queued[]>();
         const coordinator = coordinatorLabel();
-        for (const queued of queuedItems()) {
+        for (const queued of waitingItems()) {
             const target = waitingFor(queued.item, coordinator);
             byTarget.set(target, [...(byTarget.get(target) ?? []), queued]);
         }
         const posted: string[] = [];
+        const retries = readRetries();
+        const pullers = readJson<Pullers>(paths.pullers(), {});
         for (const target of Object.keys(fired)) if (!byTarget.has(target)) delete fired[target];
         for (const [target, items] of byTarget) {
             const oldest = items[0]?.item;
@@ -209,11 +226,22 @@ export function postWaitingAlerts(): string[] {
             const next = escalated
                 ? `Stale: nothing reached ${target} in ${STALE_DAYS} days, and this is the last reminder. Put it to the user: keep waiting, fix the route (bin/toli peer list shows the failed tries and the last error), or give up on them.`
                 : "They go out by themselves, in order, once it is reachable (or when it announces itself).";
+            const retry = retries[target];
+            const pulledAt = pullers[target];
+            const tries =
+                retry === undefined
+                    ? "no failed try recorded"
+                    : `${retry.failures} failed tr${retry.failures === 1 ? "y" : "ies"} since ${retry.since}, last: ${retry.lastError}`;
+            const pulled =
+                pulledAt === undefined
+                    ? `${target} never pulled here`
+                    : `${target} last pulled here ${waited(now().getTime() - pulledAt)} ago`;
             addInboxItem(
                 loadMachine().name,
                 title,
                 [
                     `${title} (oldest: ${oldest.kind ?? "inbox"} "${oldest.title.slice(0, 120)}").`,
+                    `Route: ${tries}; ${pulled}.`,
                     next,
                     `See them: bin/toli outbox list --to ${target}. Give up on them: bin/toli outbox cancel --to ${target}.`,
                 ].join("\n"),
@@ -279,23 +307,49 @@ function list(argv: string[]): void {
     }
 }
 
+/**
+ * `outbox cancel <id> | --to <machine>`. An item a live process is sending right now cannot be moved, so cancel waits
+ * (up to CANCEL_WAIT_MS) for that send to end: the item is then delivered, or back in the queue and cancelled. One still
+ * being sent after that is named, never reported as not queued (T1407).
+ */
 function cancel(argv: string[]): void {
     const args = new Args(argv, { values: ["to", "why"] });
     args.maxPositional(1);
-    const id = args.positional[0];
+    const id = args.positional[0]?.replace(/\.json$/, "");
     const to = args.str("to");
     if ((id === undefined) === (to === undefined))
         throw new ToliError("usage: toli outbox cancel <id> | --to <machine>");
     const coordinator = coordinatorLabel();
-    const files =
-        id !== undefined
-            ? [`${id.replace(/\.json$/, "")}.json`].filter((file) => existsSync(join(paths.outboxDir(), file)))
-            : queuedItems()
-                  .filter(({ item }) => waitingFor(item, coordinator) === to)
-                  .map(({ file }) => file);
-    if (files.length === 0) throw new ToliError(id !== undefined ? `no queued item ${id}` : `nothing queued for ${to}`);
+    const wanted = ({ file, item }: Queued) =>
+        id !== undefined ? file === `${id}.json` : waitingFor(item, coordinator) === to;
+    const deadline = Date.now() + CANCEL_WAIT_MS;
+    let sending = sendingItems().filter(wanted);
+    if (sending.length > 0)
+        warn(
+            `waiting for the send in flight (pid ${[...new Set(sending.map((entry) => entry.pid))].join(", ")}) to end`,
+        );
+    while (sending.length > 0 && Date.now() < deadline) {
+        Bun.sleepSync(CANCEL_POLL_MS);
+        sending = sendingItems().filter(wanted);
+    }
+    const stillSending = sending.map(({ file, pid }) => `${file.replace(/\.json$/, "")} (pid ${pid})`);
+    const files = queuedItems()
+        .filter(wanted)
+        .map(({ file }) => file);
+    if (files.length === 0) {
+        if (stillSending.length > 0)
+            throw new ToliError(
+                `still being sent, so not cancelled: ${stillSending.join(", ")}; run it again once that send ends`,
+            );
+        throw new ToliError(id !== undefined ? `no queued item ${id}` : `nothing queued for ${to}`);
+    }
     const moved = cancelItems(files, `cancelled here${args.str("why") ? `: ${args.str("why")}` : ""}`);
     out(`cancelled ${moved.length} item${moved.length === 1 ? "" : "s"}: ${moved.join(", ")}`);
+    const missed = [
+        ...stillSending,
+        ...files.map((file) => file.replace(/\.json$/, "")).filter((left) => !moved.includes(left)),
+    ];
+    if (missed.length > 0) warn(`still being sent, so not cancelled: ${missed.join(", ")}`);
 }
 
 function expire(argv: string[]): void {

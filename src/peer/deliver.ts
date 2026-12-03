@@ -31,6 +31,8 @@ export type Flush = {
     receipts: Receipt[];
     /** Set when no address answered: the items stay queued (and may go over ssh, or wait for a pull). */
     unreachable?: string;
+    /** Set when the items got only as far as the peer's relay, which holds them until the peer pulls them there. */
+    held?: string;
     error?: string;
 };
 
@@ -95,14 +97,16 @@ function release(items: Claimed[]): void {
  * Send what waits for `peer`, batch after batch, until the queue is empty or a batch stops (unreachable, deferred,
  * failed). `onDelivered` sees every applied or duplicate item and what the receiver printed. A peer with a relay
  * (`via`) gets its items through that relay when it has no address or none answers (src/peer/relay.ts). `budgetMs`
- * bounds each batch's request (postPeer): a send someone waits for passes QUICK_MS. The outcome is recorded as a
- * failed try or as reaching the peer (src/jobs/outbox-retries.ts), for `peer list` and `peer status`.
+ * bounds each batch's request (postPeer): a send someone waits for passes QUICK_MS. The outcome is recorded for `peer
+ * list` and `peer status` (src/jobs/outbox-retries.ts): the peer is reached only when it signed receipts (directly or
+ * through its relay); no address answering, items left at its relay, or an error is a failed try; a flush that tried
+ * nothing (another process is sending its items right now) records nothing (T1407).
  */
 export async function flushPeer(peer: Peer, onDelivered?: OnDelivered, budgetMs?: number): Promise<Flush> {
     const flush = await sendQueued(peer, onDelivered, budgetMs);
-    const failed = flush.unreachable ?? (flush.receipts.length === 0 ? flush.error : undefined);
+    const failed = flush.unreachable ?? (flush.receipts.length === 0 ? (flush.held ?? flush.error) : undefined);
     if (failed !== undefined) noteFailedTry(peer.name, failed);
-    else noteReached(peer.name);
+    else if (flush.receipts.length > 0) noteReached(peer.name);
     return flush;
 }
 
@@ -124,6 +128,7 @@ async function sendQueued(peer: Peer, onDelivered?: OnDelivered, budgetMs?: numb
                 const relayed = await flushRelayed(peer, onDelivered);
                 return {
                     ...relayed,
+                    ...(relayed.held === undefined ? {} : { held: `${error.message}; ${relayed.held}` }),
                     sent: flush.sent + relayed.sent,
                     receipts: [...flush.receipts, ...relayed.receipts],
                 };

@@ -22,7 +22,15 @@ import {
 import { paths } from "../core/paths.ts";
 import { readJson, run, shellQuote, warn, writeJsonAtomic } from "../core/util.ts";
 import { recordStat } from "../peer/client.ts";
-import { flushSync, httpPeer, pullingPeer, relayedPeer, sendRelayed, sshFallback } from "../peer/transport.ts";
+import {
+    flushSync,
+    httpPeer,
+    pullingPeer,
+    relayedPeer,
+    sendPushed,
+    sendRelayed,
+    sshFallback,
+} from "../peer/transport.ts";
 import { addInboxItem, sshVia } from "../records/inbox.ts";
 import { cancelItems, coordinatorLabelFor, waitingFor } from "./outbox-admin.ts";
 import { queuedItems } from "./outbox-queue.ts";
@@ -321,33 +329,18 @@ export function sendNow(
     const queued = join(paths.outboxDir(), `${id}.json`);
     const relayed = relayedPeer(to.name);
     if (relayed !== undefined) return sendRelayed(relayed, item, queued, id);
-    const pulled = pullOnly(to);
+    const peer = httpPeer(to.name);
+    // A pushed-to peer outside the fleet list has no ssh name, so pullOnly lists it, but it is not known to pull (T1407).
+    const pulled = peer !== undefined && to.ssh === "" ? null : pullOnly(to);
     if (unanswered !== undefined) {
         writeJsonAtomic(queued, item);
         return { delivered: false, pulled: pulled !== null, error: unanswered };
     }
-    const peer = httpPeer(to.name);
     let httpsFailed: string | null = null;
     if (peer !== undefined) {
-        writeJsonAtomic(queued, item);
-        const flushed = flushSync(peer.name, id, true)[0];
-        const receipt = flushed?.receipts.find((entry) => entry.id === id);
-        if (receipt?.status === "applied" || receipt?.status === "duplicate")
-            return { delivered: true, stdout: receipt.stdout };
-        if (receipt?.status === "refused")
-            return {
-                delivered: false,
-                pulled: false,
-                refused: receipt.reason ?? "no reason",
-                error: `${peer.name} refused it: ${receipt.reason ?? "no reason"} (kept in state/outbox/cancelled/)`,
-            };
-        if (receipt !== undefined || flushed?.unreachable === undefined)
-            return {
-                delivered: false,
-                pulled: false,
-                error: `${peer.name} ${receipt?.status ?? "did not take it"}: ${receipt?.reason ?? flushed?.error ?? "no receipt"}`,
-            };
-        httpsFailed = `HTTPS: ${flushed.unreachable}`;
+        const pushed = sendPushed(peer, item, queued, id);
+        if (typeof pushed !== "string") return pushed;
+        httpsFailed = `HTTPS: ${pushed}`;
         if (pulled !== null || !sshFallback() || to.ssh === "")
             return { delivered: false, pulled: pulled !== null, error: httpsFailed };
         try {

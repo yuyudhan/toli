@@ -143,6 +143,8 @@ export async function flushRelayed(peer: Peer, onDelivered?: OnDelivered): Promi
     }
     const held = Array.isArray(answer.value.held) ? answer.value.held.filter((id) => typeof id === "string") : [];
     writeJsonAtomic(sentFile(), { ...readJson<Sent>(sentFile(), {}), [peer.name]: held } satisfies Sent);
+    if (held.length > 0)
+        flush.held = `relay ${relay.name} holds ${held.length} item${held.length === 1 ? "" : "s"} for it to pull`;
     return flush;
 }
 

@@ -66,14 +66,10 @@ export function flushSync(target: string | null, own?: string, quick = false): F
 }
 
 /**
- * Send one item to a peer reached only through its relay (src/peer/relay.ts): queue it and hand it to the relay now.
- * It is delivered when the relay already had it and its recipient's receipt came back; otherwise its recipient pulls
- * it there, and the minute tick settles it by that receipt (`pulled`, `relayed`).
+ * What a flush says of item `id` to its sender: delivered, refused (kept in state/outbox/cancelled/), or held at the
+ * peer's relay for it to pull (`relayed`); null when it says none of these (no receipt, nothing at its relay).
  */
-export function sendRelayed(peer: Peer, item: OutboxItem, queued: string, id: string): SendResult {
-    writeJsonAtomic(queued, item);
-    const relay = peer.via ?? "";
-    const flushed = flushSync(peer.name, id)[0];
+function receiptResult(peer: Peer, flushed: Flush | undefined, id: string): SendResult | null {
     const receipt = flushed?.receipts.find((entry) => entry.id === id);
     if (receipt?.status === "applied" || receipt?.status === "duplicate")
         return { delivered: true, stdout: receipt.stdout };
@@ -84,10 +80,46 @@ export function sendRelayed(peer: Peer, item: OutboxItem, queued: string, id: st
             refused: receipt.reason ?? "no reason",
             error: `${peer.name} refused it: ${receipt.reason ?? "no reason"} (kept in state/outbox/cancelled/)`,
         };
-    return {
-        delivered: false,
-        pulled: true,
-        relayed: relay,
-        error: flushed?.unreachable ?? flushed?.error ?? `held at ${relay} for ${peer.name} to pull`,
-    };
+    if (receipt === undefined && flushed?.held !== undefined)
+        return { delivered: false, pulled: true, relayed: peer.via ?? "", error: flushed.held };
+    return null;
+}
+
+/**
+ * Send one item to a peer this machine connects to, now and within QUICK_MS (`peer flush --quick`): queue it and flush
+ * it. Its SendResult, or (a string) why none of the peer's addresses answered, for the caller to try ssh or leave it
+ * queued for the tick.
+ */
+export function sendPushed(peer: Peer, item: OutboxItem, queued: string, id: string): SendResult | string {
+    writeJsonAtomic(queued, item);
+    const flushed = flushSync(peer.name, id, true)[0];
+    const settled = receiptResult(peer, flushed, id);
+    if (settled !== null) return settled;
+    const receipt = flushed?.receipts.find((entry) => entry.id === id);
+    if (receipt !== undefined || flushed?.unreachable === undefined)
+        return {
+            delivered: false,
+            pulled: false,
+            error: `${peer.name} ${receipt?.status ?? "did not take it"}: ${receipt?.reason ?? flushed?.error ?? "no receipt"}`,
+        };
+    return flushed.unreachable;
+}
+
+/**
+ * Send one item to a peer reached only through its relay (src/peer/relay.ts): queue it and hand it to the relay now.
+ * It is delivered when the relay already had it and its recipient's receipt came back; otherwise its recipient pulls
+ * it there, and the minute tick settles it by that receipt (`pulled`, `relayed`).
+ */
+export function sendRelayed(peer: Peer, item: OutboxItem, queued: string, id: string): SendResult {
+    writeJsonAtomic(queued, item);
+    const relay = peer.via ?? "";
+    const flushed = flushSync(peer.name, id)[0];
+    return (
+        receiptResult(peer, flushed, id) ?? {
+            delivered: false,
+            pulled: true,
+            relayed: relay,
+            error: flushed?.unreachable ?? flushed?.error ?? `held at ${relay} for ${peer.name} to pull`,
+        }
+    );
 }

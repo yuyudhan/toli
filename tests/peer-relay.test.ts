@@ -143,6 +143,25 @@ describe("a relay between two peers that both refuse inbound connections (T1331)
         laptop.box.ok(["job", "tick"]);
         expect(bodies(laptop)).toContain("via the relay");
     });
+
+    test("items only held at the relay count as a failed try for their recipient, not as reaching it (T1407)", async () => {
+        const { alpha, laptop } = await relayed();
+        alpha.box.ok(["talk", "laptop", "held for you"]);
+        const waiting = () =>
+            (
+                JSON.parse(alpha.box.ok(["peer", "list", "--json"])) as Array<{
+                    name: string;
+                    waiting: { failures: number; lastError: string | null } | null;
+                }>
+            ).find((row) => row.name === "laptop")?.waiting;
+        expect(waiting()?.failures).toBe(1);
+        expect(waiting()?.lastError).toBe("relay hub holds 1 item for it to pull");
+        alpha.box.ok(["peer", "flush", "--all"]);
+        expect(waiting()?.failures).toBe(2);
+        laptop.box.ok(["peer", "pull"]);
+        alpha.box.ok(["peer", "flush", "--all"]);
+        expect(waiting()).toBeNull();
+    });
 });
 
 describe("a peer that takes no inbound connection only pulls (T1331)", () => {
