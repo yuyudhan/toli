@@ -270,6 +270,10 @@ says so; a title or body with nothing useful left after redaction is refused ([r
 - `forge`, `push`, `pr`: GitHub, GitLab, and Bitbucket Cloud; never forced, and only on your word or a standing
   grant ([delivery.md](delivery.md#forges-push-and-pull-requests)). Bitbucket calls authenticate with
   `BITBUCKET_EMAIL` (the Atlassian account email) and `BITBUCKET_API_TOKEN`; an HTTP 401 says what to set.
+- `pr status` prints an `author:` line, the display name and the account's nickname, username or id
+  (`Example User (example-bot)`), and `pr list` ends each line with the same; `unknown` when the forge reports no
+  author (a deleted account). With `--json` each pull request carries `author` as `{ "name", "login" }`, or `null`
+  when unknown.
 - `push` logs each push that moved origin's branch in this machine's `data/pushes.jsonl` (old..new sha, the issuing
   machine and task, the owner's quoted word; inside `exec`, the issuing machine and task by default), and `digest`
   shows the last week's. `push-log add` records a raw `git push` made here from `origin/<branch>`'s reflog; it refuses

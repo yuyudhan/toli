@@ -20,12 +20,16 @@ const requests: Recorded[] = [];
 let server: Bun.Server<undefined>;
 let api = "";
 
+/** Pull request 6 has no `author`, as Bitbucket returns for a deleted account. */
 function pr(id: number, branch: string) {
     return {
         id,
         title: `PR ${id}`,
         state: "OPEN",
         draft: false,
+        ...(id === 6
+            ? {}
+            : { author: { display_name: "Example User", nickname: "example-bot", account_id: "557058:a1" } }),
         source: { branch: { name: branch }, commit: { hash: "abc123" } },
         destination: { branch: { name: "main" } },
         links: { html: { href: `https://bitbucket.org/ws/app/pull-requests/${id}` } },
@@ -137,6 +141,7 @@ describe("Bitbucket Cloud client", () => {
         useStub();
         const status = await new BitbucketClient("ws/app").status({ id: "5" });
         expect(status).toMatchObject({ id: "5", state: "open", source: "feature", target: "main", ci: "pending" });
+        expect(status.author).toEqual({ name: "Example User", login: "example-bot" });
         expect(status.mergeable).toBeNull();
         expect(status.checks).toEqual([
             { name: "build", state: "success" },
@@ -190,9 +195,14 @@ describe("Bitbucket Cloud client", () => {
     test("lists open pull requests", async () => {
         useStub();
         const prs = await new BitbucketClient("ws/app").list();
-        expect(prs.map((entry) => [entry.id, entry.source, entry.url])).toEqual([
-            ["5", "feature", "https://bitbucket.org/ws/app/pull-requests/5"],
-            ["6", "fix", "https://bitbucket.org/ws/app/pull-requests/6"],
+        expect(prs.map((entry) => [entry.id, entry.source, entry.url, entry.author])).toEqual([
+            [
+                "5",
+                "feature",
+                "https://bitbucket.org/ws/app/pull-requests/5",
+                { name: "Example User", login: "example-bot" },
+            ],
+            ["6", "fix", "https://bitbucket.org/ws/app/pull-requests/6", null],
         ]);
         expect(requests[0]?.path).toBe("/2.0/repositories/ws/app/pullrequests?state=OPEN&pagelen=50");
     });

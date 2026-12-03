@@ -2,8 +2,16 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { paths } from "../core/paths.ts";
 import { run, ToliError } from "../core/util.ts";
-import type { ForgeClient, MergeMethod, PrCreate, PrRef, PrStatus, PrSummary } from "./cli.ts";
-import { ciSummary } from "./cli.ts";
+import {
+    ciSummary,
+    type ForgeClient,
+    type MergeMethod,
+    type PrCreate,
+    type PrRef,
+    type PrStatus,
+    type PrSummary,
+    prAuthor,
+} from "./cli.ts";
 
 const DEFAULT_API = "https://api.bitbucket.org/2.0";
 
@@ -220,6 +228,10 @@ export class BitbucketClient implements ForgeClient {
             source: field<string>(pr, "source", "branch", "name") ?? "",
             target: field<string>(pr, "destination", "branch", "name") ?? "",
             url: field<string>(pr, "links", "html", "href") ?? "",
+            author: prAuthor(
+                field(pr, "author", "display_name"),
+                field(pr, "author", "nickname") ?? field(pr, "author", "account_id") ?? field(pr, "author", "uuid"),
+            ),
         };
     }
 

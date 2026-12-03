@@ -8,6 +8,9 @@ export type PrCreate = { title: string; body: string; head: string; base?: strin
 /** A pull request by number/id, or the open one whose source is `branch`. */
 export type PrRef = { id: string; branch?: undefined } | { id?: undefined; branch: string };
 
+/** Who raised a pull request: the forge's display name and its account nickname, username or id. */
+export type PrAuthor = { name: string; login: string };
+
 export type PrSummary = {
     id: string;
     title: string;
@@ -17,6 +20,8 @@ export type PrSummary = {
     source: string;
     target: string;
     url: string;
+    /** null when the forge reports no author (a deleted account, say). */
+    author: PrAuthor | null;
 };
 
 export type CheckState = "success" | "failure" | "pending";
@@ -48,12 +53,31 @@ export function ciSummary(states: CheckState[]): PrStatus["ci"] {
     return "success";
 }
 
+/** A PrAuthor from the forge's name and login fields; null when it has neither. */
+export function prAuthor(name: unknown, login: unknown): PrAuthor | null {
+    const text = (value: unknown) => (typeof value === "string" || typeof value === "number" ? String(value) : "");
+    const author = { name: text(name), login: text(login) };
+    return author.name === "" && author.login === "" ? null : author;
+}
+
+/** `Name (login)`, whichever of the two the forge gave, or `unknown`. */
+export function authorLabel(author: PrAuthor | null): string {
+    if (author === null) return "unknown";
+    if (author.name === "" || author.name === author.login) return author.login;
+    return author.login === "" ? author.name : `${author.name} (${author.login})`;
+}
+
 function normalizeState(state: unknown): string {
     const value = String(state ?? "").toLowerCase();
     return value === "opened" ? "open" : value;
 }
 
 type Json = Record<string, unknown>;
+
+/** `value[key]` when `value` is an object, else undefined. */
+function field(value: unknown, key: string): unknown {
+    return value !== null && typeof value === "object" ? (value as Json)[key] : undefined;
+}
 
 /** Run a forge CLI; a non-zero exit becomes a ToliError carrying the CLI's own message. */
 function runCli(cmd: string[], cwd: string, env: Record<string, string> = {}): string {
@@ -85,7 +109,7 @@ const GH_OUTCOMES: Record<string, CheckState> = {
     ACTION_REQUIRED: "failure",
     STARTUP_FAILURE: "failure",
 };
-const GH_FIELDS = "number,title,state,isDraft,headRefName,baseRefName,url";
+const GH_FIELDS = "number,title,state,isDraft,headRefName,baseRefName,url,author";
 
 /** A CheckRun still running, or any state outside GH_OUTCOMES (PENDING, EXPECTED, ...), is pending. */
 function ghCheckState(check: Json): CheckState {
@@ -113,6 +137,7 @@ export class GhClient implements ForgeClient {
             source: String(pr.headRefName ?? ""),
             target: String(pr.baseRefName ?? ""),
             url: String(pr.url ?? ""),
+            author: prAuthor(field(pr.author, "name"), field(pr.author, "login")),
         };
     }
 
@@ -214,6 +239,7 @@ export class GlabClient implements ForgeClient {
             source: String(mr.source_branch ?? ""),
             target: String(mr.target_branch ?? ""),
             url: String(mr.web_url ?? ""),
+            author: prAuthor(field(mr.author, "name"), field(mr.author, "username") ?? field(mr.author, "id")),
         };
     }
 

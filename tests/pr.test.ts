@@ -56,7 +56,7 @@ describe("toli pr create, status and list", () => {
             "--state",
             "open",
             "--json",
-            "number,title,state,isDraft,headRefName,baseRefName,url",
+            "number,title,state,isDraft,headRefName,baseRefName,url,author",
             "-R",
             "acme/app",
             "GITLAB_HOST=",
@@ -190,6 +190,7 @@ describe("toli pr create, status and list", () => {
                 headRefName: "feature",
                 baseRefName: "main",
                 url: "https://github.com/acme/app/pull/12",
+                author: { id: "MDQ6VXNlcjE=", login: "octo", name: "Octo Cat", is_bot: false },
                 mergeable: "MERGEABLE",
                 mergeStateStatus: "BLOCKED",
                 statusCheckRollup: [
@@ -203,6 +204,7 @@ describe("toli pr create, status and list", () => {
         expect(status).toMatchObject({
             id: "12",
             state: "open",
+            author: { name: "Octo Cat", login: "octo" },
             mergeable: true,
             mergeDetail: "blocked",
             ci: "pending",
@@ -219,10 +221,12 @@ describe("toli pr create, status and list", () => {
         // Without an id the current branch selects the PR, which must be that branch's own.
         const viewFile = join(fb.box.root, "gh-view.json");
         writeFileSync(viewFile, JSON.stringify({ ...JSON.parse(readFileSync(viewFile, "utf8")), headRefName: "main" }));
-        fb.box.ok(["pr", "status", "app"], { env: fb.env });
+        const text = fb.box.ok(["pr", "status", "app"], { env: fb.env });
+        expect(text).toContain("\nauthor: Octo Cat (octo)\n");
         expect(invocations(fb.log).filter((argv) => argv[2] === "view")[1]?.[3]).toBe("main");
+        // The stub's list entry carries no author: the line says unknown.
         const list = fb.box.ok(["pr", "list", "app"], { env: fb.env });
-        expect(list).toBe("#12\topen\tfeature -> main\tT\thttps://github.com/acme/app/pull/12");
+        expect(list).toBe("#12\topen\tfeature -> main\tT\thttps://github.com/acme/app/pull/12\tunknown");
     });
 
     test("glab mr create and view target the mapped host with GITLAB_HOST and --repo", () => {
@@ -268,6 +272,7 @@ describe("toli pr create, status and list", () => {
         );
         const status = fb.box.ok(["pr", "status", "app"], { env: fb.env });
         expect(status).toContain("state: open");
+        expect(status).toContain("author: unknown");
         expect(status).toContain("mergeable: yes (mergeable)");
         expect(status).toContain("ci: failure");
         expect(status).toContain("  failure pipeline 99");

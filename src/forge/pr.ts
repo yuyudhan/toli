@@ -9,7 +9,7 @@ import { originDefault } from "../projects/base-branch.ts";
 import { checkHint, requireHeadCheck } from "../projects/project-check.ts";
 import { findProject, projectCloneDir } from "../projects/projects.ts";
 import { workDir } from "../projects/workspace.ts";
-import { MERGE_METHODS, type MergeMethod, type PrStatus, type PrSummary } from "./cli.ts";
+import { authorLabel, MERGE_METHODS, type MergeMethod, type PrStatus, type PrSummary } from "./cli.ts";
 import { clientFor, projectForge } from "./forge.ts";
 import { createVerified, requireOwnPr, updateVerified } from "./pr-verify.ts";
 import { requireTaskHead, workBranch } from "./push-checkout.ts";
@@ -68,6 +68,7 @@ function statusLines(pr: PrStatus): string[] {
     const mergeable = pr.mergeable === null ? "unknown" : pr.mergeable ? "yes" : "no";
     return [
         `#${pr.id} ${pr.title}`,
+        `author: ${authorLabel(pr.author)}`,
         `state: ${pr.state}${pr.draft ? " (draft)" : ""}`,
         `branches: ${pr.source} -> ${pr.target}`,
         `mergeable: ${mergeable}${pr.mergeDetail ? ` (${pr.mergeDetail})` : ""}`,
@@ -78,7 +79,7 @@ function statusLines(pr: PrStatus): string[] {
 }
 
 function summaryLine(pr: PrSummary): string {
-    return `#${pr.id}\t${pr.state}${pr.draft ? " (draft)" : ""}\t${pr.source} -> ${pr.target}\t${pr.title}\t${pr.url}`;
+    return `#${pr.id}\t${pr.state}${pr.draft ? " (draft)" : ""}\t${pr.source} -> ${pr.target}\t${pr.title}\t${pr.url}\t${authorLabel(pr.author)}`;
 }
 
 /**
