@@ -166,6 +166,30 @@ describe("bin/toli commit runs the project's pre-commit hook", () => {
         expect(readFileSync(join(dir, "c.txt"), "utf8")).toBe("c half-edited by someone else\n");
     });
 
+    test("--branch <b> the checkout is not on: the hook sees the commit against <b>'s tip, on <b>", () => {
+        const dir = repo({ "a.txt": "a\n", "b.txt": "b\n" });
+        git(dir, ["branch", "other"]);
+        const other = git(dir, ["rev-parse", "other"]);
+        // The checkout's HEAD (main) moves past <b>: a.txt differs between the two.
+        writeFileSync(join(dir, "a.txt"), "a on main\n");
+        git(dir, ["commit", "--quiet", "-am", "main: a"]);
+        installHook(
+            dir,
+            ".git/hooks",
+            "pre-commit",
+            [
+                'saw="$(git rev-parse --git-common-dir)/pre-commit-saw"',
+                'git diff --cached --name-only > "$saw"',
+                'git rev-parse --abbrev-ref HEAD >> "$saw"',
+            ].join("\n"),
+        );
+        writeFileSync(join(dir, "b.txt"), "b changed\n");
+        const committed = safeCommit({ dir, onto: "other", paths: ["b.txt"], message: "Change b" });
+        expect(committed.parent).toBe(other);
+        expect(git(dir, ["rev-parse", "other"])).toBe(committed.sha);
+        expect(readFileSync(join(dir, ".git", "pre-commit-saw"), "utf8")).toBe("b.txt\nother\n");
+    });
+
     test("refuses a hook that changes the files being committed, leaving the working tree as it was", () => {
         const dir = repo();
         installHook(dir, ".git/hooks", "pre-commit", "printf '# formatted\\n' > README.md\ngit add README.md");

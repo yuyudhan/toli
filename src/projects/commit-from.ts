@@ -108,7 +108,8 @@ export function commitFrom(request: FromRequest, hooks: CommitHooks = {}): FromC
                 "working-tree change against HEAD, not the branch's commits",
         );
     const own: CommitPatch[] = change === "" ? [] : [{ name: "(the named paths' working-tree change)", diff: change }];
-    const built = buildCommit({ ...common, paths: [], patches: [...own, ...patches] }, base, from, false);
+    // The new branch does not exist yet: the hooks see HEAD detached at the base, the commit's parent.
+    const built = buildCommit({ ...common, paths: [], patches: [...own, ...patches] }, base, from, false, null);
     hooks.beforeUpdateRef?.(1);
     const created = git(dir, ["update-ref", "-m", `toli commit: ${built.subject}`, ref, built.sha, ""]);
     if (created.code !== 0)

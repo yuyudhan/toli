@@ -40,9 +40,16 @@ function attemptPaths(attempt: Attempt, args: string[]): string[] {
 
 /**
  * Build the commit for `request` on `parent` (the tip of `label`, a branch or HEAD) in a private index: stage, check
- * and `commit-tree`. Moves no ref; every refusal throws.
+ * and `commit-tree`. `branch`: the branch it lands on (`label` unless given; null: a new branch), which the pre-commit
+ * hook sees as its HEAD when that branch is at `parent`. Moves no ref; every refusal throws.
  */
-export function buildCommit(request: CommitRequest, parent: string, label: string, adopted: boolean): Built {
+export function buildCommit(
+    request: CommitRequest,
+    parent: string,
+    label: string,
+    adopted: boolean,
+    branch: string | null = label,
+): Built {
     const { dir } = request;
     const merge =
         request.merge === undefined
@@ -158,7 +165,7 @@ export function buildCommit(request: CommitRequest, parent: string, label: strin
                   );
         checkReverts(dir, parent, tree, own, request.allowRevert ?? [], brought);
         const limit = request.hookLimit ?? DEFAULT_HOOK_LIMIT;
-        preCommitHook(attempt, limit);
+        preCommitHook(attempt, limit, parent, branch);
         const trailed =
             amended.length === 0
                 ? request.message

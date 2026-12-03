@@ -61,8 +61,10 @@ bin/toli commit app -m "Merge feature" --merge feature --resolved -- allow.txt  
    project's `pre-commit` hook, then its `commit-msg` hook (`core.hooksPath` honoured, else `.git/hooks/`); a
    non-zero exit refuses the commit with the hook's output. There is no bypass flag. `pre-commit` runs on exactly the
    commit: its working tree is the private index's files written out to a temporary directory, made a linked
-   repository of its own (a `.git` file pointing at a private git directory whose HEAD, objects and refs are the
-   checkout's and whose index is the private one), so `git diff --cached` lists only the named paths and every file it
+   repository of its own (a `.git` file pointing at a private git directory whose objects and refs are the
+   checkout's, whose index is the private one and whose HEAD is the commit's parent: on the branch it lands on when
+   that branch is at the parent, else detached there), so `git diff --cached` lists only the named paths, against the
+   commit's own parent even with `--branch` or `--from` while the checkout is on another branch, and every file it
    reads is the committed version, even for a hook that `cd`s to the top level and unsets `GIT_DIR`, `GIT_WORK_TREE`
    and `GIT_INDEX_FILE`; other jawans' staged or half-edited files neither fail nor pass it. A tracked hook file runs
    as committed, and the checkout's ignored entries at any depth (`node_modules` of a nested package, a virtualenv,
@@ -140,7 +142,8 @@ bin/toli commit app -m "Merge feature" --merge feature --resolved -- allow.txt  
 6. `--branch <new> --from <base>` (a registered project's clone, never toli's own checkout) commits onto a new branch
    cut from `<base>` without touching the checkout: it stages the named paths on HEAD in a private index, takes their
    change against HEAD as a binary diff, applies it onto `<base>`'s tree (refusing, naming both, when it does not
-   apply) and runs steps 1-2 and the hooks on that tree, the revert guard against `<base>`'s history; then
+   apply) and runs steps 1-2 and the hooks on that tree (their HEAD detached at `<base>`, so they see only this
+   commit's change), the revert guard against `<base>`'s history; then
    `git update-ref refs/heads/<new> <commit> ""` creates the branch, failing when it already exists or appeared
    meanwhile. No step 4: HEAD, the branch the checkout is on, the shared index and the working tree stay as they are.
 

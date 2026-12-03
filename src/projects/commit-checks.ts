@@ -1,6 +1,6 @@
 // The private index and the refusals of `bin/toli commit` (src/projects/commit.ts): lock files and reverts. The
 // secrets scan is in commit-leaks.ts, the project's own hooks in commit-hooks.ts.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { git, gitOk, gitPaths } from "../core/git.ts";
@@ -131,14 +131,19 @@ export class Attempt {
 
     /**
      * Make the staged tree a repository of its own, as a linked worktree is: a scratch folder beside the tree becomes
-     * its git directory (HEAD as the checkout's, `commondir` at the checkout's objects and refs, `index` the private
-     * index) and the tree gets a `.git` file pointing at it. Git run in the tree with no GIT_* variables (a hook that
-     * unsets them) then still finds a repository whose index is the private one. Returns that git directory.
+     * its git directory (`commondir` at the checkout's objects and refs, `index` the private index) and the tree gets a
+     * `.git` file pointing at it. Its HEAD is the commit's `parent`, never the checkout's HEAD, so `git diff --cached`
+     * there lists exactly the commit's changes whatever branch the checkout is on (`--branch`, `--from`): on `branch`
+     * when that branch's tip is `parent`, so a hook still reads the branch it commits on, else detached at `parent`.
+     * Git run in the tree with no GIT_* variables (a hook that unsets them) then still finds a repository whose index
+     * is the private one. Returns that git directory.
      */
-    linkStaged(): string {
+    linkStaged(parent: string, branch: string | null): string {
         const tree = this.staged();
-        const head = this.gitOk(["rev-parse", "--path-format=absolute", "--git-path", "HEAD"]);
-        writeFileSync(join(this.gitDir, "HEAD"), readFileSync(head));
+        const ref = `refs/heads/${branch}`;
+        const tip = branch === null ? null : this.git(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+        const onBranch = tip?.code === 0 && tip.stdout.trim() === parent;
+        writeFileSync(join(this.gitDir, "HEAD"), onBranch ? `ref: ${ref}\n` : `${parent}\n`);
         writeFileSync(
             join(this.gitDir, "commondir"),
             `${this.gitOk(["rev-parse", "--path-format=absolute", "--git-common-dir"])}\n`,

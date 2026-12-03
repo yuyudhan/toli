@@ -186,16 +186,18 @@ function excludeLinked(attempt: Attempt, linked: string[]): Record<string, strin
 /**
  * Run the repo's pre-commit hook on exactly the commit being made, and refuse when it exits non-zero or changes what
  * is committed. Its working tree is the private index's files written out (Attempt.staged), made a linked repository
- * of its own (Attempt.linkStaged: HEAD and objects the checkout's, index the private one), so `git diff --cached`
- * lists only the named paths and every file it reads is the committed version, even for a hook that unsets GIT_DIR,
- * GIT_WORK_TREE and GIT_INDEX_FILE: other jawans' staged or half-edited files in the shared checkout can neither fail
- * nor pass it. A hook file that is tracked runs as committed; the checkout's ignored entries at any depth (node_modules
+ * of its own (Attempt.linkStaged: HEAD the commit's `parent`, on `branch` when that is its tip, objects the
+ * checkout's, index the private one), so `git diff --cached` lists only the named paths against the commit's own
+ * parent, even with the checkout on another branch (`--branch`, `--from`), and every file it reads is the committed
+ * version, even for a hook that unsets GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE: other jawans' staged or
+ * half-edited files in the shared checkout can neither fail nor pass it. A hook file that is tracked runs as
+ * committed; the checkout's ignored entries at any depth (node_modules
  * of a nested package, a virtualenv, target) are linked in so its tools resolve, and excluded so git never lists them
  * as untracked there. A hook that reformats or re-stages a file is refused rather than followed: the commit would then
  * differ from the working tree. A missing or non-executable hook is skipped, as git skips it. The hook runs in a
  * process group of its own; one still running at `limit` is stopped with everything it started and the commit refused.
  */
-export function preCommitHook(attempt: Attempt, limit: HookLimit): void {
+export function preCommitHook(attempt: Attempt, limit: HookLimit, parent: string, branch: string | null): void {
     const hook = hookPath(attempt, "pre-commit");
     if (!executable(hook)) return;
     const root = gitOk(attempt.dir, ["rev-parse", "--show-toplevel"]);
@@ -219,7 +221,7 @@ export function preCommitHook(attempt: Attempt, limit: HookLimit): void {
     const before = attempt.gitOk(["write-tree"]);
     const env = {
         ...excludeLinked(attempt, linked),
-        GIT_DIR: attempt.linkStaged(),
+        GIT_DIR: attempt.linkStaged(parent, branch),
         GIT_WORK_TREE: tree,
         GIT_INDEX_FILE: attempt.index,
     };

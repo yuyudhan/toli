@@ -126,6 +126,29 @@ describe("commit --branch <new> --from <base>", () => {
         expect(box.git(dir, ["ls-tree", "--name-only", deleted])).toBe("");
     });
 
+    test("the pre-commit hook sees only the commit's change against the base, not the clone's HEAD", () => {
+        const { box, dir, base, commit } = setUp();
+        // HEAD (`work`) differs from origin/main in notes.txt, staged.txt and lib.txt: none of them is this commit's.
+        const saw = join(dir, ".git", "pre-commit-saw");
+        writeFileSync(
+            join(dir, ".git", "hooks", "pre-commit"),
+            [
+                "#!/usr/bin/env bash",
+                "set -euo pipefail",
+                `git diff --cached --name-only > "${saw}"`,
+                `git rev-parse HEAD >> "${saw}"`,
+                "unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE",
+                `git diff --cached --name-only >> "${saw}"`,
+                "",
+            ].join("\n"),
+            { mode: 0o755 },
+        );
+        writeFileSync(join(dir, "README"), "seed\nfixed\n");
+        const sha = commit(["app", "--branch", "wf/app-hook", "--from", "origin/main", "-m", "Fix", "--", "README"]);
+        expect(box.git(dir, ["rev-parse", `${sha}^`])).toBe(base);
+        expect(readFileSync(saw, "utf8")).toBe(`README\n${base}\nREADME\n`);
+    });
+
     test("refuses a change that does not apply onto the base, naming both; nothing moves", () => {
         const { box, dir, commit } = setUp();
         // lib.txt exists only on `work`: its change has nothing to apply to on origin/main.

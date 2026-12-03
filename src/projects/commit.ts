@@ -174,7 +174,7 @@ export function exportPatch(request: CommitRequest): PatchExport {
     process.env.GIT_OBJECT_DIRECTORY = join(scratch, "objects");
     process.env.GIT_ALTERNATE_OBJECT_DIRECTORIES = [objects, saved.alternates].filter(Boolean).join(delimiter);
     try {
-        const { sha, files } = buildCommit(request, parent, "HEAD", false);
+        const { sha, files } = buildCommit(request, parent, "HEAD", false, currentBranch(dir));
         const patch = gitOk(dir, ["format-patch", "--stdout", "--no-signature", "-1", sha]);
         return { sha, parent, files, patch: `${patch}\n` };
     } finally {
