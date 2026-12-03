@@ -9,7 +9,7 @@ import { floorText, type KeepReport, keepDisk } from "./disk.ts";
 import { diskAlertBeforeWork, diskKeepSetting } from "./disk-alert.ts";
 import { liftDiskHoldWhenFree } from "./disk-hold.ts";
 import { describe, gb, keepDiskDetached, machineFloor } from "./disk-state.ts";
-import { measureVolume } from "./resources.ts";
+import { measureVolume } from "./measure.ts";
 import { fallbackSweep } from "./stale-sweep.ts";
 
 /**

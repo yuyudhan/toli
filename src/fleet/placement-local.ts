@@ -12,6 +12,7 @@ import { loadProjects } from "../projects/projects.ts";
 import { delegatedAway } from "../records/agents.ts";
 import type { Task } from "../records/backlog.ts";
 import { briefPath } from "../records/stale.ts";
+import { measureVolume } from "./measure.ts";
 import {
     type BusyClone,
     briefHash,
@@ -26,7 +27,7 @@ import {
     placingKeys,
     ticketKey,
 } from "./placement.ts";
-import { capacityFor, diskEmergencyGB, diskKeepFloor, type FleetEntry, measureVolume } from "./resources.ts";
+import { capacityFor, diskEmergencyGB, diskKeepFloor, type FleetEntry } from "./resources.ts";
 
 /** The brief saved for `task` (data/projects/<p>/briefs/T<n>.md), or null when it has none that reads. */
 function briefOf(task: Task): string | null {

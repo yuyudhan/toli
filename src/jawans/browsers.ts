@@ -14,7 +14,7 @@ import { readdirSync, readFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename } from "node:path";
 import { run, warn } from "../core/util.ts";
-import { procFile } from "../fleet/resources.ts";
+import { procFile } from "../fleet/measure.ts";
 import { type Identities, parseRows, SAME_START_MS, type StopRoot, stopTargets, stopTree } from "./stop.ts";
 
 /** How often a run's process tree is sampled for automation browsers, per real minute of run time (60 000 ms). */

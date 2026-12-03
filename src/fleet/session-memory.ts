@@ -9,7 +9,7 @@ import { paths } from "../core/paths.ts";
 import { now, platform, readJson, run, ToliError, withLock, writeJsonAtomic } from "../core/util.ts";
 import { liveSession, type SessionFile } from "../harness/session.ts";
 import { addInboxItem } from "../records/inbox.ts";
-import { procFile } from "./resources.ts";
+import { procFile } from "./measure.ts";
 
 export const DEFAULT_SESSION_MEMORY_GB = 8;
 

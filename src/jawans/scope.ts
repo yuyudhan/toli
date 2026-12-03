@@ -23,7 +23,7 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { platform, run, ToliError } from "../core/util.ts";
-import { procFile } from "../fleet/resources.ts";
+import { procFile } from "../fleet/measure.ts";
 
 /** The unit name of a run's harness scope: `attempt` 1 is the run's first harness, a limit retry is attempt 2. */
 export function scopeUnit(runId: string, attempt = 1): string {

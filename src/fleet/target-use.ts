@@ -9,7 +9,7 @@ import { buildTool, configuredBuildTools, harnessHelper } from "./build-tools.ts
 import { containerMounts, type ProcMount, procCargoCwds, procLink } from "./disk-proc.ts";
 import { allOpenFiles, type HeldFile, real, within } from "./disk-scan.ts";
 import { type LiveBuild, liveBuilds } from "./live-builds.ts";
-import { procFile } from "./resources.ts";
+import { procFile } from "./measure.ts";
 
 /**
  * One other process: its parent's pid, its command line, the executable and mapped files it runs, and its working

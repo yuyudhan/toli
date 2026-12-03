@@ -5,7 +5,8 @@
 import { Args } from "../core/args.ts";
 import { out, printJson, ToliError } from "../core/util.ts";
 import { runOnFleet, type ScriptOutcome, type Section, section, statusOverHttps } from "./machine-script.ts";
-import { parseLoadavg, parseVmStat, type Resources } from "./resources.ts";
+import { parseLoadavg, parseVmStat } from "./measure.ts";
+import type { Resources } from "./resources.ts";
 import { renderTable } from "./table.ts";
 
 /** One machine's numbers; null where the source could not tell. */

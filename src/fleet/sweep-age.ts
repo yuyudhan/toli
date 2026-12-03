@@ -4,7 +4,7 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { platform, run } from "../core/util.ts";
 import { within } from "./disk-scan.ts";
-import { procFile } from "./resources.ts";
+import { procFile } from "./measure.ts";
 
 /**
  * What a sweep takes: `stale`, the entries nothing used for the stale age (an idle target); `trim`, a held checkout's

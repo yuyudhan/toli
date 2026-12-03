@@ -1,15 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { parseDf, parseLoadavg, parseMeminfo, parseVmStat } from "../src/fleet/measure.ts";
 import { rankMachines } from "../src/fleet/pick.ts";
 import {
     availabilityReasons,
     capacityFor,
     type FleetEntry,
-    parseDf,
-    parseLoadavg,
-    parseMeminfo,
-    parseVmStat,
     type Resources,
     startReasons,
 } from "../src/fleet/resources.ts";

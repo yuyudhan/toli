@@ -13,8 +13,9 @@ import { cleanGoCache, sccacheCap, trimSccache } from "./disk-caches.ts";
 import { buildDirs, projectCheckouts, sizeGB } from "./disk-scan.ts";
 import { describe, gb, machineFloor, startDetachedDisk } from "./disk-state.ts";
 import { listTargetVolumes, targetVolumeLine } from "./docker-targets.ts";
+import { measureVolume } from "./measure.ts";
 import { runBuildDirs, runWorktrees } from "./no-mistakes-runs.ts";
-import { diskEmergencyGB, measureVolume } from "./resources.ts";
+import { diskEmergencyGB } from "./resources.ts";
 
 /** Free disk (GB) under which the alert goes out, unless the emergency level is higher. */
 export const DISK_ALERT_GB = 10;

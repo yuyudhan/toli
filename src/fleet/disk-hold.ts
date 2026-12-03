@@ -14,7 +14,7 @@ import { type BuildDir, within } from "./disk-scan.ts";
 import { DiskLog, describe, gb, machineFloor } from "./disk-state.ts";
 import { targetVolumesInUse } from "./docker-targets.ts";
 import { targetsInUse } from "./live-builds.ts";
-import { measureVolume } from "./resources.ts";
+import { measureVolume } from "./measure.ts";
 
 /** Why new jobs wait, since when, and until when unless a keeper run renews it. */
 export type DiskHold = { reason: string; since: string; until: string };

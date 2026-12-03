@@ -4,7 +4,7 @@
 // simply reads as nothing.
 import { readdirSync, readFileSync, readlinkSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import { procFile } from "./resources.ts";
+import { procFile } from "./measure.ts";
 
 /** Every pid in /proc but this process's. */
 function pids(): string[] {

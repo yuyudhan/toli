@@ -16,7 +16,7 @@ import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { run } from "../core/util.ts";
 import { parseSccacheStats, trimOldest } from "./disk-caches.ts";
-import { procFile } from "./resources.ts";
+import { procFile } from "./measure.ts";
 
 /** A local cache this full of its cap counts as at its cap. */
 const FULL = 0.95;

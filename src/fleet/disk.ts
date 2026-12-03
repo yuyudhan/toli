@@ -75,9 +75,10 @@ import { freeIdleVolumes, sayTargetVolumes, sizesOnce, type TargetVolumeReport }
 import { hostDocker } from "./docker-volumes.ts";
 import { HELD_TRIM_STEP, keeperSweep } from "./keeper-sweep.ts";
 import { targetsInUse } from "./live-builds.ts";
+import { measureDisk, measureVolume } from "./measure.ts";
 import { freeRunWorktrees } from "./no-mistakes-runs.ts";
 import { removeTree } from "./remove-tree.ts";
-import { diskEmergencyGB, measureDisk, measureVolume } from "./resources.ts";
+import { diskEmergencyGB } from "./resources.ts";
 
 export type KeepOptions = {
     /** Overrides the floor (capacity.diskKeepGB, capped at 15% of the disk); not capped itself. */

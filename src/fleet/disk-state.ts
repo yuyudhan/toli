@@ -11,7 +11,8 @@ import { loadMachine, type Machine } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
 import { recordedProcessRuns } from "../core/pid-lock.ts";
 import { isJsonObject, now, pidAlive, writeJsonAtomic } from "../core/util.ts";
-import { capacityFor, diskKeepFloor, measureVolume } from "./resources.ts";
+import { measureVolume } from "./measure.ts";
+import { capacityFor, diskKeepFloor } from "./resources.ts";
 
 export const KEEPER_LOCK = "disk-keep";
 

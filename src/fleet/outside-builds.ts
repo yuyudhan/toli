@@ -20,7 +20,7 @@ import { basename, join } from "node:path";
 import { paths } from "../core/paths.ts";
 import { pidAlive, run } from "../core/util.ts";
 import { procLink } from "./disk-proc.ts";
-import { procFile } from "./resources.ts";
+import { procFile } from "./measure.ts";
 
 /** A heavy build outside the slots: its outermost process, command line, directory (Linux) and crates compiling now. */
 export type OutsideBuild = { pid: number; command: string; cwd: string | null; crates: string[] };

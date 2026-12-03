@@ -21,7 +21,8 @@ import { runHook, seedLocal } from "../helpers/local.ts";
 import { activeRuntime, syncRuntime } from "../release/runtime.ts";
 import { upgradeCommand } from "../release/upgrade.ts";
 import { recordCapacityChange } from "./capacity-log.ts";
-import { capacityFor, diskKeepFloor, measureVolume } from "./resources.ts";
+import { measureVolume } from "./measure.ts";
+import { capacityFor, diskKeepFloor } from "./resources.ts";
 
 export function initCommand(argv: string[]): void {
     const args = new Args(argv, {

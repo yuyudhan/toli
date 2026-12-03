@@ -12,7 +12,7 @@ import { runningGates } from "../forge/gate-record.ts";
 import { busySlots } from "./build-queue.ts";
 import { type ProcBuild, procBuilds } from "./disk-proc.ts";
 import { real, within } from "./disk-scan.ts";
-import { procFile } from "./resources.ts";
+import { procFile } from "./measure.ts";
 
 /**
  * One live build: who it is (for the keeper's lines), its process (the cargo or rustc, the slot's holder, the gate's
