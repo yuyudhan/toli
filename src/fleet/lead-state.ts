@@ -105,14 +105,19 @@ export function clearLeadRestartLocked(request?: LeadRestart): void {
     rmSync(restartPath(), { force: true });
 }
 
-/** The attach marker's pid when that process is alive; a dead marker is removed. The caller holds the lead lock. */
-export function attachPidLocked(): number | null {
+/** The attach marker when its process is alive; a dead marker is removed. The caller holds the lead lock. */
+function liveAttachLocked(): LeadAttach | null {
     const path = paths.leadAttach();
     if (!existsSync(path)) return null;
     const marker = readJson<LeadAttach | null>(path, null);
-    if (marker !== null && pidAlive(marker.pid)) return marker.pid;
+    if (marker !== null && pidAlive(marker.pid)) return marker;
     rmSync(path, { force: true });
     return null;
+}
+
+/** The attach marker's pid when that process is alive; a dead marker is removed. The caller holds the lead lock. */
+export function attachPidLocked(): number | null {
+    return liveAttachLocked()?.pid ?? null;
 }
 
 /** Who holds this machine's inbox: a headless lead turn, the interactive session, or a `lead attach`, and its pid. */
@@ -135,11 +140,23 @@ export function inboxHolderLocked(): InboxHolder | null {
     return attach === null ? null : { kind: "attach", pid: attach };
 }
 
+/** An interactive lead open on this machine: the extension-registered session or a `lead attach`, since when. */
+export type InteractiveLead = { kind: "session" | "attach"; pid: number; since: string };
+
+/**
+ * The interactive lead session this machine has open, if any: the extension-registered session, else `lead attach`.
+ * While one is open the service runs no headless turn (inboxHolderLocked), so `since` is when headless turns paused.
+ */
+export function interactiveLead(): InteractiveLead | null {
+    const session = liveSession();
+    if (session !== null) return { kind: "session", pid: session.pid, since: session.startedAt };
+    const attach = withLock(leadLock(), liveAttachLocked);
+    return attach === null ? null : { kind: "attach", pid: attach.pid, since: attach.startedAt };
+}
+
 /** The interactive lead session this machine has open, if any: the extension-registered session, else `lead attach`. */
 export function interactiveLeadPid(): number | null {
-    const session = liveSession();
-    if (session !== null) return session.pid;
-    return withLock(leadLock(), attachPidLocked);
+    return interactiveLead()?.pid ?? null;
 }
 
 /**

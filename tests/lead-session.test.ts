@@ -35,6 +35,22 @@ test("a second interactive omp that registers and exits leaves the live lead reg
     }
 });
 
+test("status names the open interactive session as why no headless turn runs, and since when", () => {
+    // T4729: a review read 41 h of no headless turns as a stalled lead; an interactive session held the inbox.
+    const box = sandbox();
+    box.ok(["init", "--name", "m1", "--role", "coordinator"]);
+    const env = { TOLI_SCHEDULER: "crontab" };
+    const since = "2026-12-01T07:24:52.710Z";
+    writeFileSync(join(box.root, "state", "session.json"), JSON.stringify({ pid: process.pid, startedAt: since }));
+    expect(JSON.parse(box.ok(["lead", "status", "--json"], { env }))).toMatchObject({
+        interactivePid: process.pid,
+        headlessPausedBy: { kind: "session", pid: process.pid, since },
+    });
+    expect(box.ok(["lead", "status"], { env })).toContain(
+        `headless turns: paused since ${since}, by design: the interactive session (pid ${process.pid}) holds the inbox and takes the wakes\n`,
+    );
+});
+
 test("a run killed while queued leaves its task queued with no jawan, not on an earlier one", () => {
     const box = fleet(
         remoteSnapshot("m2", { queue: { queued: 0, active: 0, held: 0, jawansRunning: 0, jawansQueued: 0, depth: 0 } }),

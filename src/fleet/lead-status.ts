@@ -8,7 +8,7 @@ import { LEAD_NO_ENV_FILE_WARNING } from "../jobs/unit-flag.ts";
 import { lastAckAt } from "../records/acks.ts";
 import { type SilentSession, silentSession, silentSessionText } from "./idle-session.ts";
 import { type LeadServiceStatus, leadServiceStatus } from "./lead-service.ts";
-import { interactiveLeadPid, readLeadState, turnPid } from "./lead-state.ts";
+import { type InteractiveLead, interactiveLead, readLeadState, turnPid } from "./lead-state.ts";
 import { silentAlertFor } from "./silent-alert.ts";
 
 export type LeadStatus = LeadServiceStatus & {
@@ -20,6 +20,11 @@ export type LeadStatus = LeadServiceStatus & {
     lastHeadlessTurnAt: string | null;
     lastHeadlessExit: number | null;
     headlessTurns: number;
+    /**
+     * The interactive lead holding the inbox, and since when: by design the service runs no headless turn while one
+     * is open, so a `lastHeadlessTurnAt` older than `since` is that session at work, not a stalled service.
+     */
+    headlessPausedBy: InteractiveLead | null;
     /**
      * When the newest item a lead acknowledged arrived (`inbox ack` / `job ack` in state/acks.json): the trace an
      * interactive session leaves, which runs no headless turn.
@@ -43,13 +48,15 @@ export function leadStatus(): LeadStatus {
     const silent = silentSession();
     const alert = silent === null ? null : silentAlertFor(silent);
     const ack = lastAckAt();
+    const interactive = interactiveLead();
     return {
         ...leadServiceStatus(),
-        interactivePid: interactiveLeadPid(),
+        interactivePid: interactive?.pid ?? null,
         sessionFile: sessionFile(paths.leadSessionsDir()),
         lastHeadlessTurnAt: state.lastTurnAt,
         lastHeadlessExit: state.lastExit,
         headlessTurns: state.turns,
+        headlessPausedBy: interactive,
         lastAckAt: ack,
         lastActivityAt:
             [state.lastTurnAt, ack]
@@ -72,6 +79,11 @@ export function printStatus(status: LeadStatus): void {
             ? "last headless turn: none yet"
             : `last headless turn: ${status.lastHeadlessTurnAt}, exit ${status.lastHeadlessExit ?? "?"} (${status.headlessTurns} headless turn${status.headlessTurns === 1 ? "" : "s"})`,
     );
+    const paused = status.headlessPausedBy;
+    if (paused !== null)
+        out(
+            `headless turns: paused since ${paused.since}, by design: the interactive ${paused.kind === "session" ? "session" : "lead attach"} (pid ${paused.pid}) holds the inbox and takes the wakes`,
+        );
     out(`last ack: ${status.lastAckAt ?? "none yet"}`);
     out(`last activity: ${status.lastActivityAt ?? "none yet"}`);
     if (status.turnPid !== null) out(`turn in progress: pid ${status.turnPid}`);

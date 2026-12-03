@@ -310,6 +310,7 @@ describe("lead status and attach", () => {
             lastHeadlessTurnAt: null,
             lastHeadlessExit: null,
             headlessTurns: 0,
+            headlessPausedBy: null,
             lastAckAt: null,
             lastActivityAt: null,
             turnPid: null,
