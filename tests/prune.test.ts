@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { bodyLimit } from "../src/peer/envelope.ts";
 import { type Sandbox, sandbox } from "./helpers.ts";
 
 const NOW = "2026-10-30T12:00:00.000Z";
@@ -156,5 +157,55 @@ describe("prune", () => {
         expect(titles()).toHaveLength(1);
         box.ok(["job", "tick"], { now: new Date(Date.parse(NOW) + 8 * DAY_MS).toISOString() });
         expect(titles()).toHaveLength(2);
+    });
+
+    test("a dry run of thousands of items posts a summary within the inbox body limit, the full list kept here", () => {
+        const many = 4100;
+        const fill = (box: Sandbox): void => {
+            for (let index = 0; index < many; index++)
+                put(box, `logs/rotated-${String(index).padStart(5, "0")}.log`, "old", daysAgo(30));
+        };
+        const listed = (box: Sandbox, body: string, total: number, logs: number): void => {
+            expect(Buffer.byteLength(body)).toBeLessThanOrEqual(bodyLimit("inbox"));
+            expect(body).toContain(`${total} items would go`);
+            expect(body).toContain(`log\t-\t${logs}`);
+            const file = /full list[^:]*: (\S+)/.exec(body)?.[1];
+            expect(file).toBe("state/prune-dry-run.txt");
+            const rows = readFileSync(join(box.root, file ?? ""), "utf8").split("\n");
+            expect(rows.filter((row) => row.includes("logs/rotated-"))).toHaveLength(many);
+        };
+
+        const coordinator = prunable();
+        fill(coordinator);
+        coordinator.ok(["job", "tick"], { now: NOW });
+        const inbox = join(coordinator.root, "data/inbox");
+        const posted = readdirSync(inbox)
+            .map((name) => readFileSync(join(inbox, name), "utf8"))
+            .find((text) => text.startsWith("# prune dry run"));
+        const body = posted?.split("\n\n").slice(2).join("\n\n").trimEnd() ?? "";
+        listed(coordinator, body, many + 7, many + 1);
+        expect(body).toContain("task\tp\t2");
+
+        const worker = sandbox();
+        worker.ok([
+            "init",
+            "--name",
+            "w1",
+            "--role",
+            "worker",
+            "--coordinator-ssh",
+            "coord",
+            "--coordinator-root",
+            "/x",
+        ]);
+        worker.stub("ssh", "echo unreachable >&2; exit 255");
+        fill(worker);
+        worker.ok(["job", "tick"], { now: NOW });
+        const outbox = join(worker.root, "state/outbox");
+        const queued = readdirSync(outbox)
+            .filter((name) => name.endsWith("-prune.json"))
+            .map((name) => JSON.parse(readFileSync(join(outbox, name), "utf8")) as { body: string });
+        expect(queued).toHaveLength(1);
+        listed(worker, queued[0]?.body ?? "", many, many);
     });
 });

@@ -101,6 +101,8 @@ export const paths = {
     modelCatalog: () => join(repoRoot(), "state", "model-catalog.json"),
     acks: () => join(repoRoot(), "state", "acks.json"),
     pruneState: () => join(repoRoot(), "state", "prune.json"),
+    /** The weekly prune report's full dry-run list, kept here; the posted summary names it (src/records/prune.ts). */
+    pruneDryRun: () => join(repoRoot(), "state", "prune-dry-run.txt"),
     /** The setup steps the user was last told about (or snoozed), so session start says it once. */
     setupShown: () => join(repoRoot(), "state", "setup-shown.json"),
     /** The update check's last result and the versions the user was told about (src/release/update-check.ts). */

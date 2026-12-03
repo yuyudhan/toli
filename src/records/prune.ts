@@ -4,8 +4,20 @@ import { Args } from "../core/args.ts";
 import { type Machine, machineSettings, type RetentionConfig } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
 import { addressName } from "../core/persona.ts";
-import { now, out, printJson, readJson, stamp, ToliError, withLock, writeJsonAtomic } from "../core/util.ts";
+import {
+    now,
+    out,
+    printJson,
+    readJson,
+    stamp,
+    ToliError,
+    withLock,
+    writeJsonAtomic,
+    writeTextAtomic,
+} from "../core/util.ts";
+import { loadJobs } from "../jobs/jobs.ts";
 import { queueOutbox } from "../jobs/outbox.ts";
+import { bodyLimit } from "../peer/envelope.ts";
 import { loadBacklog, type Task, updateBacklog } from "./backlog.ts";
 import { addInboxItem, listInbox } from "./inbox.ts";
 
@@ -22,12 +34,17 @@ export const DEFAULT_RETENTION: Retention = {
 /** How often the tick posts the dry-run listing to the user's inbox. */
 export const PRUNE_REPORT_DAYS = 7;
 
+/** Items the posted weekly report lists before pointing at the full list (fewer when they would pass the limit). */
+const REPORT_FIRST_ITEMS = 50;
+
 export type PruneKind = "job-result" | "job-session" | "task" | "log" | "inbox";
 
 export type PruneItem = {
     kind: PruneKind;
     /** Repo-relative path, or the task id. */
     target: string;
+    /** The task's or job's project, when the item belongs to one. */
+    project?: string;
     ageDays: number;
     action: "delete" | "archive";
     detail: string;
@@ -63,10 +80,12 @@ function fileTime(path: string, name: string): number {
 function jobResultItems(at: number, retention: Retention): PruneItem[] {
     const base = paths.jobResultsDir();
     if (!existsSync(base)) return [];
+    const projects = new Map(loadJobs().map((job) => [job.name, job.project]));
     const items: PruneItem[] = [];
     for (const job of readdirSync(base).sort()) {
         const dir = join(base, job);
         if (!statSync(dir).isDirectory()) continue;
+        const project = projects.get(job);
         const results = readdirSync(dir)
             .filter((name) => name.endsWith(".md"))
             .map((name) => ({ path: join(dir, name), time: fileTime(join(dir, name), name) }))
@@ -76,6 +95,7 @@ function jobResultItems(at: number, retention: Retention): PruneItem[] {
             items.push({
                 kind: "job-result",
                 target: relative(paths.root(), result.path),
+                ...(project === undefined ? {} : { project }),
                 ageDays: Math.floor((at - result.time) / DAY_MS),
                 action: "delete",
                 detail: `job ${job} result (keeps newest ${retention.jobResultsKeep})`,
@@ -155,6 +175,7 @@ export function planPrune(at: Date = now()): PruneItem[] {
     const tasks = oldTasks(loadBacklog().tasks, time, retention).map((task) => ({
         kind: "task" as const,
         target: task.id,
+        project: task.project,
         ageDays: Math.floor((time - Date.parse(task.doneAt ?? task.updatedAt)) / DAY_MS),
         action: "archive" as const,
         detail: `${task.status} task "${task.title}" -> data/archive/${TASK_ARCHIVE}`,
@@ -196,20 +217,59 @@ export function applyPrune(items: PruneItem[], at: Date = now()): void {
     if (taskIds.size > 0) archiveTasks(taskIds, at);
 }
 
+function plural(count: number): string {
+    return `${count} item${count === 1 ? "" : "s"}`;
+}
+
+function pruneHead(items: PruneItem[], applied: boolean): string {
+    return applied
+        ? `prune: removed ${plural(items.length)} (tasks archived, not deleted)`
+        : `prune (dry run): ${plural(items.length)} would go; nothing changed. Apply with \`bin/toli prune --apply\` only on ${addressName()}'s word.`;
+}
+
+function itemRow(item: PruneItem): string {
+    return `  ${item.action}\t${item.kind}\t${item.target}\t${item.ageDays}d\t${item.detail}`;
+}
+
 export function renderPrune(items: PruneItem[], applied: boolean): string {
     if (items.length === 0) return "prune: nothing to prune";
-    const head = applied
-        ? `prune: removed ${items.length} item${items.length === 1 ? "" : "s"} (tasks archived, not deleted)`
-        : `prune (dry run): ${items.length} item${items.length === 1 ? "" : "s"} would go; nothing changed. Apply with \`bin/toli prune --apply\` only on ${addressName()}'s word.`;
-    const rows = items.map(
-        (item) => `  ${item.action}\t${item.kind}\t${item.target}\t${item.ageDays}d\t${item.detail}`,
-    );
-    return [head, ...rows].join("\n");
+    return [pruneHead(items, applied), ...items.map(itemRow)].join("\n");
 }
 
 /**
- * Tick hook: once every PRUNE_REPORT_DAYS, post the dry-run listing to the user's inbox (a worker queues it for the
- * coordinator's inbox). Never applies anything. Returns a log line, or null when not due.
+ * The weekly report's inbox body: counts per kind and project, then the first items, within the inbox body limit a
+ * peer takes (bodyLimit("inbox")); `listFile` (repo-relative, on `machine`) holds every item.
+ */
+function renderPruneSummary(items: PruneItem[], machine: Machine, listFile: string): string {
+    const counts = new Map<string, number>();
+    for (const item of items) {
+        const key = `${item.kind}\t${item.project ?? "-"}`;
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    const head = [
+        pruneHead(items, false),
+        `The full list (${plural(items.length)}) is on ${machine.name}: ${listFile}`,
+        "",
+        "By kind and project:",
+        ...[...counts].map(([key, count]) => `  ${key}\t${count}`),
+        "",
+    ];
+    // The section line is budgeted at its longest, so the rows chosen never push the finished body over the limit.
+    let size = Buffer.byteLength([...head, `First ${items.length} of ${items.length}:`].join("\n"));
+    const rows: string[] = [];
+    for (const item of items.slice(0, REPORT_FIRST_ITEMS)) {
+        const row = itemRow(item);
+        size += Buffer.byteLength(row) + 1;
+        if (size > bodyLimit("inbox")) break;
+        rows.push(row);
+    }
+    return [...head, `First ${rows.length} of ${items.length}:`, ...rows].join("\n");
+}
+
+/**
+ * Tick hook: once every PRUNE_REPORT_DAYS, write the full dry-run listing to state/prune-dry-run.txt and post its
+ * summary to the user's inbox (a worker queues it for the coordinator's inbox). Never applies anything. Returns a log
+ * line, or null when not due.
  */
 export function weeklyPruneReport(machine: Machine, at: Date = now()): string | null {
     const last = readJson<{ lastReport?: string }>(paths.pruneState(), {}).lastReport;
@@ -217,8 +277,9 @@ export function weeklyPruneReport(machine: Machine, at: Date = now()): string | 
     writeJsonAtomic(paths.pruneState(), { lastReport: at.toISOString() });
     const items = planPrune(at);
     if (items.length === 0) return "prune report: nothing to prune";
-    const title = `prune dry run on ${machine.name}: ${items.length} item${items.length === 1 ? "" : "s"} would go`;
-    const body = renderPrune(items, false);
+    writeTextAtomic(paths.pruneDryRun(), `${renderPrune(items, false)}\n`);
+    const title = `prune dry run on ${machine.name}: ${plural(items.length)} would go`;
+    const body = renderPruneSummary(items, machine, relative(paths.root(), paths.pruneDryRun()));
     if (machine.role === "worker" && machine.coordinator) {
         queueOutbox(machine, title, body, `${stamp(at)}-prune`);
         return `prune report: ${items.length} items, queued for the coordinator inbox`;

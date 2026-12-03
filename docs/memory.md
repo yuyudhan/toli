@@ -49,8 +49,9 @@ Override any rule in `config/machine.json`:
 { "retention": { "jobResultsDays": 30, "jobResultsKeep": 5, "tasksDays": 90, "logsDays": 14, "inboxDays": 14 } }
 ```
 
-Once a week the ticker posts the dry-run listing to the inbox (a worker sends it to the coordinator's inbox); it
-never applies it. Nothing is removed until you say "prune".
+Once a week the ticker posts the dry-run summary to the inbox (a worker sends it to the coordinator's inbox): counts
+per kind and project and the first items, within the 64 KiB a peer's inbox takes. The full list stays on that machine
+in `state/prune-dry-run.txt`, named in the summary. It never applies it. Nothing is removed until you say "prune".
 
 ## Moving old data
 
