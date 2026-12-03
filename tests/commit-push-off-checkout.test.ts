@@ -59,6 +59,21 @@ describe("commit --branch <b> the checkout is not on", () => {
         untouched(clone, ["?? a.txt"]);
     });
 
+    test("from a running task in a same-branch clone, recorded there or pinned with --same-branch", () => {
+        const clone = shared();
+        const { box, dir } = clone;
+        box.ok(["task", "add", "app", "Side branch merge"]);
+        box.ok(["task", "start", "T1"]);
+        writeFileSync(join(dir, "a.txt"), "a\n");
+        const first = box.ok(["commit", "app", "--task", "T1", "--branch", "piece/x", "-m", "add a", "--", "a.txt"]);
+        box.ok(["workspace", "prepare", "T1", "--same-branch"]);
+        writeFileSync(join(dir, "b.txt"), "b\n");
+        const second = box.ok(["commit", "app", "--task", "T1", "--branch", "piece/x", "-m", "add b", "--", "b.txt"]);
+        expect(box.git(dir, ["rev-list", "--parents", "-n", "1", second])).toBe(`${second} ${first}`);
+        expect(tip(box, dir, "piece/x")).toBe(second);
+        untouched(clone, ["?? a.txt", "?? b.txt"]);
+    });
+
     test("--merge records both parents on <b> without touching the checkout's index or its local edits", () => {
         const clone = shared();
         const { box, dir } = clone;
