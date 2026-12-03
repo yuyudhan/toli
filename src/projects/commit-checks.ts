@@ -157,30 +157,50 @@ export class Attempt {
     }
 }
 
+/** Whether `file` matches nothing in the working tree or the private index of `attempt`. */
+function missing(attempt: Attempt, file: string): boolean {
+    return (
+        !existsSync(resolve(attempt.dir, file)) &&
+        attempt.gitOk(["ls-files", "--cached", "--others", "--", file]) === ""
+    );
+}
+
+/** `file` without the one pair of matching quotes wrapped around it, or null when it is not wrapped in them. */
+function unquoted(file: string): string | null {
+    const quote = file[0];
+    return file.length > 2 && (quote === '"' || quote === "'") && file.endsWith(quote) ? file.slice(1, -1) : null;
+}
+
 /**
  * The named paths that match nothing in the working tree or the private index, which `git add` cannot stage. Each is
  * already absent from the merge result in the private index, so leaving it unstaged records it as deleted; that holds
- * only for a path the merge conflicts on or changes (resolved by deleting it). Any other such path is refused.
+ * only for a path the merge conflicts on or changes (resolved by deleting it). Any other such path is refused, and a
+ * refused one whose name is a real path wrapped in literal quotes (a shell keeps quotes that come out of `$(...)` or a
+ * variable) is named with its unquoted form.
  */
 export function absentPaths(
     attempt: Attempt,
     named: string[],
     merge: { ref: string; conflicts: string[]; files: string[] } | null,
 ): string[] {
-    const absent = named.filter(
-        (file) =>
-            !existsSync(resolve(attempt.dir, file)) &&
-            attempt.gitOk(["ls-files", "--cached", "--others", "--", file]) === "",
-    );
+    const absent = named.filter((file) => missing(attempt, file));
     const unrelated = absent.filter(
         (file) => merge === null || (!merge.conflicts.includes(file) && !merge.files.includes(file)),
     );
-    if (unrelated.length > 0)
+    if (unrelated.length > 0) {
+        const quoted = unrelated.flatMap((file) => {
+            const bare = unquoted(file);
+            return bare === null || missing(attempt, bare) ? [] : [bare];
+        });
         throw new ToliError(
             `refusing: ${unrelated.join(", ")} not in the working tree or the commit` +
                 (merge === null ? "" : `, and not among the paths merging ${merge.ref} conflicts on or changes`) +
+                (quoted.length === 0
+                    ? ""
+                    : `; ${quoted.length} of them hold literal quote characters around a real path (a shell keeps quotes that come out of $(...) or a variable): name them without the quotes: -- ${quoted.join(" ")}`) +
                 "; nothing was committed. Check the path",
         );
+    }
     return absent;
 }
 

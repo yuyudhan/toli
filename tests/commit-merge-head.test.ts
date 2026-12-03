@@ -111,6 +111,29 @@ describe("bin/toli commit with a git merge in progress (MERGE_HEAD)", () => {
         expect(git(dir, ["status", "--porcelain"])).toBe("");
     });
 
+    // T1428: T1427 passed `-- $(sed 's/.*/"&"/' paths.txt)`, so each path arrived with its quotes as part of its name.
+    test("staged paths of a merge in progress commit with --merge <sha> -- <paths>; quote-wrapped names are refused naming the real paths", () => {
+        const { dir, before, upstream } = diverged(false);
+        startMerge(dir);
+        expect(git(dir, ["diff", "--cached", "--name-only"]).split("\n")).toEqual(["new.txt", "shared.txt"]);
+        expect(() =>
+            safeCommit({ dir, paths: ['"new.txt"', "'shared.txt'"], merge: upstream, message: "Merge upstream" }),
+        ).toThrow(
+            `; 2 of them hold literal quote characters around a real path (a shell keeps quotes that come out of $(...) or a variable): name them without the quotes: -- new.txt shared.txt; nothing was committed`,
+        );
+        expect(head(dir)).toBe(before);
+        const merged = safeCommit({
+            dir,
+            paths: ["new.txt", "shared.txt"],
+            merge: upstream,
+            message: "Merge upstream",
+        });
+        expect(parents(dir, merged.sha)).toEqual([before, upstream]);
+        expect(git(dir, ["show", `${merged.sha}:new.txt`])).toBe("new from upstream");
+        expect(existsSync(join(dir, ".git", "MERGE_HEAD"))).toBe(false);
+        expect(git(dir, ["status", "--porcelain"])).toBe("");
+    });
+
     test("a merge of an annotated tag (MERGE_HEAD holds the tag object) lands by tag name, tag sha or commit sha", () => {
         for (const spelling of ["name", "tag sha", "commit sha"] as const) {
             const { dir, before, upstream } = diverged(false);
