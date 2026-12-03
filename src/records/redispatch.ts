@@ -16,11 +16,11 @@
 // the lead, as before, and so does a task answered after its jawan stopped: the answer woke its lead, so toli never
 // raises the same hold again over it (T899). A task reopened after it closed (Task.reopenedAt) is a follow-up its lead
 // hands out (to a subagent by message, or in a new brief): its brief file is the round that closed, so toli never
-// spawns it again, nor continues a run started before the reopen (T1120). A `Work: verify` brief checks the task's
-// work from a machine that did not build it, so it is never spawned for the task here unless the task is that verify
-// work (Task.verify): it would run in the builder's own clone.
+// spawns it again, nor continues a run started before the reopen (T1120). A verify brief (`Work: verify`, or named
+// `T<n>-verify*.md`) checks the task's work from a machine that did not build it, so it is never spawned for the task
+// here unless the task is that verify work (Task.verify): it would run in the builder's own clone (T4964).
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { paths } from "../core/paths.ts";
 import { now, readJson, withLock, writeJsonAtomic } from "../core/util.ts";
 import { machineDispatch } from "../fleet/dispatch.ts";
@@ -33,7 +33,7 @@ import { spawnJawan } from "../jawans/spawn.ts";
 import { agentReportFile } from "./agents.ts";
 import { loadBacklog, type Task, updateTask } from "./backlog.ts";
 import { watchIdleMachine } from "./idle-machine.ts";
-import { delegationBackAt } from "./slice-wait.ts";
+import { delegationBackAt, openDelegation } from "./slice-wait.ts";
 import {
     briefPath,
     findStaleTasks,
@@ -152,8 +152,8 @@ function beforeReopen(death: Death, reopenedAt: string | undefined): boolean {
 
 /**
  * Re-dispatch `task`: continue its stopped spawn run, or spawn its brief for a subagent. Null when it has no brief, or
- * its brief is verify work (`Work: verify`) and the task (`verify`) is not: the brief is for a machine that did not
- * build the work, never for this clone.
+ * its brief is verify work (`Work: verify`, or a `T<n>-verify*.md` file) and the task (`verify`) is not: the brief is
+ * for a machine that did not build the work, never for this clone.
  */
 function redispatch(task: StaleTask, death: Death, verify: boolean): JawanRun | null {
     if (death.run !== null) {
@@ -171,7 +171,9 @@ function redispatch(task: StaleTask, death: Death, verify: boolean): JawanRun | 
     const brief = briefPath(task.project, task.id);
     if (brief === null) return null;
     const path = join(paths.root(), brief);
-    if (!verify && briefWork(readFileSync(path, "utf8")) === "verify") return null;
+    const verifyBrief =
+        basename(brief).startsWith(`${task.id}-verify`) || briefWork(readFileSync(path, "utf8")) === "verify";
+    if (!verify && verifyBrief) return null;
     const run = spawnJawan({
         briefPath: path,
         task: task.id,
@@ -215,7 +217,9 @@ export function redispatchDeadRuns(tasks: Task[], at: Date = now()): string[] {
     // An answer recorded after the jawan stopped (the user's, or the delegator's for delegated work) settled what the
     // task was held on, so it is its lead's to dispatch: toli never re-dispatches it, nor holds it again with the same
     // question each time the answer's grace runs out (T899). A delegation that came back less than the stale minutes
-    // ago is its lead's too: its result woke the lead, however long ago the task's own jawan ended (T653).
+    // ago is its lead's too: its result woke the lead, however long ago the task's own jawan ended (T653). A task with
+    // a delegation still out waits on it and is never re-dispatched: its verify may be out, and the builder's clone must
+    // not verify its own work (T4964).
     const byId = new Map(tasks.map((task) => [task.id, task]));
     const graceMs = staleTaskMinutes() * 60_000;
     const dead = stale
@@ -227,7 +231,8 @@ export function redispatchDeadRuns(tasks: Task[], at: Date = now()): string[] {
         })
         .filter((task) => {
             const record = byId.get(task.id);
-            return record === undefined || at.getTime() - delegationBackAt(record) >= graceMs;
+            if (record === undefined) return true;
+            return openDelegation(record) === undefined && at.getTime() - delegationBackAt(record) >= graceMs;
         })
         .map((task) => {
             const death = deathOf(task, runs, at, idle.idleMinutes);

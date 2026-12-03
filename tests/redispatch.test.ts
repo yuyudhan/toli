@@ -135,7 +135,7 @@ describe("the tick re-dispatches a task whose jawan died, once", () => {
         box.ok(["task", "add", "alpha", "ship the report page"]);
         const briefs = join(box.root, "data", "projects", "alpha", "briefs");
         mkdirSync(briefs, { recursive: true });
-        writeFileSync(join(briefs, "T1-verify.md"), BRIEF);
+        writeFileSync(join(briefs, "T1.md"), BRIEF);
         const agents = join(box.root, "state", "agents");
         mkdirSync(agents, { recursive: true });
         const dead = Bun.spawn(["true"]);

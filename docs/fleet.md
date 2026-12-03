@@ -833,9 +833,11 @@ answer` posts no wake of its own; only an answer forwarded from another machine'
   it first. A spawn run is continued with
   the same brief (its omp session resumed, else a fresh run with a RESUME section), a subagent's task gets a spawn run
   of its brief (`data/projects/<p>/briefs/T<n>.md` or `T<n>-*.md`; without one it stays with the lead) with a
-  `RE-DISPATCHED` section; either way the answers recorded since are added. A `Work: verify` brief is never spawned
-  for a task that is not verify work: it checks the work from a machine that did not build it, and here it would run
-  in the builder's own clone, so the task stays with the lead. Each re-dispatch is recorded
+  `RE-DISPATCHED` section; either way the answers recorded since are added. A verify brief (`Work: verify`, or a
+  `T<n>-verify*.md` file) is never spawned for a task that is not verify work: it checks the work from a machine that
+  did not build it, and here it would run in the builder's own clone, so the task stays with the lead. A task with a
+  delegation still out (a slice or the task delegated away, not yet done, dropped or handed back) waits on it and is
+  never re-dispatched, whatever its own agent did. Each re-dispatch is recorded
   (`state/redispatched.json`): when that re-dispatched jawan dies again within 60 minutes, or the re-dispatch cannot
   start, the task is held with a question in `bin/toli needs`. A re-dispatched jawan that worked longer before it died
   (a long-lived release rail between reboots), or a jawan the lead started after toli's re-dispatch, died a fresh death

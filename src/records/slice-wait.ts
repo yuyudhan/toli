@@ -17,6 +17,15 @@ export function sliceOpen(task: Task, fid: string): boolean {
 }
 
 /**
+ * The newest of `task`'s outgoing delegations (slices, or the task delegated away) still out, else undefined: while one
+ * is, the tick never re-dispatches the task on this machine (T4964: a builder re-dispatched while its verify was
+ * delegated verified its own work).
+ */
+export function openDelegation(task: Task): string | undefined {
+    return [...(task.delegatedTo ?? []), ...(task.slices ?? [])].filter((fid) => sliceOpen(task, fid)).at(-1);
+}
+
+/**
  * When the latest of `task`'s delegations that is through (done, dropped or handed back) reported it: the result wakes
  * the lead, which acts on it, so the tick re-dispatches nothing for `task` within the stale minutes after it
  * (src/records/redispatch.ts; T653: a subagent that ended hours before its slice came back). -Infinity when none is.
