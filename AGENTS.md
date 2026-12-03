@@ -351,7 +351,8 @@ runs `bin/toli helper install <name>` and shows `bin/toli helper status`. Load `
 
 ## 8. Knowledge
 
-- The user's preferences: `data/preferences.md`. Fleet learnings: `data/learnings.md`.
+- The user's preferences: `data/preferences.md`. Fleet learnings: `data/learnings.md`. The user's machine, access,
+  git-account and placement rules: `data/fleet-notes.md`; read it before placing or moving work or touching a machine.
   Per-project facts (stack, commands, gotchas): `data/projects/<project>/notes.md`, included in every brief. Each
   project's data lives in `data/projects/<project>/` (notes, briefs, reports, runs, decisions; `docs/projects.md`).
 - Never edit a project's committed `AGENTS.md` or `CLAUDE.md` to add knowledge; only correct wrong facts there.

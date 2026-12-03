@@ -9,6 +9,7 @@ it has a token budget, entries age, and old ones are archived, never silently de
 | -------------------------------- | -------------------------------------------------------- | ------------------------------ |
 | `data/preferences.md`            | your preferences ("always use pnpm", "short replies")    | every session                  |
 | `data/learnings.md`              | lessons that hold across projects                        | every session                  |
+| `data/fleet-notes.md`            | machines, access, git accounts, placement roster         | before placing work on a box   |
 | `data/projects/<p>/notes.md`     | the project's stack, commands, local stack, URLs, proof  | in every brief for the project |
 | `data/projects/<p>/decisions.md` | held questions and your answers                          | kept as the project's record   |
 | `data/archive/<file>.md`         | archived entries, with source, original date, and reason | never                          |
