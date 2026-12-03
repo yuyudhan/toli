@@ -163,7 +163,7 @@ private to each machine.
     data/preferences.md          your preferences (docs/memory.md)
     data/learnings.md            lessons learned across projects
     data/reports/                toli-wide reports
-    data/jobs/<name>/<stamp>.md  job results
+    data/jobs/<name>/<stamp>.md  job results, named by run start; <stamp>-skipped.md: ticks skipped mid-run
     data/inbox/, data/remote/    messages from jawans and other machines; old remote run outputs without a project
     data/archive/                archived memory entries and old tasks; never loaded
     state/                       session, job and ack state, outbox/, runs/, jawan run records, lead/

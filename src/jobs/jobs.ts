@@ -1,5 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, utimesSync } from "node:fs";
 import { Args } from "../core/args.ts";
 import { loadMachine, type Machine } from "../core/config.ts";
 import { cronFiredBetween, parseCron } from "../core/cron.ts";
@@ -24,7 +23,8 @@ import { list } from "./list.ts";
 import { deliverOutbox, queueOutbox } from "./outbox.ts";
 import { buildPrompt } from "./prompt.ts";
 import { forwardedResult } from "./result-fit.ts";
-import { resultSubcommands } from "./results.ts";
+import { newResultPath, resultSubcommands } from "./results.ts";
+import { recordSkippedSlots } from "./skipped.ts";
 import { noteCron, windowStart } from "./window.ts";
 
 export type JobShape = "scout" | "ship";
@@ -53,9 +53,17 @@ export type JobConfig = {
 
 /**
  * `previousRun`: the job's lastRun before this claim, restored when the run is released (releaseJob). `retry`: this run
- * is the one retry of a timed-out run.
+ * is the one retry of a timed-out run. `skippedThrough`: the newest slot recorded as skipped while this run was in
+ * flight (src/jobs/skipped.ts).
  */
-export type RunningRun = { runId: string; via: Via; startedAt: string; previousRun?: string; retry?: boolean };
+export type RunningRun = {
+    runId: string;
+    via: Via;
+    startedAt: string;
+    previousRun?: string;
+    retry?: boolean;
+    skippedThrough?: string;
+};
 
 export type JobState = {
     lastRun?: string;
@@ -117,7 +125,8 @@ export function findJob(name: string): JobConfig {
 /**
  * Jobs whose schedule matched a minute since their last run (or creation, or their cron's last change): enabled,
  * meant for this machine, and not already running. A window missed while asleep yields a single catch-up run.
- * Records each such job's current cron, so an edited cron's earlier slots never fire as a catch-up.
+ * Records each such job's current cron, so an edited cron's earlier slots never fire as a catch-up, and the slots due
+ * while its run is still in flight (recordSkippedSlots).
  */
 export function dueJobs(at: Date, machine: Machine): JobConfig[] {
     const jobs = loadJobs();
@@ -129,7 +138,10 @@ export function dueJobs(at: Date, machine: Machine): JobConfig[] {
             state[job.name] = jobState;
             const since = windowStart(job, jobState, at);
             noteCron(job, jobState, at);
-            if (jobState.running) return false;
+            if (jobState.running) {
+                recordSkippedSlots(job, jobState.running, since, at, machine);
+                return false;
+            }
             if (jobState.retryDue) return true;
             return cronFiredBetween(parseCron(job.cron), since, at);
         }),
@@ -186,10 +198,7 @@ export function finishJob(name: string, runId: string, body: string, status: Run
                 `job ${name} has no running run ${runId}${running ? ` (running: ${running.runId})` : ""}`,
             );
         }
-        let resultPath = join(paths.jobResultsDir(name), `${stamp(at)}.md`);
-        for (let bump = 1; existsSync(resultPath); bump++) {
-            resultPath = join(paths.jobResultsDir(name), `${stamp(new Date(at.getTime() + bump))}.md`);
-        }
+        const resultPath = newResultPath(name, running.startedAt);
         const header = [
             `# job ${name}`,
             "",
@@ -204,6 +213,8 @@ export function finishJob(name: string, runId: string, body: string, status: Run
             ...(silent ? ["- quiet: yes"] : []),
         ].join("\n");
         writeTextAtomic(resultPath, `${header}\n\n${body.trimEnd()}\n`);
+        // Written when it arrived by toli's clock (now()), the one `after` stamps are on: listResults skips by it.
+        utimesSync(resultPath, at, at);
         delete jobState.running;
         jobState.lastStatus = status;
         jobState.lastFinished = at.toISOString();

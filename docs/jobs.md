@@ -90,9 +90,13 @@ pid and start time instead: if `logs/tick.log` shows it waits on no job run, it 
 one.
 
 A machine that was asleep through a scheduled minute runs the job once to catch up, not once per missed window. A
-claimed job is never run twice, and a run still marked running after 3 hours is recorded as failed so the schedule
-resumes. Each headless run is stopped at its job's deadline (`maxMinutes`, 30 minutes unless set; a rate-limit retry
-counts against the same deadline) and sooner when it shows no progress for `capacity.stallMinutes`. A run stopped at
+claimed job is never run twice: a slot that falls due while the job's previous run is still in flight is skipped and
+recorded once, as `data/jobs/<name>/<slot stamp>-skipped.md` ("tick <slot>: skipped, run <runId> in flight since
+<start>") and one line in `logs/tick.log`; such records are quiet (listed by `job results`, never a wake), and the
+skipped slots collapse into one catch-up run after the run ends. A run still marked running after 3 hours is recorded
+as failed so the schedule resumes. Each headless run is stopped at its job's deadline (`maxMinutes`, 30 minutes
+unless set; a rate-limit retry counts against the same deadline) and sooner when it shows no progress for
+`capacity.stallMinutes`. A run stopped at
 its deadline that never called `job finish` records the result `status: timed-out`, never `ok` (a slow or swapping
 machine once kept a 4-minute job running for 2 hours). A timed-out run is due again at once, one time: the retry's
 result says `- retry: yes`, `job list` shows `next=now (retry of a timed-out run)` until it starts, and a retry that
@@ -111,8 +115,10 @@ for your own reply, so a run never acts on its options. toli enforces this for a
 notes or brief name a held task, and `spawn` and `resume` of anything but scout work (a jawan's brief could merge,
 push, tag or open a PR) or of work naming a held task. Holds, `talk`, findings filed with `task add` and scout jawans
 stay open to it, and a jawan it starts runs free of these refusals. The run finishes with
-`bin/toli job finish <name> <runId>`, which writes the result to `data/jobs/<name>/<stamp>.md`. On a worker machine
-the result is also sent to the coordinator's inbox ([fleet.md](fleet.md)).
+`bin/toli job finish <name> <runId>`, which writes the result to `data/jobs/<name>/<stamp>.md`, named by when the run
+started, so a job's files sort by when each run began. `job results`, wakes and `job ack --through <stamp>` go by when
+a result arrived (its `finished` line). On a worker machine the result is also sent to the coordinator's inbox
+([fleet.md](fleet.md)).
 
 A headless run whose agent exits 0 without calling `bin/toli job finish` still printed its final message, and that
 message becomes the result: it leads the result file (so the wake summarises it), with toli's note and the whole

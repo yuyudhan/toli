@@ -1,4 +1,5 @@
-// Scheduled jobs' results (data/jobs/<job>/<stamp>.md): listing them, `job results` and `job ack`.
+// Scheduled jobs' results (data/jobs/<job>/<start stamp>.md) and skipped-tick records (<slot stamp>-skipped.md):
+// listing them, `job results` and `job ack`.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { Args } from "../core/args.ts";
@@ -6,7 +7,11 @@ import { paths } from "../core/paths.ts";
 import { out, printJson, stamp } from "../core/util.ts";
 import { ackedThrough, acknowledge, markShown } from "../records/acks.ts";
 
-/** A quiet result is an idle run's record (`job finish --quiet`): kept in the history, never unseen, never a wake. */
+/**
+ * A quiet result is an idle run's record (`job finish --quiet`) or a skipped tick's: kept in the history, never unseen,
+ * never a wake. `stamp` is when the result arrived (its `finished` line; else the stamp its file is named by): wakes,
+ * acks and listings order by it, so a long run named by its start still arrives after what was already acknowledged.
+ */
 export type JobResult = {
     job: string;
     file: string;
@@ -17,9 +22,21 @@ export type JobResult = {
     unseen: boolean;
 };
 
+/** Where a run that began at `startedAt` writes its result: named by its start, so a job's results sort by it. */
+export function newResultPath(job: string, startedAt: string): string {
+    const started = new Date(startedAt).getTime();
+    let path = join(paths.jobResultsDir(job), `${stamp(new Date(started))}.md`);
+    for (let bump = 1; existsSync(path); bump++)
+        path = join(paths.jobResultsDir(job), `${stamp(new Date(started + bump))}.md`);
+    return path;
+}
+
 const STAMP_LENGTH = stamp(new Date(0)).length;
 
-/** Every job result, oldest first; with `after`, only those stamped above it, and older files are never opened (T4619). */
+/**
+ * Every job result, oldest first; with `after`, only those arrived after it. A file named (by its run's start) and last
+ * written by `after` is never opened (T4619).
+ */
 export function listResults(after = ""): JobResult[] {
     const base = paths.jobResultsDir();
     if (!existsSync(base)) return [];
@@ -29,10 +46,13 @@ export function listResults(after = ""): JobResult[] {
         const dir = join(base, job);
         if (!statSync(dir).isDirectory()) continue;
         for (const file of readdirSync(dir).filter((entry) => entry.endsWith(".md"))) {
-            const resultStamp = file.slice(0, STAMP_LENGTH);
-            if (resultStamp <= after) continue;
+            // A file is named at or before its result arrived; finishJob sets its mtime to the arrival on toli's clock.
             const path = join(dir, file);
+            if (file.slice(0, STAMP_LENGTH) <= after && stamp(statSync(path).mtime) <= after) continue;
             const text = readFileSync(path, "utf8");
+            const finished = Date.parse(/^- finished: (\S+)$/m.exec(text)?.[1] ?? "");
+            const resultStamp = Number.isNaN(finished) ? file.slice(0, STAMP_LENGTH) : stamp(new Date(finished));
+            if (resultStamp <= after) continue;
             const status = /^- status: (\S+)$/m.exec(text)?.[1] ?? "unknown";
             const quiet = /^- quiet: yes$/m.test(text);
             results.push({ job, file, path, stamp: resultStamp, status, quiet, unseen: !quiet && resultStamp > acked });

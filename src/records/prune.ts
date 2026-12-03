@@ -86,19 +86,28 @@ function jobResultItems(at: number, retention: Retention): PruneItem[] {
         const dir = join(base, job);
         if (!statSync(dir).isDirectory()) continue;
         const project = projects.get(job);
-        const results = readdirSync(dir)
+        const files = readdirSync(dir)
             .filter((name) => name.endsWith(".md"))
-            .map((name) => ({ path: join(dir, name), time: fileTime(join(dir, name), name) }))
+            .map((name) => ({ path: join(dir, name), time: fileTime(join(dir, name), name), name }))
             .sort((a, b) => b.time - a.time);
-        for (const result of results.slice(retention.jobResultsKeep)) {
-            if (at - result.time <= retention.jobResultsDays * DAY_MS) continue;
+        // Skipped-tick records (src/jobs/jobs.ts) go by age alone: a run spanning many slots must not crowd the
+        // newest results out of the kept few.
+        const skipped = files.filter((file) => file.name.endsWith("-skipped.md"));
+        const results = files.filter((file) => !file.name.endsWith("-skipped.md"));
+        for (const [file, detail] of [
+            ...results
+                .slice(retention.jobResultsKeep)
+                .map((file) => [file, `job ${job} result (keeps newest ${retention.jobResultsKeep})`] as const),
+            ...skipped.map((file) => [file, `job ${job} skipped-tick record`] as const),
+        ]) {
+            if (at - file.time <= retention.jobResultsDays * DAY_MS) continue;
             items.push({
                 kind: "job-result",
-                target: relative(paths.root(), result.path),
+                target: relative(paths.root(), file.path),
                 ...(project === undefined ? {} : { project }),
-                ageDays: Math.floor((at - result.time) / DAY_MS),
+                ageDays: Math.floor((at - file.time) / DAY_MS),
                 action: "delete",
-                detail: `job ${job} result (keeps newest ${retention.jobResultsKeep})`,
+                detail,
             });
         }
     }

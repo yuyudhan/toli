@@ -45,7 +45,8 @@ import {
 import { jobModel, limitPauseFor, noticePause } from "./limit-pause.ts";
 import { dryRun as envDryRun } from "./os-scheduler.ts";
 import { TICK_DEADLINE_MINUTES, TickDeadline } from "./tick-deadline.ts";
-import { exchangeMessages, keepExchanging, tickLog } from "./tick-messages.ts";
+import { tickLog } from "./tick-log.ts";
+import { exchangeMessages, keepExchanging } from "./tick-messages.ts";
 
 /** One step of the tick: its notes go to the log; a failure is logged as `<failed>: <error>`, never stopping it. */
 function logStep(failed: string, run: () => readonly string[] | string | null | undefined): void {

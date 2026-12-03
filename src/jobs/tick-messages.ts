@@ -1,10 +1,9 @@
-// The tick's log and its passes over the fleet's messages (src/jobs/tick.ts): each minute, and every minute while it
-// waits on its job runs.
-import { appendFileSync, mkdirSync, rmSync } from "node:fs";
+// The tick's passes over the fleet's messages (src/jobs/tick.ts): each minute, and every minute while it waits on its
+// job runs.
+import { rmSync } from "node:fs";
 import { type Machine, pullsItsMessages } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
 import { tryPidLock } from "../core/pid-lock.ts";
-import { now } from "../core/util.ts";
 import { onOutboxDelivered } from "../fleet/delegate.ts";
 import { refreshPeerAddrs } from "../peer/addr-refresh.ts";
 import { heartbeatRound } from "../peer/heartbeat.ts";
@@ -17,12 +16,7 @@ import { pullFleet, pullText } from "./pull.ts";
 import { retryThenAlert } from "./pull-peer-retry.ts";
 import { Reach } from "./reach.ts";
 import type { TickDeadline } from "./tick-deadline.ts";
-
-/** One line of logs/tick.log, stamped with the time. */
-export function tickLog(line: string): void {
-    mkdirSync(paths.logsDir(), { recursive: true });
-    appendFileSync(paths.tickLog(), `${now().toISOString()} ${line}\n`);
-}
+import { tickLog } from "./tick-log.ts";
 
 /** While the tick waits on its job runs, it moves the fleet's messages this often (see keepExchanging). */
 const EXCHANGE_EVERY_MS = 60_000;
