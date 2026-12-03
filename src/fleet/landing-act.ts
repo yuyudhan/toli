@@ -3,7 +3,9 @@
 // machine other than its owner (`bin/toli delegate --verify`), a branch of a PR-only project gets a PR-needed line
 // instead of an offer, and local-only commits past `oversight.localOnlyHours` are told to their machine. What was done
 // is kept in data/landing.json (`acted`, by action and work, with the tip it was done for: a moved tip acts again),
-// with each machine's last-known work (`known`) for when it cannot be reached. A dry run reads only.
+// with each machine's last-known work (`known`) for when it cannot be reached. A dry run reads only. Settled work is not
+// chased (src/fleet/landing-handoff.ts): a delegated verify that came back without a pass is no longer named, one that
+// passed is offered, and local-only work its owner handed to the project's rail is named once (`acted` `rail|...`).
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { bunArgv } from "../core/bun-argv.ts";
@@ -27,8 +29,9 @@ import {
     type MachineTask,
     taskItems,
 } from "./landing.ts";
+import { railHandoff, taskLists, verifyBack } from "./landing-handoff.ts";
 import type { LocalLanding } from "./landing-local.ts";
-import { blindLine, dirtyLine, fileLine, itemLine, localLine } from "./landing-text.ts";
+import { blindLine, dirtyLine, fileLine, itemLine, localLine, railLine } from "./landing-text.ts";
 import type { LocalOversight } from "./oversight-local.ts";
 import { rankMachines } from "./pick.ts";
 import type { FleetEntry } from "./resources.ts";
@@ -91,6 +94,11 @@ function verifier(entries: FleetEntry[], project: string, owner: string | null):
     const others = entries.filter((entry) => !entry.local && entry.machine !== owner);
     // A verify is no ship work: a machine verify-only for the project takes it, so it is ranked as scout work.
     return rankMachines(others, { name: project, urlKnown: true, shape: "scout" }).machine;
+}
+
+/** The title of the verify the guard delegates for `item`: how its task is found on the verifier when it comes back. */
+function verifyTitle(item: LandingItem, project: LandingProject): string {
+    return `Verify ${item.ref}@${item.sha.slice(0, 9)} for ${project.branch}`.slice(0, DELEGATION_TITLE_MAX);
 }
 
 /** The brief a delegated verify of `item` runs (docs/verify-brief-template.md's checks, for a branch or commit). */
@@ -159,7 +167,7 @@ function planItem(
     if (to === null) return "no-verifier";
     const slug = item.ref.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
     const path = join(paths.projectBriefsDir(item.project), `landing-verify-${slug}-${sha9}.md`);
-    const title = `Verify ${item.ref}@${sha9} for ${project.branch}`.slice(0, DELEGATION_TITLE_MAX);
+    const title = verifyTitle(item, project);
     return {
         kind: "verify",
         key: item.key,
@@ -246,6 +254,9 @@ export async function runLanding(
             report.notes.push(`${name}: open PRs not read (${open}); its branches count as having none`);
     }
     let budget = settings.actionsPerRun;
+    const lists = taskLists(self);
+    /** Local work handed to the rail, named this run: once per tip. */
+    const handed: string[] = [];
     const run = async (plan: Plan): Promise<boolean> => {
         if (!act) {
             report.actions.push(`would ${plan.line}`);
@@ -265,6 +276,16 @@ export async function runLanding(
         if (item.status === "missing") continue;
         if (at.getTime() - Date.parse(item.since) < settings.graceHours * HOUR_MS) continue;
         const project = projects.get(item.project);
+        // A verify this guard delegated for this tip that is over: a pass is offered below, anything else is settled.
+        const asked = state.acted[`verify|${item.key}`];
+        if (project !== undefined && item.verified === null && asked?.sha === item.sha) {
+            const back = verifyBack(lists(asked.to), asked.to, self, verifyTitle(item, project));
+            if (back !== null && back.passed !== null) item.verified = { by: back.id, evidence: back.passed };
+            else if (back !== null) {
+                Object.assign(item, { status: "verify-returned", to: back.id, actedAt: back.at });
+                continue;
+            }
+        }
         const plan = planItem(
             item,
             project,
@@ -288,16 +309,28 @@ export async function runLanding(
     }
     for (const [machine, mine] of landing) {
         for (const work of mine.local) {
+            const aged = at.getTime() - Date.parse(work.oldestAt) >= settings.localOnlyHours * HOUR_MS;
+            const rail = projects.get(work.project)?.rail ?? null;
+            const handoff = rail === null || rail === machine ? null : railHandoff(lists(machine), rail, work.tip);
             const local: LocalItem = {
                 machine,
                 ...work,
                 sha: work.tip,
-                flagged: at.getTime() - Date.parse(work.oldestAt) >= settings.localOnlyHours * HOUR_MS,
+                flagged: aged && handoff === null,
                 toldAt: null,
+                rail: handoff,
             };
             report.local.push(local);
-            if (!local.flagged) continue;
             const key = `${machine} ${work.project} ${work.branch ?? work.path}`;
+            if (handoff !== null && aged) {
+                const prior = state.acted[`rail|${key}`];
+                if (prior?.sha === work.tip) local.toldAt = prior.at;
+                else {
+                    handed.push(railLine(local, handoff));
+                    if (act) state.acted[`rail|${key}`] = { sha: work.tip, at: at.toISOString(), to: handoff.id };
+                }
+            }
+            if (!local.flagged) continue;
             const prior = state.acted[`tell|${key}`];
             if (prior?.sha === work.tip) local.toldAt = prior.at;
             else if (budget > 0) {
@@ -331,7 +364,8 @@ export async function runLanding(
         const from = item.actedAt ?? (item.status === "grace" ? null : item.since);
         return from !== null && at.getTime() - Date.parse(from) >= settings.stuckHours * HOUR_MS;
     };
-    const named = items.filter((item) => item.status !== "retired" && item.status !== "pr-open" && stuck(item));
+    const settled: readonly LandingStatus[] = ["retired", "pr-open", "verify-returned"];
+    const named = items.filter((item) => !settled.includes(item.status) && stuck(item));
     // What only that machine holds and no other machine can see: its local-only commits, uncommitted files and parked
     // files (its pushed branches are read from origin by the rail or this machine).
     const held = (machine: string): string[] => [
@@ -350,6 +384,7 @@ export async function runLanding(
     report.lines = [
         ...named.map((item) => itemLine(item, projects.get(item.project), at)),
         ...report.local.filter((item) => item.flagged).map((item) => localLine(item, at)),
+        ...handed,
         ...report.dirty.filter((entry) => entry.flagged).map((entry) => dirtyLine(entry, at)),
         ...report.files.map(fileLine),
         ...report.blind.map((entry) => blindLine(entry, at)),

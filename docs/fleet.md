@@ -971,11 +971,18 @@ done:
   branch or tip, or the task that made it) is offered to the rail with `bin/toli talk <rail> "landing offer: <project>
 <branch> <sha> verify PASS by <machine>: <evidence> ..."`.
 - Without one, a verify goes to a machine other than its owner (`bin/toli delegate <machine> ... --verify`, the brief
-  in `data/projects/<p>/briefs/landing-verify-*.md`), which records its verdict with `task done --note "verified: ..."`.
+  in `data/projects/<p>/briefs/landing-verify-*.md`), which records its verdict with `task done --note "verified: ..."`
+  or `--note "verify GAPS ..."`. Once that task is done or dropped in the verifier's task list as last copied here
+  (`state/fleet-tasks/<machine>.json`, refreshed by `bin/toli task list --fleet`), a pass is offered as above and
+  anything else (gaps, no verdict, a drop) settles the tip: it is no longer named (`verify-returned` in `--json`).
 - A PR-only project's branch with no open PR gets a PR-needed line to the rail (else the owner) instead: never an
   offer, never a merge.
 - Local-only commits older than `oversight.localOnlyHours` (default 2) are told to their machine; uncommitted files in a
   worktree with no such commits are named once the newest change is that old (never told: the files may be in use).
+  Local-only commits handed to the project's rail are not chased: when an open task of their machine (its backlog, or
+  its task list as last copied here) names the tip in a note and works through a delegation (`delegate --for`, or a
+  slice) to a task on the rail that is not done, dropped or handed back, they are named once, and not again for that
+  tip: `landing: <project> <branch>@<sha> owner <machine> with rail <rail> since <date> (<rail>/T<n>)`.
 
 Offered or asked work still not landed `oversight.landingStuckHours` (default 12) later is named in the check and the
 hourly update, one line each, until it lands or is retired with `bin/toli task done <task> --note "retired: <branch or

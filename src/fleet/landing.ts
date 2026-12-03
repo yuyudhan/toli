@@ -70,6 +70,7 @@ export type LandingStatus =
     | "offered"
     | "verify"
     | "verify-delegated"
+    | "verify-returned"
     | "pr-needed"
     | "pr-asked"
     | "pr-open"
@@ -114,6 +115,8 @@ export type LocalItem = {
     dirty: number;
     flagged: boolean;
     toldAt: string | null;
+    /** Handed to the project's rail (an open delegation of a task naming the tip): its fleet id there, and since when. */
+    rail: { id: string; since: string } | null;
 };
 
 export type LandingReport = {

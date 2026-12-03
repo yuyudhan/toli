@@ -31,7 +31,7 @@ const PATCH = /\.(patch|diff|mbox)$/;
 /** A sha-like token in a task note, or a branch-like one (a word with a `/`). */
 const NOTE_REF = /\b[0-9a-f]{7,40}\b|[A-Za-z0-9._-]+\/[A-Za-z0-9._/-]+/g;
 /** A note that records a verify pass: `verified: ...` (docs/verify-brief-template.md) or a `PASS` verdict. */
-const VERIFIED = /^(?:[\w.-]+\/T\d+: )?(?:verified\b|.*\bPASS\b)/;
+export const VERIFIED = /^(?:[\w.-]+\/T\d+: )?(?:verified\b|.*\bPASS\b)/;
 const RETIRED = /^retired:/i;
 
 /** A done or dropped task's recorded work, judged against its project's integration branch. */

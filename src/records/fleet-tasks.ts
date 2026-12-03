@@ -42,6 +42,11 @@ function cached(machine: string): { fetchedAt: string; tasks: Task[] } | null {
     return readJson<{ fetchedAt: string; tasks: Task[] } | null>(path, null);
 }
 
+/** `machine`'s tasks as this machine last copied them (`task list --fleet`); none when never copied. */
+export function cachedTasks(machine: string): Task[] {
+    return cached(machine)?.tasks ?? [];
+}
+
 /** Keep `copy` as the machine's cached list unless the cached one was taken later (rule 3, newest copy wins). */
 export function storeCopy(machine: string, fetchedAt: string, tasks: Task[]): boolean {
     return withLock(paths.lock(`fleet-tasks-${machine}`), () => {

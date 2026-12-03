@@ -33,6 +33,7 @@ export function itemLine(item: LandingItem, project: LandingProject | undefined,
     const did: Partial<Record<LandingStatus, string>> = {
         offered: `offered${age}`,
         "verify-delegated": `verify delegated to ${item.to ?? "?"}${age}`,
+        "verify-returned": `verify came back from ${item.to ?? "?"}${age} without a pass`,
         "pr-asked": `PR asked of ${item.to ?? "?"}${age}`,
         "no-rail": "not offered: no rail for the project",
         "no-verifier": "not verified: no other machine can verify it",
@@ -50,6 +51,12 @@ export function localLine(item: LocalItem, at: Date): string {
     const dirty = item.dirty > 0 ? `, ${plural(item.dirty, "uncommitted file")}` : "";
     const age = waited(at.getTime() - Date.parse(item.oldestAt));
     return `landing: ${item.project} ${item.branch ?? "(detached)"}@${item.sha.slice(0, 9)} owner ${item.machine} local-only in ${shortPath(item.path)}: ${plural(item.commits, "commit")}, oldest ${age} old${dirty}`;
+}
+
+/** `landing: <project> <branch>@<sha> owner <box> with rail <box> since <date> (<rail task>)`: named once. */
+export function railLine(item: LocalItem, rail: { id: string; since: string }): string {
+    const box = rail.id.slice(0, rail.id.indexOf("/"));
+    return `landing: ${item.project} ${item.branch ?? "(detached)"}@${item.sha.slice(0, 9)} owner ${item.machine} with rail ${box} since ${rail.since.slice(0, 10)} (${rail.id})`;
 }
 
 /** `landing: <project> uncommitted in <path> owner <box>: <n> files, last changed <age> ago`. */
