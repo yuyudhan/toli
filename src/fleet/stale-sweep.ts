@@ -12,9 +12,10 @@
 // rewriting it, so a held target's warm cache has hours-old mtimes. Where atime cannot tell use within the stale age
 // (Linux relatime), a trim waits for the age it can (a day); where it never can (noatime, macOS), it takes nothing
 // outside `incremental`.
+// A target a live build holds is swept by live-sweep.ts instead, of what that build cannot be using (T1041).
 import { type Dirent, lstatSync, readdirSync, rmSync, type Stats } from "node:fs";
 import { basename, join } from "node:path";
-import { loadMachine, type Machine } from "../core/config.ts";
+import { loadMachine } from "../core/config.ts";
 import { out, warn } from "../core/util.ts";
 import { CARGO_LOCKS, LOCK_DEPTH, whileIdle } from "./cargo-lock.ts";
 import {
@@ -28,7 +29,7 @@ import {
     softHold,
     within,
 } from "./disk-scan.ts";
-import { DiskLog, describe, diskPause, GIB, gb, pauseHold } from "./disk-state.ts";
+import { DiskLog, describe, diskPause, GIB, gb } from "./disk-state.ts";
 import { DEFAULT_DISK_SWEEP_STALE_MINUTES, diskSweepStaleMinutes } from "./resources.ts";
 import { cutoffOf, type SweepScope, sweepAge, timeSource } from "./sweep-age.ts";
 import { LIVE_PROBES, type UseProbes } from "./target-use.ts";
@@ -71,7 +72,7 @@ export function artifactRoots(target: string): string[] {
  * dir) when nothing in it was used at or after `cutoffMs` and it holds no cargo lock; null otherwise. Folders count by
  * their mtime only: listing them (this walk included) moves their atime.
  */
-function staleBytes(path: string, atime: boolean, cutoffMs: number): number | null {
+export function staleBytes(path: string, atime: boolean, cutoffMs: number): number | null {
     let stat: Stats;
     try {
         stat = lstatSync(path);
@@ -102,12 +103,12 @@ export type SweepResult = {
     artifacts: number;
     /** Bytes they free. */
     bytes: number;
-    /** How last use was read, e.g. `by mtime: noatime mount`. */
+    /** How last use was read, e.g. `by mtime: noatime mount`; for `live`, the whole rule it swept by. */
     by: string;
     /** The age in minutes past which an entry outside `incremental` was stale; null: none was (sweepAge). */
     minutes: number | null;
-    /** What the sweep took. */
-    scope: SweepScope;
+    /** What the sweep took: `live`, what a live build holding the target cannot be using (sweepUnderLiveBuild). */
+    scope: SweepScope | "live";
     /** Stale entries that could not be deleted, with the error. */
     failed: string[];
     /** Why the target was left whole (a build holds a lock, a process uses it), if it was. */
@@ -131,7 +132,20 @@ export function sweepStaleArtifacts(
 ): SweepResult {
     const age = sweepAge(scope, staleMinutes, (minutes) => timeSource(target, minutes));
     const result: SweepResult = { artifacts: 0, bytes: 0, by: age.why, minutes: age.minutes, scope, failed: [] };
-    const outcome = whileIdle(target, () => deleteStale(target, age.atime, dryRun, result, probes), probes, holdOff);
+    // Only ever run under cargo's locks.
+    const outcome = whileIdle(
+        target,
+        () =>
+            deleteEntries(
+                target,
+                staleEntries(target, age.atime, cutoffOf(age.minutes), scope),
+                dryRun,
+                result,
+                probes,
+            ),
+        probes,
+        holdOff,
+    );
     if (!outcome.ran) result.kept = outcome.reason;
     return result;
 }
@@ -167,51 +181,19 @@ function staleEntries(
  * Whether the target holds an artifact a sweep of `scope` would take now, read without cargo's locks or any process
  * probe, so the keeper looks for use (locks, processes, container mounts) only in a target with something to sweep.
  */
-function hasStaleArtifacts(target: string, staleMinutes: number, scope: SweepScope): boolean {
+export function hasStaleArtifacts(target: string, staleMinutes: number, scope: SweepScope): boolean {
     const age = sweepAge(scope, staleMinutes, (minutes) => timeSource(target, minutes));
     return staleEntries(target, age.atime, cutoffOf(age.minutes), scope).length > 0;
 }
 
-/** What the keeper's step-1 sweep reports into: its dry run, container mounts, simulated GB, log and lines. */
-export type KeeperSweepHooks = {
-    dryRun: boolean;
-    mounted: (path: string) => boolean;
-    simulate: (gb: number) => void;
-    opened: () => void;
-    say: (line: string) => void;
-};
-
-/**
- * The keeper's sweep of one target (src/fleet/disk.ts step 1), at the machine's `capacity.diskSweepStaleMinutes` (the
- * default, said once, when that is invalid): `stale` before any whole target goes, `trim` for a held checkout's target
- * between its builds. Only a target with something to sweep is checked for use (a container mount, cargo's locks,
- * processes); one in use stays whole, silent for `stale` since its wipe says why, said for `trim`, which no wipe
- * follows. Honours state/disk-keep.pause under the locks.
- */
-export function keeperSweep(
-    machine: Machine,
-    hooks: KeeperSweepHooks,
-): (target: string, step: string, scope?: SweepScope) => void {
-    let minutes = DEFAULT_DISK_SWEEP_STALE_MINUTES;
-    try {
-        minutes = diskSweepStaleMinutes(machine);
-    } catch (error) {
-        hooks.say(`${describe(error)}: sweeping what was unused for the default ${minutes} min`);
-    }
-    return (target, step, scope = "stale") => {
-        if (!hasStaleArtifacts(target, minutes, scope) || hooks.mounted(target)) return;
-        const swept = sweepStaleArtifacts(target, minutes, hooks.dryRun, LIVE_PROBES, pauseHold, scope);
-        if (swept.kept !== undefined && scope === "stale") return;
-        if (swept.kept === undefined && swept.artifacts === 0 && swept.failed.length === 0) return;
-        if (hooks.dryRun) hooks.simulate(swept.bytes / GIB);
-        else if (swept.artifacts > 0) hooks.opened();
-        hooks.say(`${sweepLine(target, swept, hooks.dryRun)} (${step})`);
-    };
-}
-
-/** The sweep itself, counted into `result`; only ever run under cargo's locks. */
-function deleteStale(target: string, atime: boolean, dryRun: boolean, result: SweepResult, probes: UseProbes): void {
-    const stale = staleEntries(target, atime, cutoffOf(result.minutes), result.scope);
+/** Delete each of `stale` that no process holds open, runs or maps, counted into `result`; `dryRun` only counts. */
+function deleteEntries(
+    target: string,
+    stale: readonly { path: string; bytes: number }[],
+    dryRun: boolean,
+    result: SweepResult,
+    probes: UseProbes,
+): void {
     if (stale.length === 0) return;
     const held = heldOpenBelow(target, Number.POSITIVE_INFINITY, probes.openFiles).map((file) => file.path);
     for (const entry of stale) {
@@ -233,18 +215,22 @@ function deleteStale(target: string, atime: boolean, dryRun: boolean, result: Sw
 export function sweepLine(target: string, swept: SweepResult, dryRun: boolean): string {
     if (swept.kept !== undefined) return `kept ${target}: in use (${swept.kept})`;
     const trim = swept.scope === "trim";
+    const live = swept.scope === "live";
     const age =
         swept.minutes === null
             ? `incremental only, ${swept.by}`
-            : `unused for ${swept.minutes} min${trim ? ", or incremental" : ""}, ${swept.by}`;
+            : live
+              ? swept.by
+              : `unused for ${swept.minutes} min${trim ? ", or incremental" : ""}, ${swept.by}`;
     const failed =
         swept.failed.length === 0 ? "" : `; ${swept.failed.length} could not be deleted, e.g. ${swept.failed[0]}`;
-    if (swept.artifacts === 0) return `swept ${target}: no artifacts ${age}${failed}`;
+    const under = live ? " under a live build" : "";
+    if (swept.artifacts === 0) return `swept ${target}${under}: no artifacts ${age}${failed}`;
     const freed = `${gb(swept.bytes / GIB)} (${swept.bytes} bytes)`;
     const what = trim ? "stale or incremental artifacts" : "stale artifacts";
     return dryRun
-        ? `would sweep ${swept.artifacts} ${what} from ${target} (${age}), freeing ${freed}`
-        : `swept ${swept.artifacts} ${what} from ${target} (${age}), freed ${freed}${failed}`;
+        ? `would sweep ${swept.artifacts} ${what} from ${target}${under} (${age}), freeing ${freed}`
+        : `swept ${swept.artifacts} ${what} from ${target}${under} (${age}), freed ${freed}${failed}`;
 }
 
 /**

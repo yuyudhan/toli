@@ -27,6 +27,8 @@ export type CapacityConfig = {
      * sweep before any whole target goes, and its fallback sweep (src/fleet/stale-sweep.ts; default 180).
      */
     diskSweepStaleMinutes?: number;
+    /** Minutes unused before the keeper sweeps an artifact from a target a live build holds (live-sweep.ts; 1440). */
+    diskLiveSweepMinutes?: number;
     /**
      * Cap (GB) the disk keeper trims sccache's local cache to while free disk is under its floor, when that is under
      * sccache's own cap (src/fleet/disk-caches.ts; default 10).

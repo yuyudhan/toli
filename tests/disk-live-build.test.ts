@@ -65,7 +65,7 @@ describe("a live build's target", () => {
         const target = join(backend, "target");
         mkdirSync(target, { recursive: true });
         const cargo = (cwd: string | null, targetDir: string | null = null): LiveBuild[] => [
-            { label: "cargo (pid 7)", cwd, targetDir, args: [] },
+            { label: "cargo (pid 7)", pid: 7, cwd, targetDir, args: [] },
         ];
         expect(liveBuildUse(target, cargo(join(backend, "src")))).toBe(
             `cargo (pid 7) builds in ${join(backend, "src")}`,
@@ -94,7 +94,7 @@ describe("a live build's target", () => {
         mkdirSync(target, { recursive: true });
         writeFileSync(join(tree, ".git"), "gitdir: /elsewhere\n");
         const slot = (cwd: string): LiveBuild[] => [
-            { label: "heavy-build slot 1 (pid 7)", cwd, targetDir: null, args: [] },
+            { label: "heavy-build slot 1 (pid 7)", pid: 7, cwd, targetDir: null, args: [] },
         ];
         expect(liveBuildUse(target, slot(root))).toBeNull();
         expect(liveBuildUse(target, slot(join(root, "projects")))).toBeNull();

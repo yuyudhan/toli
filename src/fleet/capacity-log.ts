@@ -27,6 +27,7 @@ const SETTABLE: Record<string, (value: string) => unknown> = {
     diskKeepGB: positiveNumber,
     diskKeep: yesNo,
     diskSweepStaleMinutes: wholeNumber,
+    diskLiveSweepMinutes: wholeNumber,
     cargoJobs: wholeNumber,
     buildSlots: wholeNumber,
     buildMemoryMax: wholeNumber,

@@ -10,7 +10,7 @@
 //      if free disk is still under the floor (no running jawan or live subagent in it, no process working there, no
 //      live build compiling into it: a cargo or rustc, a held heavy-build slot or a running gate, live-builds.ts); a
 //      held clone's target (disk-scan.ts softHold) is not deleted over the emergency level, but under it after step 5;
-//      still under the floor after 2, each held checkout's target is trimmed (stale-sweep.ts `trim`, T3133);
+//      still under the floor after 2, held targets are trimmed (T3133), others a live build holds swept (live-sweep.ts);
 //   2. `node_modules/` and `dist/` of those idle checkouts, except a project main clone's `node_modules/` (builds run
 //      there between jobs and cannot reinstall dependencies themselves; cargo rebuilds a wiped `target/` on its own).
 //      One deleted within 6 h that grew back to under 2 GB stays over the emergency level (T2122, disk-regrown.ts);
@@ -73,11 +73,11 @@ import {
 import { pruneDocker } from "./docker-prune.ts";
 import { freeIdleVolumes, sayTargetVolumes, sizesOnce, type TargetVolumeReport } from "./docker-targets.ts";
 import { hostDocker } from "./docker-volumes.ts";
+import { HELD_TRIM_STEP, keeperSweep } from "./keeper-sweep.ts";
 import { targetsInUse } from "./live-builds.ts";
 import { freeRunWorktrees } from "./no-mistakes-runs.ts";
 import { removeTree } from "./remove-tree.ts";
 import { diskEmergencyGB, measureDisk, measureVolume } from "./resources.ts";
-import { keeperSweep } from "./stale-sweep.ts";
 
 export type KeepOptions = {
     /** Overrides the floor (capacity.diskKeepGB, capped at 15% of the disk); not capped itself. */
@@ -335,9 +335,9 @@ export function keepDisk(options: KeepOptions = {}): KeepReport {
             if (open.length > 0) return `open files, e.g. ${open.join(", ")}`;
             return dry ? null : removeTree(dir.path);
         });
-        // 1, still under the floor: held checkouts' targets lose stale and incremental output between builds (T3133).
-        for (const dir of dirs.filter((held) => held.kind === "target" && holdOf(held, sweepHolders, false) !== null))
-            if (!enough()) sweep(dir.path, "step 1: trim of a held checkout's target between its builds", "trim");
+        // 1, still under the floor: held targets trimmed between builds (T3133), others a live build holds swept (T1041).
+        for (const dir of dirs.filter((held) => held.kind === "target"))
+            if (!enough()) sweep(dir.path, HELD_TRIM_STEP, holdOf(dir, sweepHolders, false) === null ? "live" : "trim");
         // 3 and 4: machine-wide caches.
         if (!enough()) {
             const freeNow = free();

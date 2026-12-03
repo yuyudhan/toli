@@ -72,20 +72,48 @@ function mounts(): Mount[] | null {
     return found;
 }
 
-/** How use is read for artifacts under `target`: from the options of the mount holding it. */
-export function timeSource(target: string, staleMinutes: number): AtimeVerdict {
+/** The options of the mount holding `target`, or why they cannot be read. */
+function optionsOf(target: string): { options: string[] } | { unreadable: string } {
     let real: string;
     try {
         real = realpathSync(target);
     } catch {
-        return { atime: false, why: "by mtime: target unreadable" };
+        return { unreadable: "target unreadable" };
     }
     let best: Mount | null = null;
     for (const mount of mounts() ?? []) {
         if (within(real, mount.point) && (best === null || mount.point.length > best.point.length)) best = mount;
     }
-    if (best === null) return { atime: false, why: "by mtime: mount options unreadable" };
-    return atimeVerdict(platform(), best.options, staleMinutes);
+    return best === null ? { unreadable: "mount options unreadable" } : { options: best.options };
+}
+
+/** How use is read for artifacts under `target`: from the options of the mount holding it. */
+export function timeSource(target: string, staleMinutes: number): AtimeVerdict {
+    const found = optionsOf(target);
+    if ("unreadable" in found) return { atime: false, why: `by mtime: ${found.unreadable}` };
+    return atimeVerdict(platform(), found.options, staleMinutes);
+}
+
+/**
+ * How far a file's atime may lag behind its last read on a mount with `options`, in minutes, and why; `minutes` null:
+ * atime never tells a read (noatime, macOS without strictatime). Linux `relatime` refreshes it only when it is older
+ * than the mtime or a day old, so a read within a day of the last recorded one may leave it unchanged.
+ */
+export function atimeLagOf(os: string, options: readonly string[]): { minutes: number | null; why: string } {
+    if (options.includes("noatime")) return { minutes: null, why: "atime cannot tell use (noatime mount)" };
+    if (os === "darwin")
+        return options.includes("strictatime")
+            ? { minutes: 0, why: "by atime: strictatime mount" }
+            : { minutes: null, why: "atime cannot tell use (macOS updates atime lazily without strictatime)" };
+    if (options.includes("relatime")) return { minutes: RELATIME_MINUTES, why: "by atime: relatime mount" };
+    return { minutes: 0, why: "by atime: updated on every read" };
+}
+
+/** atimeLagOf for the mount holding `target`; null minutes when its options cannot be read. */
+export function atimeLag(target: string): { minutes: number | null; why: string } {
+    const found = optionsOf(target);
+    if ("unreadable" in found) return { minutes: null, why: `atime cannot tell use (${found.unreadable})` };
+    return atimeLagOf(platform(), found.options);
 }
 
 /**
