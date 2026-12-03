@@ -35,12 +35,11 @@ import {
     writeOmpBrokerDropIn,
 } from "./os-scheduler.ts";
 import { TICK_DEADLINE_MINUTES } from "./tick-deadline.ts";
+import { runningTick, runningTickText, TICK_UNIT } from "./tick-unit.ts";
 import { TICK_NO_ENV_FILE_WARNING, unitLacksNoEnvFile } from "./unit-flag.ts";
 
 export const LABEL = "com.toli.tick";
 export const CRON_TAG = "# toli tick";
-/** The tick's systemd user units: `toli-tick.service` run by `toli-tick.timer`. */
-const TICK_UNIT = "toli-tick";
 /** How long past the tick's own deadline systemd waits before it stops the tick: time to stop its job runs and log. */
 const TICK_UNIT_MARGIN_MINUTES = 5;
 
@@ -174,6 +173,9 @@ function install(): void {
         if (broker) out(`wrote ${broker}: the tick's omp uses this shell's OMP_AUTH_BROKER_URL`);
         const tokenMissing = ompBrokerTokenMissing();
         if (tokenMissing) warn(tokenMissing);
+        // Restarting the timer leaves a tick still running in the service alone, hung or not: say so, and how to end it.
+        const running = runningTick();
+        if (running !== null) warn(runningTickText(running));
         dropCronTick();
         return;
     }

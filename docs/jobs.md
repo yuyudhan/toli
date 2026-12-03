@@ -82,7 +82,12 @@ scheduler stopped starting it. On macOS, when launchd's `com.toli.tick` last exi
 protection and the fix (Full Disk Access for bun, or a checkout outside Desktop, Documents, Downloads and iCloud
 Drive, then `bin/toli schedule install`). Installed with none recorded yet is a warning; no tick installed, no
 check. The end of `bin/toli upgrade` and `bin/toli setup status` print it as a warning, beside the lead service's
-check (docs/sardars.md).
+check (docs/sardars.md). On systemd a stale tick may still be running in `toli-tick.service` (`activating`: a oneshot
+service stays so until its tick exits, and its timer starts no other tick meanwhile). Doctor then names that tick's
+pid and start time instead: if `logs/tick.log` shows it waits on no job run, it is hung, and
+`systemctl --user stop toli-tick.service` ends it; the timer starts a fresh tick within a minute.
+`bin/toli schedule install` restarts only the timer and leaves such a tick running, so it prints the same when it finds
+one.
 
 A machine that was asleep through a scheduled minute runs the job once to catch up, not once per missed window. A
 claimed job is never run twice, and a run still marked running after 3 hours is recorded as failed so the schedule
@@ -115,9 +120,16 @@ captured output (stdout and stderr) after it. The status is `ok` when a line of 
 verdicts the job's prompt asks its result's first line for (the capitalised start of each quoted template after
 "first line", such as `TAGGED` in `the first line is 'TAGGED <tag> at <UTC>'`), and `unfinished` when it states
 none, or printed nothing; a job whose prompt names no such verdict takes any non-empty message as `ok`. An
-unfinished run keeps its omp session for the resume command, like a failed one. The wake marks the result
-`[needs you]` only for what the message itself asks of you; `Nothing needs your decision.` and `Needs <you>:
-nothing.` (bold or not) say the opposite and are not marked.
+unfinished run keeps its omp session for the resume command, like a failed one.
+
+A result's `Needs <you>:` (or `Needs you:`, `Decision needed:`) line opens with what is new for you, the item
+first. When nothing new needs you, it opens with `none`, `nothing`, `unchanged`, `not repeated`, `n/a` or a bare
+`no`, and context may follow (`Needs <you>: none. FYI: ...`, `Needs <you>: nothing new (see bin/toli needs)`,
+`Needs <you>: unchanged items in the needs queue`); the wake does not mark such a result `[needs you]`. A line that
+opens with anything else (`Needs <you>: power-cycle <box>`, `Needs <you>: no rush, but approve ...`) marks it, as does
+an explicit ask anywhere in the result (`Please approve`, `Should I ...?`). The headless run's rules tell every job
+this. The same line in a worker's result forwarded to the coordinator's inbox is read as any inbox item is
+([sardars.md](sardars.md#hide-sardar-chatter)).
 
 A run that found nothing to do and changed nothing (an idle tick of a frequent job) finishes with
 `bin/toli job finish <name> <runId> --quiet`. The result is written and the run counts as usual (last run, last

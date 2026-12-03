@@ -43,7 +43,9 @@ type Outgoing = {
 /**
  * The certificate a host serves, read before any pin (Bun's fetch cannot hand it over). The deadline is a timer of
  * its own: Bun's socket `timeout` never fires while a connect to an address nobody answers (127.0.0.2 on macOS, a
- * dropped VPN peer) is still pending, so the read would hang.
+ * dropped VPN peer) is still pending, so the read would hang. The socket is destroyed, never just ended: `end()` only
+ * half-closes it, and to a host that never closes its side (a firewall that drops the reset) it sat in FIN-WAIT-2 and
+ * kept the process alive for good; the tick's address refresh reads hellos this way, and the tick never exited (T703).
  */
 export async function serverCertificate(host: string, port: number, timeoutMs = CONNECT_MS): Promise<string> {
     const { promise, resolve, reject } = Promise.withResolvers<string>();
@@ -54,11 +56,14 @@ export async function serverCertificate(host: string, port: number, timeoutMs = 
     }, timeoutMs);
     socket.once("secureConnect", () => {
         const raw = socket.getPeerCertificate(true).raw;
-        socket.end();
+        socket.destroy();
         if (raw === undefined) reject(new ToliError(`${hostPort(host, port)} sent no certificate`));
         else resolve(certPem(raw));
     });
-    socket.once("error", (error) => reject(new ToliError(`${hostPort(host, port)}: ${error.message}`)));
+    socket.once("error", (error) => {
+        socket.destroy();
+        reject(new ToliError(`${hostPort(host, port)}: ${error.message}`));
+    });
     try {
         return await promise;
     } finally {

@@ -3,7 +3,7 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
-import { platform, run, ToliError, writeTextAtomic } from "../core/util.ts";
+import { platform, type RunResult, run, ToliError, writeTextAtomic } from "../core/util.ts";
 
 /** `TOLI_DRY_RUN=1`: print what would be written and run, touching nothing. */
 export function dryRun(): boolean {
@@ -32,6 +32,43 @@ export function systemdUserDir(): string {
 
 export function systemctl(...args: string[]): string[] {
     return ["systemctl", "--user", ...args];
+}
+
+/** Runs one probe command; `run` outside tests, which feed systemctl and launchctl output instead. */
+export type Runner = (cmd: string[]) => RunResult;
+
+/**
+ * A systemd unit's state, from `systemctl --user show --property=...`: active and sub state, result and main exit
+ * status, and its main process and when that started (`ExecMainStartTimestamp`), each null when not asked or not set.
+ */
+export type SystemdUnit = {
+    activeState: string | null;
+    subState: string | null;
+    result: string | null;
+    execMainStatus: number | null;
+    mainPid: number | null;
+    startedAt: string | null;
+};
+
+export function parseSystemctlShow(text: string): SystemdUnit {
+    const prop = (key: string): string | null => {
+        const value = new RegExp(`^${key}=(.*)$`, "m").exec(text)?.[1]?.trim();
+        return value === undefined || value === "" ? null : value;
+    };
+    const number = (key: string): number | null => {
+        const value = prop(key);
+        return value === null || !/^-?\d+$/.test(value) ? null : Number(value);
+    };
+    const pid = number("MainPID");
+    return {
+        activeState: prop("ActiveState"),
+        subState: prop("SubState"),
+        result: prop("Result"),
+        execMainStatus: number("ExecMainStatus"),
+        // systemd says MainPID=0 when the unit has no main process.
+        mainPid: pid === null || pid === 0 ? null : pid,
+        startedAt: prop("ExecMainStartTimestamp"),
+    };
 }
 
 /** Quote one word for a systemd unit file (its own syntax: double quotes, and % and $ doubled). */

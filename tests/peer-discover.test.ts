@@ -1,8 +1,10 @@
 // Discovery (docs/peers.md "Finding peers"): candidates from `netbird status --json`, `tailscale status --json` and a
 // small subnet, each asked for its hello; the scan prints what answered and never pairs or writes config/peers.json.
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import type { Socket } from "node:net";
 import { join } from "node:path";
+import { createServer } from "node:tls";
 import { netbirdCandidates, subnetCandidates, tailscaleCandidates } from "../src/peer/discover.ts";
 import { peerBox } from "./peer-fixture.ts";
 import { type Listening, serve } from "./peer-serve-fixture.ts";
@@ -81,4 +83,41 @@ describe("peer discovery", () => {
         ]);
         expect(existsSync(join(scanner.box.root, "config", "peers.json"))).toBe(false);
     });
+
+    test("scan exits once done, even when a host it read never closes its side of the connection", async () => {
+        // The host completes the TLS handshake with a real listener's certificate, then never answers and never closes:
+        // a firewall that drops the reset. Reading its certificate only half-closed the socket, which sat in FIN-WAIT-2
+        // and kept the process alive for good; the tick's address refresh reads hellos this way and never exited (T703).
+        const scanner = peerBox("alpha");
+        const target = peerBox("beta");
+        const key = readFileSync(join(target.box.root, "config", "peer", "tls.key"), "utf8");
+        const held: Socket[] = [];
+        const host = createServer({ cert: target.cert, key, allowHalfOpen: true }, (socket) => {
+            socket.on("error", () => undefined);
+            socket.resume();
+            held.push(socket);
+        });
+        const { promise: listening, resolve: listened } = Promise.withResolvers<void>();
+        host.listen(0, "127.0.0.1", listened);
+        await listening;
+        const address = host.address();
+        if (address === null || typeof address === "string") throw new Error("no host port");
+        writeFileSync(
+            join(scanner.box.stubs, "netbird"),
+            '#!/bin/sh\necho \'{"peers":{"details":[{"fqdn":"held.nb","netbirdIp":"127.0.0.1"}]}}\'\n',
+            { mode: 0o755 },
+        );
+        try {
+            // Asynchronous: the host lives in this process and must keep holding its connections meanwhile. The bound
+            // only has to separate "exits" (a second's hello timeout plus a bun start) from "never exits".
+            const result = await scanner.box.toliAsync(
+                ["peer", "scan", "--netbird", "--port", String(address.port), "--json"],
+                { timeoutMs: 30_000 },
+            );
+            expect(result).toEqual({ code: 0, stdout: "[]\n", stderr: "" });
+        } finally {
+            for (const socket of held) socket.destroy();
+            host.close();
+        }
+    }, 60_000);
 });

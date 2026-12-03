@@ -70,6 +70,7 @@ export function removeTempDirs(): void {
 }
 
 export type ToliRun = { code: number; stdout: string; stderr: string };
+type ToliOptions = { stdin?: string; now?: string; env?: Record<string, string>; timeoutMs?: number; cwd?: string };
 
 export type Sandbox = {
     root: string;
@@ -78,12 +79,9 @@ export type Sandbox = {
      * `timeoutMs`: kill it past that long (a command that may hang), leaving code 1 when it had to be killed. `cwd`:
      * where bin/toli starts (default: the sandbox root).
      */
-    toli(
-        args: string[],
-        options?: { stdin?: string; now?: string; env?: Record<string, string>; timeoutMs?: number; cwd?: string },
-    ): ToliRun;
-    /** `toli` without blocking, so several can run at once (overlapping ticks). */
-    toliAsync(args: string[], options?: { now?: string; env?: Record<string, string> }): Promise<ToliRun>;
+    toli(args: string[], options?: ToliOptions): ToliRun;
+    /** `toli` without blocking, so several can run at once (overlapping ticks); `timeoutMs` kills it past that long. */
+    toliAsync(args: string[], options?: Omit<ToliOptions, "stdin" | "cwd">): Promise<ToliRun>;
     /** `toli` that must succeed; returns trimmed stdout. */
     ok(args: string[], options?: { stdin?: string; now?: string; env?: Record<string, string>; cwd?: string }): string;
     stub(name: string, script: string): void;
@@ -193,6 +191,7 @@ export function sandbox(): Sandbox {
             stdin: "ignore",
             stdout: "pipe",
             stderr: "pipe",
+            ...(options.timeoutMs === undefined ? {} : { timeout: options.timeoutMs }),
         });
         const [stdout, stderr, code] = await Promise.all([
             new Response(proc.stdout).text(),

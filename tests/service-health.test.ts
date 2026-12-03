@@ -4,13 +4,8 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { RunResult } from "../src/core/util.ts";
-import {
-    leadHealthCheck,
-    parseLaunchctlPrint,
-    parseSystemctlShow,
-    type Runner,
-    tickAgeCheck,
-} from "../src/setup/service-health.ts";
+import { parseSystemctlShow, type Runner } from "../src/jobs/os-scheduler.ts";
+import { leadHealthCheck, parseLaunchctlPrint, tickAgeCheck } from "../src/setup/service-health.ts";
 import { type Sandbox, sandbox, withCrontab } from "./helpers.ts";
 
 /** `launchctl print gui/<uid>/com.toli.lead` of a lead launchd keeps failing to start (folder protection). */
@@ -49,6 +44,10 @@ const LAUNCHCTL_RUNNING = `gui/501/com.toli.lead = {
 
 const SYSTEMCTL_FAILED = "ActiveState=failed\nSubState=failed\nResult=exit-code\nExecMainStatus=203\n";
 const SYSTEMCTL_RUNNING = "ActiveState=active\nSubState=running\nResult=success\nExecMainStatus=0\n";
+/** `systemctl --user show toli-tick.service` while one tick has run in it for hours without exiting (T703). */
+const TICK_ACTIVATING = "ActiveState=activating\nMainPID=2406043\nExecMainStartTimestamp=Thu 2026-12-03 17:22:23 IST\n";
+/** The same between ticks: the oneshot service is back to inactive, the timer starts the next one. */
+const TICK_IDLE = "ActiveState=inactive\nMainPID=0\nExecMainStartTimestamp=Thu 2026-12-03 17:22:23 IST\n";
 
 /** A runner answering every command with `result`, recording what it was asked. */
 function fake(result: Partial<RunResult>): { runner: Runner; calls: string[][] } {
@@ -69,18 +68,27 @@ describe("probe parsers", () => {
         expect(parseLaunchctlPrint("")).toEqual({ state: null, lastExit: null });
     });
 
-    test("systemctl show: active and sub state, result and main exit status", () => {
+    test("systemctl show: active and sub state, result, main exit status, main pid and when it started", () => {
         expect(parseSystemctlShow(SYSTEMCTL_FAILED)).toEqual({
             activeState: "failed",
             subState: "failed",
             result: "exit-code",
             execMainStatus: 203,
+            mainPid: null,
+            startedAt: null,
+        });
+        expect(parseSystemctlShow(TICK_ACTIVATING)).toMatchObject({
+            activeState: "activating",
+            mainPid: 2406043,
+            startedAt: "Thu 2026-12-03 17:22:23 IST",
         });
         expect(parseSystemctlShow("")).toEqual({
             activeState: null,
             subState: null,
             result: null,
             execMainStatus: null,
+            mainPid: null,
+            startedAt: null,
         });
     });
 });
@@ -182,6 +190,37 @@ describe("tickAgeCheck", () => {
         expect(stale?.level).toBe("fail");
         expect(stale?.detail).toContain("last exit code 126");
         expect(stale?.detail).toContain("Full Disk Access");
+    });
+
+    test("systemd: a stale tick still running in its service names that tick and the command that ends it", () => {
+        const systemd = { scheduler: "systemd" as const, installed: true };
+        const { runner, calls } = fake({ stdout: TICK_ACTIVATING });
+        const stuck = tickAgeCheck(systemd, "2026-03-04T05:30:00.000Z", at, 10, runner);
+        expect(calls).toEqual([
+            [
+                "systemctl",
+                "--user",
+                "show",
+                "toli-tick.service",
+                "--property=ActiveState,MainPID,ExecMainStartTimestamp",
+            ],
+        ]);
+        expect(stuck?.level).toBe("fail");
+        expect(stuck?.detail).toBe(
+            "last tick 2026-03-04T05:30:00.000Z, 270 min ago (over tick.staleMinutes 10): toli-tick.service is still " +
+                "running the tick it started at Thu 2026-12-03 17:22:23 IST, pid 2406043, and its timer starts no other " +
+                "tick until that one exits: if logs/tick.log shows it waits on no job run, it is hung, and systemctl " +
+                "--user stop toli-tick.service ends it (the timer starts a fresh tick within a minute)",
+        );
+        // No tick running in the service: the scheduler itself stopped, and reinstalling is the fix.
+        const idle = tickAgeCheck(systemd, "2026-03-04T05:30:00.000Z", at, 10, fake({ stdout: TICK_IDLE }).runner);
+        expect(idle?.detail).toContain(
+            "the scheduler stopped starting it; see logs/tick.log, then run bin/toli schedule install",
+        );
+        // A fresh tick probes nothing.
+        const fresh = fake({ stdout: TICK_ACTIVATING });
+        expect(tickAgeCheck(systemd, "2026-03-04T09:59:00.000Z", at, 10, fresh.runner)?.level).toBe("ok");
+        expect(fresh.calls).toEqual([]);
     });
 
     test("no tick installed: nothing to check; installed but none recorded yet: a warning", () => {

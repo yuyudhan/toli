@@ -5,15 +5,13 @@
 // probes take a runner, so tests feed them launchctl and systemctl output.
 import { machineSettings } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
-import { now, type RunResult, readJson, run, ToliError, writeJsonAtomic } from "../core/util.ts";
+import { now, readJson, run, ToliError, writeJsonAtomic } from "../core/util.ts";
 import { LEAD_LABEL, LEAD_UNIT, leadServiceStatus } from "../fleet/lead-service.ts";
 import { launchdService } from "../jobs/launchd.ts";
-import { bunPath, type Scheduler, systemctl } from "../jobs/os-scheduler.ts";
+import { bunPath, parseSystemctlShow, type Runner, type Scheduler, systemctl } from "../jobs/os-scheduler.ts";
 import { scheduleStatus, LABEL as TICK_LABEL } from "../jobs/schedule.ts";
+import { runningTick, runningTickText } from "../jobs/tick-unit.ts";
 import type { Check } from "./doctor.ts";
-
-/** Runs one probe command; `run` outside tests. */
-export type Runner = (cmd: string[]) => RunResult;
 
 const DEFAULT_TICK_STALE_MINUTES = 10;
 /** launchd's exit status for a program it could not start: on macOS, folder protection refusing it the checkout. */
@@ -28,28 +26,6 @@ export function parseLaunchctlPrint(text: string): LaunchdJob {
     // `126: Operation not permitted`, `0`, or `(never exited)` before the first exit.
     const exit = /^-?\d+/.exec(field("last exit code") ?? "")?.[0];
     return { state: field("state"), lastExit: exit === undefined ? null : Number(exit) };
-}
-
-/** A systemd unit's state, from `systemctl --user show --property=ActiveState,SubState,Result,ExecMainStatus`. */
-export type SystemdUnit = {
-    activeState: string | null;
-    subState: string | null;
-    result: string | null;
-    execMainStatus: number | null;
-};
-
-export function parseSystemctlShow(text: string): SystemdUnit {
-    const prop = (key: string): string | null => {
-        const value = new RegExp(`^${key}=(.*)$`, "m").exec(text)?.[1]?.trim();
-        return value === undefined || value === "" ? null : value;
-    };
-    const status = prop("ExecMainStatus");
-    return {
-        activeState: prop("ActiveState"),
-        subState: prop("SubState"),
-        result: prop("Result"),
-        execMainStatus: status === null || !/^-?\d+$/.test(status) ? null : Number(status),
-    };
 }
 
 /** What to do about a launchd job that last exited 126, then `reinstall` (the command that loads it again). */
@@ -147,7 +123,8 @@ export function lastTickAt(): string | null {
 /**
  * The tick's age, or null when no tick is installed. A tick last started more than `staleMinutes` before `at` (or
  * never, by an unparsable record) fails; installed with none recorded yet warns. On launchd a stale tick's job is
- * probed for exit 126 (folder protection), which the fix then names.
+ * probed for exit 126 (folder protection), which the fix then names; on systemd its service is probed for a tick still
+ * running there (`activating`), which holds the timer: the fix then names that tick and the command that ends it.
  */
 export function tickAgeCheck(
     tick: { scheduler: Scheduler; installed: boolean },
@@ -173,6 +150,10 @@ export function tickAgeCheck(
         const job = printed.code === 0 ? parseLaunchctlPrint(printed.stdout) : null;
         if (job?.lastExit === EXIT_NOT_PERMITTED)
             fix = `launchd's tick job last exit code 126: ${folderProtectionFix("bin/toli schedule install")}`;
+    }
+    if (tick.scheduler === "systemd") {
+        const running = runningTick(runner);
+        if (running !== null) fix = runningTickText(running);
     }
     return {
         level: "fail",
