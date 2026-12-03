@@ -13,9 +13,10 @@ const SHORT_FLAGS: Record<string, string> = { m: "message" };
 
 /**
  * Parse `argv` into positionals, `--flag value` / `--flag=value` options and booleans.
- * Flags listed in `booleans` never consume the next word; every other flag requires a value.
+ * Flags listed in `booleans` never consume the next word; every other flag requires a value. Given `values`, a flag in
+ * neither list is refused as unknown before it can consume a word or be reported as missing its value (T1124).
  */
-export function parseArgs(argv: string[], booleans: readonly string[] = []): ParsedArgs {
+export function parseArgs(argv: string[], booleans: readonly string[] = [], values?: readonly string[]): ParsedArgs {
     const positional: string[] = [];
     const rest: string[] = [];
     const flags = new Map<string, string | true>();
@@ -52,6 +53,7 @@ export function parseArgs(argv: string[], booleans: readonly string[] = []): Par
             flags.set(name, true);
             continue;
         }
+        if (values !== undefined && !values.includes(name)) throw new ToliError(`unknown option --${name}`);
         if (inline !== undefined) {
             setValue(name, inline);
             continue;
@@ -69,19 +71,13 @@ export class Args {
     readonly rest: string[];
     private readonly flags: Map<string, string | true>;
     private readonly lists: Map<string, string[]>;
-    private readonly allowed: Set<string>;
 
     constructor(argv: string[], options: { booleans?: readonly string[]; values?: readonly string[] } = {}) {
-        const booleans = options.booleans ?? [];
-        const parsed = parseArgs(argv, booleans);
+        const parsed = parseArgs(argv, options.booleans ?? [], options.values ?? []);
         this.positional = parsed.positional;
         this.rest = parsed.rest;
         this.flags = parsed.flags;
         this.lists = parsed.lists;
-        this.allowed = new Set([...booleans, ...(options.values ?? [])]);
-        for (const name of this.flags.keys()) {
-            if (!this.allowed.has(name)) throw new ToliError(`unknown option --${name}`);
-        }
     }
 
     bool(name: string): boolean {

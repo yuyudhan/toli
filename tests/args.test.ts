@@ -39,6 +39,20 @@ describe("Args", () => {
         expect(() => new Args(["--sahpe", "ship"], { values: ["shape"] })).toThrow("unknown option --sahpe");
     });
 
+    test("an unknown flag is named as unknown, never as a value flag missing its value (T1124)", () => {
+        const options = { booleans: ["json", "new-branch"], values: ["rebase-to"] };
+        expect(() => new Args(["T1", "--drop-commits"], options)).toThrow("unknown option --drop-commits");
+        expect(() => new Args(["T1", "--rebase-to", "main", "--drop-commits"], options)).toThrow(
+            "unknown option --drop-commits",
+        );
+    });
+
+    test("a declared boolean at the end needs no value", () => {
+        const args = new Args(["T1", "--new-branch", "--drop-commits"], { booleans: ["new-branch", "drop-commits"] });
+        expect(args.bool("drop-commits")).toBe(true);
+        expect(args.positional).toEqual(["T1"]);
+    });
+
     test("pos treats a missing or empty positional as missing", () => {
         const args = new Args(["", "b"]);
         expect(() => args.pos(0, "project")).toThrow("missing <project>");
