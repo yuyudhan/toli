@@ -1,14 +1,11 @@
-import { appendFileSync, mkdirSync, rmSync } from "node:fs";
 import { Args } from "../core/args.ts";
-import { loadMachine, type Machine, pullsItsMessages } from "../core/config.ts";
+import { loadMachine } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
-import { tryPidLock } from "../core/pid-lock.ts";
-import { now, out, pidAlive, readJson, ToliError } from "../core/util.ts";
+import { now, out, pidAlive, readJson, ToliError, warn } from "../core/util.ts";
 import { alertLowBattery } from "../fleet/battery.ts";
 import { alertBrokerDown } from "../fleet/broker-alert.ts";
 import { resumeDevStacksWhenIdle } from "../fleet/build-slots.ts";
 import { noticeCapacityEdits } from "../fleet/capacity-log.ts";
-import { onOutboxDelivered } from "../fleet/delegate.ts";
 import { keepDiskBeforeWork } from "../fleet/disk-before-work.ts";
 import { jobsPause } from "../fleet/dispatch-pause.ts";
 import { idleSessionText, sessionPresence } from "../fleet/idle-session.ts";
@@ -24,12 +21,6 @@ import { choiceText } from "../harness/models.ts";
 import { runHook } from "../helpers/local.ts";
 import { reportUnpostedRuns } from "../jawans/adopt.ts";
 import { drainQueue } from "../jawans/supervise.ts";
-import { refreshPeerAddrs } from "../peer/addr-refresh.ts";
-import { heartbeatRound } from "../peer/heartbeat.ts";
-import { hasIdentity } from "../peer/identity.ts";
-import { syncIntroductions } from "../peer/introducer.ts";
-import { pullPeers } from "../peer/pull-peers.ts";
-import { pullLine } from "../peer/transport-command.ts";
 import { startDueCatchUpScan } from "../projects/catch-up.ts";
 import { startDueWorkspacePrune } from "../projects/workspace-command.ts";
 import { loadBacklog } from "../records/backlog.ts";
@@ -40,7 +31,7 @@ import { surfaceStaleTasks } from "../records/stale.ts";
 import { holdInboxWords } from "../records/word-holds.ts";
 import { startDueUpdateCheck } from "../release/update-check.ts";
 import { recordTick } from "../setup/service-health.ts";
-import { jobMaxMinutes, runHeadless } from "./headless.ts";
+import { jobMaxMinutes, runHeadless, stopHeadlessRuns } from "./headless.ts";
 import {
     type BegunRun,
     beginJob,
@@ -53,110 +44,17 @@ import {
 } from "./jobs.ts";
 import { jobModel, limitPauseFor, noticePause } from "./limit-pause.ts";
 import { dryRun as envDryRun } from "./os-scheduler.ts";
-import { deliverOutbox } from "./outbox.ts";
-import { pullFleet, pullText } from "./pull.ts";
-import { retryThenAlert } from "./pull-peer-retry.ts";
-import { Reach } from "./reach.ts";
-
-function log(line: string): void {
-    mkdirSync(paths.logsDir(), { recursive: true });
-    appendFileSync(paths.tickLog(), `${now().toISOString()} ${line}\n`);
-}
+import { TICK_DEADLINE_MINUTES, TickDeadline } from "./tick-deadline.ts";
+import { exchangeMessages, keepExchanging, tickLog } from "./tick-messages.ts";
 
 /** One step of the tick: its notes go to the log; a failure is logged as `<failed>: <error>`, never stopping it. */
 function logStep(failed: string, run: () => readonly string[] | string | null | undefined): void {
     try {
         const notes = run();
-        for (const note of typeof notes === "string" ? [notes] : (notes ?? [])) if (note) log(note);
+        for (const note of typeof notes === "string" ? [notes] : (notes ?? [])) if (note) tickLog(note);
     } catch (error) {
-        log(`${failed}: ${error instanceof Error ? error.message : String(error)}`);
+        tickLog(`${failed}: ${error instanceof Error ? error.message : String(error)}`);
     }
-}
-
-/** While the tick waits on its job runs, it moves the fleet's messages this often (see keepExchanging). */
-const EXCHANGE_EVERY_MS = 60_000;
-
-/**
- * One pass of the fleet's messages: a machine that takes no inbound ssh first pulls what the others queued for it
- * (src/jobs/pull.ts), from all of them at once, then the outbox goes out. Both share one Reach (src/jobs/reach.ts), so
- * a host that failed is tried once per pass and a host that is down is backed off across ticks. A pass that finds
- * another still running (an overlapping cron tick) leaves this round to it.
- */
-async function exchangeMessages(machine: Machine): Promise<void> {
-    const lock = paths.lock("messages");
-    if (!tryPidLock(lock)) {
-        log("messages: the previous pass is still running; this one is skipped");
-        return;
-    }
-    try {
-        const reach = new Reach({ backoff: true });
-        try {
-            if (pullsItsMessages()) {
-                const pulled = await pullFleet(reach);
-                if (pulled === null || pulled.pulled > 0 || pulled.errors.length > 0) log(pullText(pulled));
-                for (const error of pulled?.errors ?? []) log(`pull: ${error}`);
-            }
-            // Every machine pulls from its paired peers over HTTPS, relayed items included: a peer holds what it has
-            // for a machine it thinks pull-only, and a relay holds what it carries for every recipient, listener or
-            // not, until that recipient pulls (T2775). The heartbeat pings them meanwhile (src/peer/heartbeat.ts).
-            if (hasIdentity()) {
-                const [reports, changes] = await Promise.all([
-                    pullPeers(),
-                    heartbeatRound().catch((error) => [
-                        `round failed: ${error instanceof Error ? error.message : String(error)}`,
-                    ]),
-                ]);
-                for (const report of reports)
-                    if (report.applied > 0 || report.relayed !== undefined || report.error !== undefined)
-                        log(`peer pull from ${pullLine(report)}`);
-                for (const change of changes) log(`heartbeat: ${change}`);
-            }
-        } catch (error) {
-            log(`pull failed: ${error instanceof Error ? error.message : String(error)}`);
-        }
-        // A paired peer none of whose addresses answers is looked for where the mesh VPN and its fleet entry say it is
-        // now, at most every 10 minutes; one found there with its pinned key moves, and the user is told (T3116).
-        if (hasIdentity())
-            try {
-                for (const line of await refreshPeerAddrs()) log(`peer address: ${line}`);
-            } catch (error) {
-                log(`peer address refresh failed: ${error instanceof Error ? error.message : String(error)}`);
-            }
-        // An introducer keeps its introductions current before its outbox goes out: boxes added to the fleet since,
-        // a subject's rotated key, pins about to expire (src/peer/introducer.ts; nothing when it introduced nobody).
-        if (hasIdentity())
-            try {
-                for (const line of syncIntroductions()) log(`introduce: ${line}`);
-            } catch (error) {
-                log(`introduce --sync failed: ${error instanceof Error ? error.message : String(error)}`);
-            }
-        const outbox = deliverOutbox(machine, onOutboxDelivered, reach);
-        if (outbox.delivered > 0) log(`outbox: delivered ${outbox.delivered}`);
-        for (const error of outbox.errors) log(`outbox: pending ${error}`);
-        // A peer that only pulls is tried over HTTPS too, and only then are the waiting alerts posted.
-        for (const note of retryThenAlert(reach)) log(`outbox: ${note}`);
-    } finally {
-        rmSync(lock, { force: true });
-    }
-}
-
-/**
- * Wait for `work`, moving the fleet's messages every minute meanwhile. launchd and systemd start no tick while one
- * still runs, so without this a tick waiting on a long job run would hold every pull and delivery until it ended.
- */
-async function keepExchanging(machine: Machine, work: Promise<void>): Promise<void> {
-    let done = false;
-    const finished = work.finally(() => {
-        done = true;
-    });
-    while (!done) {
-        const { promise: wait, resolve: wake } = Promise.withResolvers<void>();
-        const timer = setTimeout(wake, EXCHANGE_EVERY_MS);
-        await Promise.race([finished, wait]);
-        clearTimeout(timer);
-        if (!done) await exchangeMessages(machine);
-    }
-    await finished;
 }
 
 /**
@@ -195,27 +93,27 @@ function failStaleRuns(): string[] {
  * maintenance STOP, a disk hold or a fleet reboot's dispatch pause holds new jobs (src/fleet/dispatch-pause.ts), or
  * omp's auth broker is down and backed off (src/harness/broker.ts), none starts; each stays due until that ends.
  */
-async function runDueJobs(origin: string): Promise<void> {
+async function runDueJobs(origin: string, watch?: TickDeadline): Promise<void> {
     const at = now();
     const machine = loadMachine();
     const due = dueJobs(at, machine);
     const pause = jobsPause();
     if (pause !== null) {
-        if (due.length > 0) log(`due jobs not started: ${due.map((job) => job.name).join(", ")}: ${pause.text}`);
+        if (due.length > 0) tickLog(`due jobs not started: ${due.map((job) => job.name).join(", ")}: ${pause.text}`);
         return;
     }
     // omp's auth broker is down (src/harness/broker.ts): no job starts before its backoff ends; each stays due.
     const broker = brokerWait(at);
     if (broker !== null) {
         if (due.length > 0)
-            log(`due jobs not started: ${due.map((job) => job.name).join(", ")}: ${brokerText(broker, at)}`);
+            tickLog(`due jobs not started: ${due.map((job) => job.name).join(", ")}: ${brokerText(broker, at)}`);
         return;
     }
     const runs = due.map(async (job) => {
         const pause = limitPauseFor(job, at);
         if (pause !== null) {
             const notice = noticePause(machine, job.name, pause);
-            if (notice !== null) log(notice);
+            if (notice !== null) tickLog(notice);
             return;
         }
         let begun: BegunRun;
@@ -223,54 +121,78 @@ async function runDueJobs(origin: string): Promise<void> {
             begun = beginJob(job.name, "headless");
         } catch (error) {
             // Another runner claimed it between our due check and begin.
-            log(`job ${job.name}: not started: ${error instanceof Error ? error.message : String(error)}`);
+            tickLog(`job ${job.name}: not started: ${error instanceof Error ? error.message : String(error)}`);
             return;
         }
-        log(`job ${job.name} ${begun.runId}: started headless (${origin})`);
+        tickLog(`job ${job.name} ${begun.runId}: started headless (${origin})`);
         try {
-            log(await runHeadless(job, begun));
+            tickLog(await runHeadless(job, begun));
         } catch (error) {
-            log(`job ${job.name} ${begun.runId}: run error: ${error instanceof Error ? error.message : String(error)}`);
+            tickLog(
+                `job ${job.name} ${begun.runId}: run error: ${error instanceof Error ? error.message : String(error)}`,
+            );
         }
     });
-    await Promise.all(runs);
+    const names = due.map((job) => job.name).join(", ");
+    await (watch === undefined ? Promise.all(runs) : watch.during(`job runs (${names})`, () => Promise.all(runs)));
 }
 
-export async function tick(): Promise<void> {
+/**
+ * One tick, within its deadline (src/jobs/tick-deadline.ts): null when it finished, else the step it was stuck in. A
+ * tick past its deadline stops the job runs it started and is logged; its stuck step never settles, so the caller exits.
+ */
+export async function tick(): Promise<string | null> {
+    const watch = new TickDeadline();
+    try {
+        const stuck = await Promise.race([tickSteps(watch).then(() => null), watch.passed]);
+        if (stuck === null) return null;
+        const past = `tick: past its deadline of ${TICK_DEADLINE_MINUTES} min, stuck in ${stuck}`;
+        warn(past);
+        const left = await stopHeadlessRuns();
+        tickLog(
+            `${past}; ${left.length === 0 ? "its job runs stopped" : `pid ${left.join(", ")} outlived SIGKILL`}, exiting`,
+        );
+        return stuck;
+    } finally {
+        watch.clear();
+    }
+}
+
+async function tickSteps(watch: TickDeadline): Promise<void> {
     const machine = loadMachine();
     try {
         const report = weeklyPruneReport(machine);
-        if (report) log(report);
+        if (report) tickLog(report);
     } catch (error) {
-        log(`prune report failed: ${error instanceof Error ? error.message : String(error)}`);
+        tickLog(`prune report failed: ${error instanceof Error ? error.message : String(error)}`);
     }
     try {
         // Detached: the tick never waits on the network.
         const started = startDueUpdateCheck();
-        if (started) log(started);
+        if (started) tickLog(started);
     } catch (error) {
-        log(`update check failed to start: ${error instanceof Error ? error.message : String(error)}`);
+        tickLog(`update check failed to start: ${error instanceof Error ? error.message : String(error)}`);
     }
-    await exchangeMessages(machine);
-    for (const note of failStaleRuns()) log(note);
+    await exchangeMessages(machine, watch);
+    for (const note of failStaleRuns()) tickLog(note);
     // A capacity edit made without `bin/toli capacity set` (by hand, by a script) goes to logs/capacity.log as such.
     logStep("capacity edits not checked", noticeCapacityEdits);
     // Low disk never stops work: under the floor the tick starts the disk keeper detached (src/fleet/disk.ts) and goes
     // on, so a keeper slowed by a starved disk never holds up a tick. The queue drain below leaves the disk to it.
     const disk = keepDiskBeforeWork("detached");
-    if (disk) log(disk);
+    if (disk) tickLog(disk);
     // sccache at its cap can wedge its server and freeze every build on it: trim it and restart an idle server.
     try {
         const sccache = keepSccache(envDryRun());
-        if (sccache) log(sccache);
+        if (sccache) tickLog(sccache);
     } catch (error) {
-        log(`sccache check failed: ${error instanceof Error ? error.message : String(error)}`);
+        tickLog(`sccache check failed: ${error instanceof Error ? error.message : String(error)}`);
     }
     // A dev stack a killed build holder left paused (src/fleet/stack-pause.ts) is unpaused once no build holds a slot.
     try {
         resumeDevStacksWhenIdle();
     } catch (error) {
-        log(`dev stacks not resumed: ${error instanceof Error ? error.message : String(error)}`);
+        tickLog(`dev stacks not resumed: ${error instanceof Error ? error.message : String(error)}`);
     }
     // Queued jawan runs start as slots free; the finishing run's supervisor does this too, this catches the rest.
     logStep("queued jawan runs not started", () => drainQueue({ diskKept: true }));
@@ -278,9 +200,9 @@ export async function tick(): Promise<void> {
     logStep("unreported jawan runs not posted", reportUnpostedRuns);
     // A gate whose jawans all ended is stopped by the last one's supervisor; this catches a run whose supervisor died.
     try {
-        for (const note of await stopOrphanedGates()) log(note);
+        for (const note of await watch.during("orphaned gates", stopOrphanedGates)) tickLog(note);
     } catch (error) {
-        log(`orphaned gates not stopped: ${error instanceof Error ? error.message : String(error)}`);
+        tickLog(`orphaned gates not stopped: ${error instanceof Error ? error.message : String(error)}`);
     }
     // Oversight never pauses: dead jawans re-dispatched once (records/redispatch.ts), stale tasks posted, fleet check.
     logStep("dead runs not re-dispatched", () => redispatchDeadRuns(loadBacklog().tasks));
@@ -306,19 +228,19 @@ export async function tick(): Promise<void> {
     // A release rail unheard for 30 minutes: one inbox item naming its held tasks and a stand-in (rail-silence.ts).
     logStep("silent rail check failed", alertSilentRails);
     try {
-        const fleet = await runDueFleetCheck();
-        if (fleet) log(fleet);
+        const fleet = await watch.during("fleet check", runDueFleetCheck);
+        if (fleet) tickLog(fleet);
     } catch (error) {
-        log(`fleet check failed: ${error instanceof Error ? error.message : String(error)}`);
+        tickLog(`fleet check failed: ${error instanceof Error ? error.message : String(error)}`);
     }
     // A live session that has left its wakes unread past lead.idleSessionMinutes no longer keeps the due jobs.
     const presence = sessionPresence();
     if (presence !== null && presence.idle === null) {
-        log(`live session pid ${presence.session.pid}: due jobs left to it`);
+        tickLog(`live session pid ${presence.session.pid}: due jobs left to it`);
         return;
     }
-    if (presence?.idle) log(`interactive session ${idleSessionText(presence.idle)}: due jobs run headless`);
-    await keepExchanging(machine, runDueJobs("ticker"));
+    if (presence?.idle) tickLog(`interactive session ${idleSessionText(presence.idle)}: due jobs run headless`);
+    await keepExchanging(machine, watch, runDueJobs("ticker", watch));
 }
 
 /** `toli job run <name>`: run a job once, now, headless, regardless of its schedule. */
@@ -333,7 +255,7 @@ async function runNow(argv: string[]): Promise<void> {
         `job ${name} ${begun.runId}: running headless omp ${choiceText(jobModel(job))} (${maxMinutes === null ? "no deadline" : `deadline ${maxMinutes} min`}; stopped sooner if it stalls)`,
     );
     const summary = await runHeadless(job, begun);
-    log(summary);
+    tickLog(summary);
     out(summary);
     const result = loadJobState()[name]?.lastResult;
     if (result) out(result);
@@ -368,16 +290,21 @@ export async function jobCommand(argv: string[]): Promise<void> {
             // The live session's extension starts this in the background; the OS ticker defers to it.
             new Args(rest).maxPositional(0);
             return runDueJobs("session");
-        case "tick":
+        case "tick": {
             new Args(rest).maxPositional(0);
             // First, so doctor sees the scheduler still starts ticks even when this one fails (service-health.ts).
             recordTick();
             runHook("pre-tick");
+            let stuck: string | null;
             try {
-                return await tick();
+                stuck = await tick();
             } finally {
                 runHook("post-tick");
             }
+            // A tick past its deadline still awaits its stuck step, which never settles: only exiting ends it.
+            if (stuck !== null) process.exit(124);
+            return;
+        }
         default:
             throw new ToliError(
                 "usage: toli job add|list|pause|resume|remove|due|begin|finish|run|run-due|tick|results|ack",

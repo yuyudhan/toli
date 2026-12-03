@@ -36,6 +36,14 @@ export function jobMaxMinutes(job: JobConfig): number | null {
     );
 }
 
+/** Each headless run in progress in this process: stopping its omp tree resolves to the pids that outlived SIGKILL. */
+const liveRuns = new Set<() => Promise<number[]>>();
+
+/** Stop every headless run in progress in this process (the tick past its deadline); the pids that outlived SIGKILL. */
+export async function stopHeadlessRuns(): Promise<number[]> {
+    return (await Promise.all([...liveRuns].map((stop) => stop()))).flat();
+}
+
 /**
  * Run a claimed job in headless omp on its tier's model, counted as load (a run record) while it runs. It is stopped
  * at its job's deadline (`maxMinutes` in config/jobs.json, DEFAULT_JOB_MAX_MINUTES when unset, none when null), its
@@ -79,8 +87,10 @@ export async function runHeadless(job: JobConfig, begun: BegunRun): Promise<stri
         const attempt = async (chosen: string | null): Promise<Outcome> => {
             let root: StopRoot | null = null;
             const stopping: Promise<number[]>[] = [];
+            const stopNow = (): Promise<number[]> =>
+                root === null ? Promise.resolve([]) : stopTree(root, HARNESS_STOP_GRACE_MS);
             const stop = (): void => {
-                if (root !== null) stopping.push(stopTree(root, HARNESS_STOP_GRACE_MS));
+                stopping.push(stopNow());
             };
             const left = deadlineAt === null ? null : deadlineAt - Date.now();
             if (left !== null && left <= 0) {
@@ -103,6 +113,7 @@ export async function runHeadless(job: JobConfig, begun: BegunRun): Promise<stri
                     stop();
                 },
             );
+            liveRuns.add(stopNow);
             try {
                 return await runCombined(
                     headlessOmpArgs(begun.prompt, paths.root(), null, chosen, { dir: sessionDir }),
@@ -117,6 +128,7 @@ export async function runHeadless(job: JobConfig, begun: BegunRun): Promise<stri
                     },
                 );
             } finally {
+                liveRuns.delete(stopNow);
                 if (deadline !== null) clearTimeout(deadline);
                 stopWatch();
                 // omp's children that ignore SIGTERM end with it: the attempt is over once none is left.

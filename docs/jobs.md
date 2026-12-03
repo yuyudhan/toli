@@ -70,6 +70,11 @@ Jobs never run inside your chat. Every minute something checks for due jobs and 
   `toli-tick.service` is `KillMode=process`, so the disk keeper, update check and `fleet check --wake` the tick
   starts in the background keep running after it exits; a unit written before T1128 kills them with the tick, and
   `bin/toli schedule install` rewrites it.
+  A tick has a deadline of 3 hours (as long as a job run may go unreported): one still running then, under any of
+  the three schedulers, stops the job runs it started, logs `tick: past its deadline of 180 min, stuck in <step>` to
+  `logs/tick.log` and exits 124, so a hung tick never holds later ticks for longer. `toli-tick.service` carries
+  `TimeoutStartSec=185min` as a backstop; a unit written before T4878 has none (`infinity`), and
+  `bin/toli schedule install` or `bin/toli upgrade` rewrites it.
 
 Each tick first records when it started, in `state/tick-last.json`. `bin/toli doctor` fails (`fail tick`) when the
 tick is installed and the last one started more than `tick.staleMinutes` ago (config/machine.json, default 10): the

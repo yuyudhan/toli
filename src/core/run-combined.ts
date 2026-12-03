@@ -1,8 +1,10 @@
+import { drainUntil, outputCutOff } from "./output-drain.ts";
 import type { RunOptions } from "./util.ts";
 
 /**
  * Run a program asynchronously with stdout and stderr captured into one interleaved stream (`output`), stdout alone
- * kept too (`stdout`); `onStart` gets its pid.
+ * kept too (`stdout`); `onStart` gets its pid. Like runAsync, output still open shortly after the program exits is cut
+ * off: a process it left behind holding the pipes would otherwise keep this call, and the tick awaiting it, forever.
  */
 export async function runCombined(
     cmd: string[],
@@ -23,16 +25,21 @@ export async function runCombined(
     });
     options.onStart?.(proc.pid);
     const stdout: string[] = [];
-    const pump = async (stream: ReadableStream<Uint8Array>, own: string[] | null): Promise<void> => {
-        const decoder = new TextDecoder();
-        const keep = (text: string): void => {
+    const { exited, cutOff, clear } = outputCutOff(proc.exited);
+    const take =
+        (own: string[] | null) =>
+        (text: string): void => {
             chunks.push(text);
             own?.push(text);
         };
-        for await (const chunk of stream) keep(decoder.decode(chunk, { stream: true }));
-        keep(decoder.decode());
-    };
-    await Promise.all([pump(proc.stdout, stdout), pump(proc.stderr, null)]);
-    const code = await proc.exited;
-    return { code, output: chunks.join(""), stdout: stdout.join("") };
+    try {
+        const [, , code] = await Promise.all([
+            drainUntil(proc.stdout, cutOff, take(stdout)),
+            drainUntil(proc.stderr, cutOff, take(null)),
+            exited,
+        ]);
+        return { code, output: chunks.join(""), stdout: stdout.join("") };
+    } finally {
+        clear();
+    }
 }

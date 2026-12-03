@@ -34,12 +34,15 @@ import {
     writeCrontab,
     writeOmpBrokerDropIn,
 } from "./os-scheduler.ts";
+import { TICK_DEADLINE_MINUTES } from "./tick-deadline.ts";
 import { TICK_NO_ENV_FILE_WARNING, unitLacksNoEnvFile } from "./unit-flag.ts";
 
 export const LABEL = "com.toli.tick";
 export const CRON_TAG = "# toli tick";
 /** The tick's systemd user units: `toli-tick.service` run by `toli-tick.timer`. */
 const TICK_UNIT = "toli-tick";
+/** How long past the tick's own deadline systemd waits before it stops the tick: time to stop its job runs and log. */
+const TICK_UNIT_MARGIN_MINUTES = 5;
 
 export function tickUnitFiles(): { service: string; timer: string } {
     const base = join(systemdUserDir(), TICK_UNIT);
@@ -73,6 +76,9 @@ export function cronLine(): string {
  * `KillMode=process`: when `job tick` exits, systemd ends only it. The default (`control-group`) would also kill what
  * the tick starts in the background and does not wait on (the disk keeper, the update check, `fleet check --wake`),
  * since they stay in the unit's cgroup, so they would die milliseconds after they start.
+ * `TimeoutStartSec`: a oneshot's default is infinity, and the timer starts no tick while one is still activating (T4878).
+ * The tick ends itself at its own deadline (src/jobs/tick-deadline.ts); systemd stops it TICK_UNIT_MARGIN_MINUTES
+ * later, for a tick hung where its own deadline cannot fire.
  */
 export function renderTickSystemd(): { service: string; timer: string } {
     const log = systemdPath(join(paths.logsDir(), "systemd.log"));
@@ -83,6 +89,7 @@ export function renderTickSystemd(): { service: string; timer: string } {
         "[Service]",
         "Type=oneshot",
         "KillMode=process",
+        `TimeoutStartSec=${TICK_DEADLINE_MINUTES + TICK_UNIT_MARGIN_MINUTES}min`,
         `WorkingDirectory=${systemdPath(paths.root())}`,
         `Environment=${systemdEnv("PATH", schedulePath())}`,
         `ExecStart=${bunArgv([paths.toliBin(), "job", "tick"], bunPath()).map(systemdWord).join(" ")}`,

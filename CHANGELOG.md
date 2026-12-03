@@ -4,6 +4,18 @@ Every toli release is an annotated git tag `vX.Y.Z` (semver) with a section here
 from the commits since the previous tag; `bin/toli upgrade` prints the sections between your version and the new
 one. See docs/releasing.md.
 
+## Unreleased
+
+### Fixed
+
+- A hung tick no longer blocks every later tick (T4878). `toli-tick.service` was a oneshot with
+  `TimeoutStartSec=infinity`, so one `bin/toli job tick` that never settled sat in `activating` for hours and the timer
+  started no other, stalling peer pulls and the outbox. Every tick now has a 3-hour deadline under systemd, launchd
+  and crontab alike: past it, it stops the job runs it started, logs
+  `tick: past its deadline of 180 min, stuck in <step>` and exits 124. The systemd unit carries
+  `TimeoutStartSec=185min` as a backstop (`bin/toli schedule install` or `bin/toli upgrade` rewrites an older unit). A
+  headless run whose omp exited is done even while a process it left behind holds its output open (docs/jobs.md).
+
 ## v0.8.0 - 2026-12-03
 
 ### Added
