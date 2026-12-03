@@ -13,13 +13,13 @@ postgres://app:<redacted:url-credentials>@db.internal:5432/main
 
 ## Where it applies
 
-| Where jawan output is kept or forwarded                                                     | How it is masked                                                                                                                        |
-| ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `bin/toli spawn` runs: stdout and stderr into `output.log` (src/jawans/attempt.ts)          | the harness runs under `src/jawans/redact-run.ts`, which masks its pipes into the log                                                   |
-| `bin/toli exec` (a delegated prompt): the log and the output the caller gets                | `runTee` (src/core/util.ts) masks both                                                                                                  |
-| The finished run's report tail and the adopted-run tail (`outcomeMessage`)                  | masked again when built, which also covers a log written before this existed                                                            |
-| Inbox items, `inbox add`, peer deliveries, `talk` words, delegation reports                 | `addInboxItem`, `inbox add` and `talk` mask the text; a delegation report masks its report file                                         |
-| omp's session log: tool output (`bash`, `eval`, `debug`, `ssh`, `grep`, `ast_grep`, `task`) | the `tool_result` hook, loaded from `.omp/extensions/toli.ts` or, for a jawan in another folder, `-e` (src/harness/redact-extension.ts) |
+| Where jawan output is kept or forwarded                                                 | How it is masked                                                                                                                        |
+| --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `bin/toli spawn` runs: stdout and stderr into `output.log` (src/jawans/attempt.ts)      | the harness runs under `src/jawans/redact-run.ts`, which masks its pipes into the log                                                   |
+| `bin/toli exec` (a delegated prompt): the log and the output the caller gets            | `runTee` (src/core/util.ts) masks both                                                                                                  |
+| The finished run's report tail and the adopted-run tail (`outcomeMessage`)              | masked again when built, which also covers a log written before this existed                                                            |
+| Inbox items, `inbox add`, peer deliveries, `talk` words, delegation reports             | `addInboxItem`, `inbox add` and `talk` mask the text; a delegation report masks its report file                                         |
+| omp's session log: an output tool's `content` and `details` (the tools are named below) | the `tool_result` hook, loaded from `.omp/extensions/toli.ts` or, for a jawan in another folder, `-e` (src/harness/redact-extension.ts) |
 
 The harness's own stdout and stderr still reach nothing but the log: toli never forwards them to a terminal. Exit
 codes and signals are the harness's own: the runner ends with the same code, or re-raises the same signal once the
@@ -103,10 +103,15 @@ The cost is that the last partial line of a run appears in the log when the line
 
 omp has a supported `tool_result` hook, and toli uses it: a tool's output is masked before omp records it. Masked are
 the tools that print what a jawan found rather than a file it is about to edit: a command's output (`bash`, `eval`,
-`debug`, `ssh`), a search's matching lines (`grep`, `ast_grep`, so a secret scan's hits reach the transcript as
-`<redacted:rule>`) and a subagent's report (`task`). A file `read` is left alone, because an edit built on a masked read
-would write the mask into the file. omp discovers `.omp/extensions/toli.ts`, which carries the hook, only when it starts
-in toli's own folder (the lead, `bin/toli exec`, scheduled jobs and the jawans of toli's own tasks). A jawan working in
+`debug`, `ssh`), a background job's or worker session's output relayed later (`wait`, `vibe_spawn`, `vibe_send`,
+`vibe_wait`, `vibe_kill`, `vibe_list`), a search's matching lines (`grep`, `ast_grep`, so a secret scan's hits reach
+the transcript as `<redacted:rule>`) and a subagent's report (`task`). Every string of such a result is masked: the text
+of its `content` and every string value anywhere inside its `details` (keys stay), where omp keeps more than the model
+sees, such as bash's script trace with the lines of each file a command sourced. Image data is left alone. A result
+with nothing to mask is not copied or patched, and a masked value is never masked again. A file `read` is left alone,
+because an edit built on a masked read would write the mask into the file. omp discovers `.omp/extensions/toli.ts`,
+which carries the hook, only when it starts in toli's own folder (the lead, `bin/toli exec`, scheduled jobs and the
+jawans of toli's own tasks). A jawan working in
 another project's folder does not discover it, so `bin/toli spawn` passes it `-e <toli>/src/harness/redact-extension.ts`
 (omp's documented `--extension` flag): an extension that registers the same hook and nothing else. This is the smaller
 fix: the log is masked as it is written, nothing is rewritten afterwards, and no copy of the secret is kept. The other
@@ -125,8 +130,9 @@ omp also writes the full output of every `bash` and `eval` call to files in its 
   and the secrets dir catch the ones a machine knows about.
 - **Sessions of jawans not started through toli**: an omp, claude or codex session the user starts by hand, and the
   non-omp harnesses' own session logs, are not touched; only the log toli captures from them (`output.log`) is masked.
-- omp's raw `N.bash.log`, `N.eval.log` and `local/N.log` files, until `scrub --apply` runs; what an omp async job sends
-  back after it ends; a file `read`; and everything omp keeps outside tool results: **the model's own messages**. omp
+- omp's raw `N.bash.log`, `N.eval.log` and `local/N.log` files, until `scrub --apply` runs; the `async-result` message
+  omp injects when a background job ends unwaited (a `wait` result is masked; this message is not a tool result, so no
+  hook sees it); a file `read`; and everything omp keeps outside tool results: **the model's own messages**. omp
   has no hook that rewrites them, so a value a jawan types into its reply stays in its transcript. Every jawan is told
   not to: its omp agent prompt (src/harness/agents.ts) and the brief template's Rules (docs/brief-template.md) say to
   report a secret scan's match as its rule and location (`file:line`, key name), never the value.

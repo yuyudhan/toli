@@ -50,7 +50,7 @@ import { fileURLToPath } from "node:url";
 import { CliHealth, CliTimeoutError } from "../../src/harness/cli-health.ts";
 import { LeadActivityTracker } from "../../src/harness/lead-activity.ts";
 import { guardDecision, isBrief, jawanEnv, ompAction } from "../../src/harness/lead-guard.ts";
-import { registerToolRedaction, type ToolResultEvent } from "../../src/harness/tool-redact.ts";
+import { registerToolRedaction, type ToolResultEvent, type ToolResultPatch } from "../../src/harness/tool-redact.ts";
 import { wakeDelivery } from "../../src/harness/wake-delivery.ts";
 import {
     AGENT_REPORT_EVERY_MS,
@@ -84,7 +84,7 @@ type ExtensionAPI = {
         event: "tool_call",
         handler: (event: ToolCallEvent, ctx: Context) => { block: true; reason: string } | undefined,
     ): void;
-    on(event: "tool_result", handler: (event: ToolResultEvent) => { content: unknown[] } | undefined): void;
+    on(event: "tool_result", handler: (event: ToolResultEvent) => ToolResultPatch | undefined): void;
     on(
         event: "tool_execution_start" | "tool_execution_end",
         handler: (event: ToolExecutionEvent, ctx: Context) => void,
