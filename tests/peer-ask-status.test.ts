@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { remoteSnapshot } from "./fleet-fixture.ts";
 import { type PeerBox, peerBox, pin } from "./peer-fixture.ts";
 
 const stops: Array<() => void> = [];
@@ -85,5 +86,29 @@ describe("peer ask status", () => {
         const port = answeringPort(beta, () => new Response("Bad Gateway", { status: 502 }));
         const alpha = askerOf(beta, `127.0.0.1:${port}`);
         expect(await failedAsk(alpha)).toBe("toli: beta gave a bad answer: HTTP 502");
+    });
+
+    // T828: the text said "runs 0 of 2" and a raw queue while native subagents held both slots there.
+    test("names the peer's jawans, native subagents included, against its slots", async () => {
+        const beta = peerBox("beta");
+        const queue = { queued: 1, active: 2, held: 0, jawansRunning: 2, subagents: 2, jawansQueued: 0, depth: 3 };
+        const status = remoteSnapshot("beta", {
+            // On develop activeRuns counts run records only; the native subagents show in queue.subagents.
+            activeRuns: 0,
+            available: false,
+            reasons: ["2 of 2 runs active (2 native subagents)"],
+            queue,
+        });
+        const port = answeringPort(
+            beta,
+            () => new Response(status, { headers: { "content-type": "application/json" } }),
+        );
+        const alpha = askerOf(beta, `127.0.0.1:${port}`);
+        const result = await alpha.box.toliAsync(["peer", "ask", "beta", "status"]);
+        expect(result.code).toBe(0);
+        expect(result.stdout).toContain(
+            "runs 0 of 2, jawans at cap 2/2 (2 native subagents): queue instead, queue 3 (1 queued, 2 running + 0 waiting; 2 active, 0 held)",
+        );
+        expect(result.stdout).toContain("why not: 2 of 2 runs active (2 native subagents)");
     });
 });

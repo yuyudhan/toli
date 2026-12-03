@@ -41,8 +41,11 @@ function commitFile(box: Sandbox, dir: string, name: string): string {
     return box.git(dir, ["rev-parse", "HEAD"]);
 }
 
+/** `push-log list --json`, checked to number its entries 1, 2, ... (the number `push-log remove` takes), unnumbered. */
 function pushes(box: Sandbox): Push[] {
-    return JSON.parse(box.ok(["push-log", "list", "--json"]));
+    const listed: (Push & { number: number })[] = JSON.parse(box.ok(["push-log", "list", "--json"]));
+    expect(listed.map(({ number }) => number)).toEqual(listed.map((_, index) => index + 1));
+    return listed.map(({ number: _number, ...entry }) => entry);
 }
 
 const AT = "2026-11-02T07:32:53.000Z";
@@ -192,6 +195,31 @@ describe("push log", () => {
         expect(pushes(box)).toHaveLength(1);
     });
 
+    test("push-log add without --branch refuses a checked-out branch that is not what this clone pushed last", () => {
+        const { box, dir } = mini();
+        box.git(dir, ["push", "--no-verify", "-u", "origin", "feature"]);
+        const feature = box.git(dir, ["rev-parse", "HEAD"]);
+        box.git(dir, ["switch", "-c", "release/next"]);
+        const pushed = commitFile(box, dir, "w.txt");
+        box.git(dir, ["switch", "feature"]);
+        // A release jawan pushes a branch that is not checked out, by name.
+        box.git(dir, ["push", "--no-verify", "origin", "release/next"]);
+        const refused = box.toli(["push-log", "add", "app", "--for", "T836", "--word", "yes"]).stderr;
+        expect(refused).toContain("origin/release/next got a push from");
+        expect(refused).toContain("not origin/feature: pass --branch <the branch you pushed>");
+        expect(pushes(box)).toEqual([]);
+        // --branch reads the pushed sha from origin's tracking ref, not the checked-out tip.
+        box.ok(["push-log", "add", "app", "--branch", "release/next", "--for", "T836"], { now: AT });
+        expect(pushes(box)).toMatchObject([{ branch: "release/next", old: null, new: pushed, task: "T836" }]);
+
+        // A checked-out tip origin's tracking ref does not hold was not what got pushed either.
+        const ahead = commitFile(box, dir, "c.txt");
+        expect(box.toli(["push-log", "add", "app"]).stderr).toContain(
+            `feature is at ${ahead.slice(0, 9)}, not origin/feature's ${feature.slice(0, 9)}: pass --branch`,
+        );
+        expect(pushes(box)).toHaveLength(1);
+    });
+
     for (const kind of ["annotated", "lightweight"] as const) {
         test(`push-log add records a raw ${kind} tag push and refuses a tag origin lacks or holds elsewhere`, () => {
             const { box, dir } = mini();
@@ -240,6 +268,12 @@ describe("push log", () => {
         appendFileSync(join(box.root, "data", "pushes.jsonl"), '{"at":"2026-11-02T0\n');
         const [first, second] = pushes(box) as [Push, Push];
         expect(box.ok(["push-log", "list"])).toContain(`2. ${pushLine(second)}`);
+        // --json carries the number remove takes, so a 0-based array index is never mistaken for it.
+        const listed: { number: number; new: string }[] = JSON.parse(box.ok(["push-log", "list", "--json"]));
+        expect(listed.map(({ number, new: after }) => ({ number, after }))).toEqual([
+            { number: 1, after: first.new },
+            { number: 2, after: second.new },
+        ]);
         expect(box.ok(["push-log", "remove", "1"])).toBe(`push log: removed 1. ${pushLine(first)}`);
         expect(pushes(box)).toEqual([second]);
         expect(box.ok(["push-log", "list"])).toBe(`1. ${pushLine(second)}`);

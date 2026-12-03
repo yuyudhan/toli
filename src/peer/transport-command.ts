@@ -4,6 +4,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { Args } from "../core/args.ts";
 import { paths } from "../core/paths.ts";
 import { out, printJson, ToliError } from "../core/util.ts";
+import { parseResources } from "../fleet/fleet-probe.ts";
+import { queueText, slotText } from "../fleet/queue.ts";
+import type { Resources } from "../fleet/resources.ts";
 import { QUICK_MS, type Stat } from "./client.ts";
 import { askStatus, delegationHook, type Flush, flushAll, flushPeer, type OnDelivered } from "./deliver.ts";
 import { type PeerPull, pullPeers } from "./pull-peers.ts";
@@ -84,7 +87,10 @@ export function statsCommand(argv: string[]): void {
         out(`${row.transport}\t${row.peer}\t${row.count} sent\tmedian ${row.medianMs} ms\tp90 ${row.p90Ms} ms`);
 }
 
-/** `peer ask <peer> status [--json]`: that machine's `resources --json`, over HTTPS (its `status` permission). */
+/**
+ * `peer ask <peer> status [--json]`: that machine's `resources --json`, over HTTPS (its `status` permission). The text
+ * names its jawans (spawn runs and native subagents) against its slots, as `fleet queues` does.
+ */
 export async function askCommand(argv: string[]): Promise<void> {
     const args = new Args(argv, { booleans: ["json"] });
     args.maxPositional(2);
@@ -96,15 +102,20 @@ export async function askCommand(argv: string[]): Promise<void> {
         printJson(value);
         return;
     }
-    const queue = value.queue as Record<string, unknown> | undefined;
+    let status: Resources;
+    try {
+        status = parseResources(JSON.stringify(value));
+    } catch (error) {
+        if (!(error instanceof Error)) throw error;
+        throw new ToliError(`${peer.name} gave a bad answer: ${error.message}`);
+    }
+    const { queue } = status;
     out(
         [
-            `${peer.name} (${ms} ms over HTTPS): ${value.available === true ? "available" : "not available"}`,
-            `load ${String(value.load1)} on ${String(value.cpus)} cpus, ${String(value.memAvailableMB)} MB memory free, ${String(value.diskFreeGB)} GB disk free`,
-            `runs ${String(value.activeRuns)} of ${String(value.maxRuns)}${value.activeJobs === undefined ? "" : `, jobs ${String(value.activeJobs)}`}${queue === undefined ? "" : `, queue ${JSON.stringify(queue)}`}`,
-            ...(Array.isArray(value.reasons) && value.reasons.length > 0
-                ? [`why not: ${value.reasons.join("; ")}`]
-                : []),
+            `${peer.name} (${ms} ms over HTTPS): ${status.available ? "available" : "not available"}`,
+            `load ${status.load1} on ${status.cpus} cpus, ${status.memAvailableMB} MB memory free, ${status.diskFreeGB} GB disk free`,
+            `runs ${status.activeRuns} of ${status.maxRuns}${status.activeJobs === undefined ? "" : `, jobs ${status.activeJobs}`}${queue === null ? "" : `, ${slotText(queue, status.maxRuns)}, ${queueText(queue)}`}`,
+            ...(status.reasons.length > 0 ? [`why not: ${status.reasons.join("; ")}`] : []),
         ].join("\n"),
     );
 }

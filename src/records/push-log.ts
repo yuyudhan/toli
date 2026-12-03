@@ -138,6 +138,46 @@ function notOriginsTip(branch: string, remoteTip: string | null, after: string):
 }
 
 /**
+ * Refuse to log the checked-out `branch` (no `--branch` given) unless it is what this clone pushed last: its tip must
+ * be `after` (what origin's tracking ref holds, or `--new`), and no other origin tracking ref may have a push entry in
+ * its reflog at or after the tracking ref's last one. A raw `git push origin <other>` leaves the checked-out branch's
+ * tracking ref at an older push of its own, which would otherwise be logged as this push.
+ */
+function requireCheckedOutPush(dir: string, branch: string, after: string): void {
+    const tip = commitSha(dir, "HEAD");
+    if (tip !== after) {
+        const tipText = tip === null ? "no commit" : `at ${tip.slice(0, SHORT_SHA)}`;
+        throw new ToliError(
+            `${branch} is ${tipText}, not origin/${branch}'s ${after.slice(0, SHORT_SHA)}: ` +
+                "pass --branch <the branch you pushed>",
+        );
+    }
+    const tracking = `refs/remotes/origin/${branch}`;
+    const lastPush = new Map<string, number>();
+    const reflog = gitOk(dir, [
+        "log",
+        "--walk-reflogs",
+        "--grep-reflog=^update by push$",
+        "--date=unix",
+        "--format=%gD",
+        "--glob=refs/remotes/origin",
+    ]);
+    for (const selector of reflog.split("\n")) {
+        const [, ref, seconds] = /^(.+)@\{(\d+)\}$/.exec(selector) ?? [];
+        if (ref === undefined || seconds === undefined) continue;
+        lastPush.set(ref, Math.max(lastPush.get(ref) ?? 0, Number(seconds)));
+    }
+    const own = lastPush.get(tracking) ?? -1;
+    const later = [...lastPush].find(([ref, seconds]) => ref !== tracking && seconds >= own);
+    if (later !== undefined) {
+        throw new ToliError(
+            `${later[0].replace("refs/remotes/", "")} got a push from ${dir} at or after origin/${branch}'s last ` +
+                `one; the push to log may be that one, not origin/${branch}: pass --branch <the branch you pushed>`,
+        );
+    }
+}
+
+/**
  * `push-log add <project> --branch refs/tags/<name>`: record a raw tag push as `bin/toli push --tag` records one: no
  * old tip (a pushed tag never moves) and, as new, the object origin's ref holds (an annotated tag's own object). The
  * commit `--new` names (default: the local tag) must be the one origin's tag peels to; ls-remote lists an annotated
@@ -168,18 +208,20 @@ function addTag(args: Args, project: string, dir: string, ref: string): void {
 
 /**
  * `push-log add <project> [--branch <b>] [--old <sha>] [--new <sha>] [--by <machine>] [--for <task>] [--word "..."]`:
- * record a push made with raw git. The branch defaults to the clone's current one; `--new` to origin's tracking ref
- * (what the push just set), `--old` to that ref's previous reflog entry (none: a new branch). A tracking ref a fetch
- * moved last is refused (a raw refspec push such as `sha:refs/heads/x` moves origin/x, not the current branch), and so
- * is a tip that is not origin's branch head now: the log never names a branch this clone did not push. A `--branch`
- * of `refs/tags/<name>` records a tag push (addTag).
+ * record a push made with raw git. The branch defaults to the clone's current one, and then only when that is what
+ * this clone pushed last (requireCheckedOutPush); `--new` to origin's tracking ref (what the push just set), `--old`
+ * to that ref's previous reflog entry (none: a new branch). A tracking ref a fetch moved last is refused (a raw refspec
+ * push such as `sha:refs/heads/x` moves origin/x, not the current branch), and so is a tip that is not origin's branch
+ * head now: the log never names a branch this clone did not push. A `--branch` of `refs/tags/<name>` records a tag
+ * push (addTag).
  */
 function add(argv: string[]): void {
     const args = new Args(argv, { values: ["branch", "old", "new", "by", "for", "word"] });
     args.maxPositional(1);
     const project = args.pos(0, "project");
     const dir = toliSelfCheckout(project) ?? projectCloneDir(project);
-    const branch = args.str("branch") ?? currentBranch(dir);
+    const given = args.str("branch");
+    const branch = given ?? currentBranch(dir);
     if (branch === null) throw new ToliError(`${dir} is on a detached HEAD: pass --branch <branch>`);
     gitOk(dir, ["check-ref-format", "--branch", branch]);
     if (branch.startsWith(TAG_PREFIX)) {
@@ -205,6 +247,7 @@ function add(argv: string[]): void {
             );
         }
     }
+    if (given === undefined) requireCheckedOutPush(dir, branch, after);
     const [remoteTip] = gitOk(dir, ["ls-remote", "origin", `refs/heads/${branch}`]).split("\t");
     if (remoteTip !== after) throw notOriginsTip(branch, remoteTip || null, after);
     const record = appendPush({ project, branch, old, new: after, ...pushAttribution(args) });
@@ -216,7 +259,7 @@ function list(argv: string[]): void {
     args.maxPositional(0);
     const pushes = listPushes();
     if (args.bool("json")) {
-        printJson(pushes);
+        printJson(pushes.map((entry, index) => ({ number: index + 1, ...entry })));
         return;
     }
     if (pushes.length === 0) {

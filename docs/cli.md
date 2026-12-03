@@ -281,9 +281,12 @@ says so; a title or body with nothing useful left after redaction is refused ([r
   machine and task, the owner's quoted word; inside `exec`, the issuing machine and task by default), and `digest`
   shows the last week's. `push-log add` records a raw `git push` made here from `origin/<branch>`'s reflog; it refuses
   a tracking ref a fetch moved last or a tip that is not origin's branch head (after `git push origin
-<sha>:refs/heads/<x>`, pass `--branch <x>`). `--branch refs/tags/<name>` records a raw tag push as `push --tag` logs
-  one: the object origin's tag holds, refused unless it peels to the local tag's commit (or the one `--new` names).
-  `push-log remove <n>` drops entry n of `push-log list`. `push`
+<sha>:refs/heads/<x>`, pass `--branch <x>`). Without `--branch` it logs the checked-out branch only when that is what
+  this clone pushed last: its tip is origin's tracking ref and no other `origin/*` ref got a push at or after it (after
+  `git push origin <other-branch>`, pass `--branch <other-branch>`). `--branch refs/tags/<name>` records a raw tag push
+  as `push --tag` logs one: the object origin's tag holds, refused unless it peels to the local tag's commit (or the one
+  `--new` names). `push-log remove <n>` drops entry n of `push-log list`; `list --json` gives each entry that `number`.
+  `push`
   refuses when the repo declares a pre-push hook git would not run (`--no-hooks-ok` pushes anyway) and warns about
   any other declared hook that is not installed ([projects.md](projects.md#git-hooks)); `--branch <b>` refuses, before
   any hook or gate runs, when the checkout is on another branch (the release catch-up's push lines name it). It also
