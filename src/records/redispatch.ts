@@ -33,7 +33,15 @@ import { spawnJawan } from "../jawans/spawn.ts";
 import { agentReportFile } from "./agents.ts";
 import { loadBacklog, type Task, updateTask } from "./backlog.ts";
 import { watchIdleMachine } from "./idle-machine.ts";
-import { briefPath, findStaleTasks, latestOfChain, type StaleAnswer, type StaleTask } from "./stale.ts";
+import { delegationBackAt } from "./slice-wait.ts";
+import {
+    briefPath,
+    findStaleTasks,
+    latestOfChain,
+    type StaleAnswer,
+    type StaleTask,
+    staleTaskMinutes,
+} from "./stale.ts";
 
 /** One task the tick re-dispatched: the jawan that died, the run that replaced it, and when. */
 type Redispatched = { from: string; run: string; at: string };
@@ -206,14 +214,20 @@ export function redispatchDeadRuns(tasks: Task[], at: Date = now()): string[] {
     const runs = listRuns();
     // An answer recorded after the jawan stopped (the user's, or the delegator's for delegated work) settled what the
     // task was held on, so it is its lead's to dispatch: toli never re-dispatches it, nor holds it again with the same
-    // question each time the answer's grace runs out (T899).
+    // question each time the answer's grace runs out (T899). A delegation that came back less than the stale minutes
+    // ago is its lead's too: its result woke the lead, however long ago the task's own jawan ended (T653).
     const byId = new Map(tasks.map((task) => [task.id, task]));
+    const graceMs = staleTaskMinutes() * 60_000;
     const dead = stale
         .filter((task) => {
             const answeredAt = byId.get(task.id)?.answeredAt;
             return (
                 answeredAt === undefined || task.endedAt === null || Date.parse(answeredAt) <= Date.parse(task.endedAt)
             );
+        })
+        .filter((task) => {
+            const record = byId.get(task.id);
+            return record === undefined || at.getTime() - delegationBackAt(record) >= graceMs;
         })
         .map((task) => {
             const death = deathOf(task, runs, at, idle.idleMinutes);

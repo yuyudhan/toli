@@ -828,7 +828,9 @@ answer` posts no wake of its own; only an answer forwarded from another machine'
   that died with its lead session, or a native subagent that ended while its task stayed active. A native subagent's
   end carries no outcome: one that finished closes, holds or hands over its task (a verifier run, `task wait`) within
   the stale minutes, so one whose task is still active then died on its harness (an auth broker or provider failure
-  mid-run) and is re-dispatched, about `oversight.staleTaskMinutes` (15) after it ended. A spawn run is continued with
+  mid-run) and is re-dispatched, about `oversight.staleTaskMinutes` (15) after it ended, or after the task's latest
+  delegation came back (done, dropped or handed back), whichever is later: that result wakes the lead, which acts on
+  it first. A spawn run is continued with
   the same brief (its omp session resumed, else a fresh run with a RESUME section), a subagent's task gets a spawn run
   of its brief (`data/projects/<p>/briefs/T<n>.md` or `T<n>-*.md`; without one it stays with the lead) with a
   `RE-DISPATCHED` section; either way the answers recorded since are added. A `Work: verify` brief is never spawned

@@ -128,6 +128,51 @@ describe("the tick re-dispatches a task whose jawan died, once", () => {
         expect(task(box, "T1")).toMatchObject({ status: "active", agent: second?.id });
     });
 
+    // T653: the subagent ended hours ago while its lead kept the task active and waited on a slice delegated to another
+    // machine. The slice's result wakes the lead, so the stale minutes run from that result, not from the old end.
+    test("a task whose slice just came back is its lead's: the stale minutes run from the slice's result", async () => {
+        const box = machine();
+        box.ok(["task", "add", "alpha", "ship the report page"]);
+        const briefs = join(box.root, "data", "projects", "alpha", "briefs");
+        mkdirSync(briefs, { recursive: true });
+        writeFileSync(join(briefs, "T1-verify.md"), BRIEF);
+        const agents = join(box.root, "state", "agents");
+        mkdirSync(agents, { recursive: true });
+        const dead = Bun.spawn(["true"]);
+        await dead.exited;
+        /** Subagent `agent` of lead `pid` ended at 08:10; slice m2/T9 reported done at `back`, ending T1's wait. */
+        const sliceBack = (agent: string, pid: number, back: string): void => {
+            box.ok(["task", "start", "T1", "--agent", agent], { now: START });
+            writeFileSync(
+                join(agents, `${agent}.json`),
+                JSON.stringify({ pid, at: "2026-03-04T08:10:00.000Z", endedAt: "2026-03-04T08:10:00.000Z" }),
+            );
+            editBacklog(box, (tasks) => {
+                const t1 = tasks.find((entry) => entry.id === "T1");
+                if (t1 === undefined) return;
+                t1.agentSession = { agent, pid };
+                t1.slices = ["m2/T9"];
+                t1.delegates = { "m2/T9": { status: "done", updatedAt: back, notes: 1 } };
+                delete t1.waitingOn;
+            });
+        };
+
+        // Its lead session lives: seconds after the slice's result, nothing is re-dispatched.
+        sliceBack("Lead1", process.pid, "2026-03-04T11:00:00.000Z");
+        box.ok(["job", "tick"], { now: "2026-03-04T11:00:05.000Z" });
+        expect(runs(box).filter((run) => run.id !== BLOCKER)).toHaveLength(0);
+        expect(task(box, "T1")).toMatchObject({ status: "active", agent: "Lead1" });
+
+        // Its lead session is gone: the grace restarts from the slice's result, then the task is re-dispatched.
+        sliceBack("Lead2", dead.pid, "2026-03-04T12:00:00.000Z");
+        box.ok(["job", "tick"], { now: "2026-03-04T12:10:00.000Z" });
+        expect(runs(box).filter((run) => run.id !== BLOCKER)).toHaveLength(0);
+        box.ok(["job", "tick"], { now: "2026-03-04T12:16:00.000Z" });
+        const next = runs(box).find((run) => run.id !== BLOCKER);
+        expect(next).toMatchObject({ status: "queued" });
+        expect(task(box, "T1")).toMatchObject({ status: "active", agent: next?.id });
+    });
+
     test("a subagent that died with its lead session gets a spawn run of the task's brief and the answers since", async () => {
         const box = machine();
         box.ok(["task", "add", "alpha", "build the report page"]);
