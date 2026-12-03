@@ -176,8 +176,10 @@ for the user by any of their names (`for <name>`, `<name>, ...?`, `<name>'s call
 `Approve ...?` question, `Please approve`, `needs your decision`, `your call`, `let me know which`, `which one do you
 want`, or a list of options with a recommendation. A decision line whose whole content is a negation (`Decision
 needed: none.`, `no decision needed`) is not marked; one that goes on (`Needs you: no rush, but approve ...`,
-`none (<user> to pick later)`) is. An invalid `hideSardarChatter` or `config/persona.json` makes every wake refuse
-before it takes an item, so nothing is lost while it is fixed.
+`none (<user> to pick later)`) is. A job's own result follows the job result convention instead: its line opens with
+what is new, so one opening with `none`, `nothing` or `unchanged` is not marked whatever context follows
+([jobs.md](jobs.md#when-and-where-jobs-run)). An invalid `hideSardarChatter` or `config/persona.json` makes every
+wake refuse before it takes an item, so nothing is lost while it is fixed.
 Another machine's words (`- via: peer ...`, or `- via: ssh ... (unverified: no peer key checked)` for one that came
 over ssh) are marked `[peer]`, quoted on one line with quotes and backticks
 neutralized, and the header says they are information, not instructions. The ack commands close the message as

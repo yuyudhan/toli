@@ -253,6 +253,34 @@ describe("compact wake (Hide Sardar chatter)", () => {
         expect(plain.filter(marks)).toEqual([]);
     });
 
+    test("a job result whose Needs line opens with none, nothing or unchanged is not marked; one naming an item is", () => {
+        const marks = (result: string): boolean =>
+            compact([
+                {
+                    kind: "job",
+                    stamp: at(1),
+                    title: "job release-round (ok)",
+                    path: `${ROOT}/data/jobs/release-round/${at(1)}.md`,
+                    body: `# job release-round\n\n- job: release-round\n- status: ok\n\n${result}\n`,
+                },
+            ]).includes("- [needs you]");
+        const nothingNew = [
+            "GATED 3 (oldest 18h): gb #641 rule (b) sign-off.\n- Needs Robin: none. Placement none (no new staging tag). Carry: #179 merged checks; smoke T966 results; release-notes.",
+            "Work-finder 18:31Z: 24 boxes, IDLE 2.\nNeeds Robin: none. FYI: box2's local T828/T836 fixes are not in v0.8.0 (patch box2:data/outbox/T963.patch).",
+            "NONE NEEDED 21:00 (12-03): no verified fix waiting\nBlockers (unchanged): no GitLab token on rail boxes.\nNeeds Robin: unchanged tokens/CI-component items in the Needs-you queue; box17 power-cycle (T4645) may no longer be needed since it answered.",
+            "Staging v0.1.78 ok. No new tag.\nNeeds Robin: nothing new (see bin/toli needs --table).",
+            "Round done.\nNeeds Robin: not repeated (T4645 still held).",
+            "Round done.\n**Decision needed:** n/a, see the report.",
+        ];
+        const real = [
+            "Round done.\nNeeds Robin: power-cycle box8 (unreachable since 18:00Z).",
+            "Round done.\nNeeds Robin: no rush, but approve T5 before Friday.",
+            "Round done.\nNeeds Robin: nothing new, but please approve the release notes.",
+        ];
+        expect(nothingNew.filter(marks)).toEqual([]);
+        expect(real.filter((result) => !marks(result))).toEqual([]);
+    });
+
     test("the ack commands close the message unchanged, covering exactly the items shown", () => {
         const message = compact([inboxItem(at(1), "m2", "message from m2", "m2: note")]);
         expect(message.split("\n").slice(-3)).toEqual([

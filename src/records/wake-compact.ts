@@ -92,9 +92,12 @@ function leadParagraph(body: string): string {
  * you: nothing new (all clear)`, `No decision needed from <user>.`, `nothing needs you`, `Nothing needs your
  * decision.`, an empty `Needs you (0):` digest header); anything more (`no rush, but approve ...`, `no-go or go`,
  * `none (<user> to pick later)`) keeps it, since a lost ask costs more than a false mark. Bold marks are read past,
- * so `**Needs <user>:** nothing` is the negated line it reads as.
+ * so `**Needs <user>:** nothing` is the negated line it reads as. A job's own result (`jobResult`) follows the job
+ * result convention (docs/jobs.md): its decision line opens with what is new for the user, so one that opens with
+ * `none`, `nothing`, `unchanged`, `not repeated`, `n/a` or a bare `no` says nothing new is needed, whatever context
+ * follows; an explicit ask anywhere in it still marks it.
  */
-function needsYou(title: string, item: string, names: string[]): boolean {
+function needsYou(title: string, item: string, names: string[], jobResult: boolean): boolean {
     if (HELD_TITLE.test(title)) return true;
     const body = item.replaceAll("**", "");
     const name = `(${names.map(escapeRegExp).join("|")})`;
@@ -128,10 +131,18 @@ function needsYou(title: string, item: string, names: string[]): boolean {
     const negatedBefore = new RegExp(`^${from}${tail}`, "i");
     const negation = "(none|nothing( new| more| further)?|no|n/a)";
     const negatedAfter = new RegExp(`^\\s*(\\(0\\)|${from}\\s*[:-]\\s*${negation}${tail})`, "i");
+    // The job result convention: the opening word is the verdict; context may follow it.
+    const nothingNew = new RegExp(
+        `^${from}\\s*[:-]\\s*(none\\b|nothing\\b|unchanged\\b|not repeated\\b|n/a(?!\\w)|no\\s*([.;,]|$))`,
+        "i",
+    );
     for (const match of body.matchAll(new RegExp(`decision needed|\\bneeds (you|your decision|${name})\\b`, "gi"))) {
         const before = body.slice(0, match.index).split("\n").at(-1) ?? "";
         const after = body.slice(match.index + match[0].length).split("\n", 1)[0] ?? "";
-        const negated = (/\b(no|nothing)\s+$/i.test(before) && negatedBefore.test(after)) || negatedAfter.test(after);
+        const negated =
+            (/\b(no|nothing)\s+$/i.test(before) && negatedBefore.test(after)) ||
+            negatedAfter.test(after) ||
+            (jobResult && nothingNew.test(after));
         if (!negated) return true;
     }
     return false;
@@ -164,7 +175,7 @@ function parse(item: WakeItem, names: string[]): Parsed {
         title,
         lead: leadParagraph(item.body),
         peer: OTHER_MACHINE_VIA.test(item.body),
-        needsYou: kindNeedsYou(item, title) ?? needsYou(title, item.body, names),
+        needsYou: kindNeedsYou(item, title) ?? needsYou(title, item.body, names, item.kind === "job"),
     };
 }
 

@@ -15,6 +15,7 @@ export function buildPrompt(job: JobConfig, runId: string, via: Via, machine: Ma
         `- Your last step is the shell command \`bin/toli job finish ${job.name} ${runId}\` (exact form at the end): a run is recorded only through it. Printing the result as your final message records nothing.`,
         "- Never push, merge, or open a PR. Never ask questions: nobody is watching this run.",
         "- Put anything that needs the user's decision into the result instead of asking.",
+        "- A result's `Needs <user>:` line opens with what is new for the user, the item first. When nothing new needs them, open it with `none`, `nothing`, `unchanged` or `not repeated` (context may follow): then the result is not marked [needs you].",
         userWordRule("Put it in the result instead."),
         "- A recommended option is not an answer: a held task (`bin/toli needs`) waits until the user replies, so never act on its recommended or any other option, nor file, start or dispatch work that does. A headless run is refused `task answer`, a `task add` or `task start` that names a held task, and `spawn` or `resume` of any work but scout.",
         job.shape === "scout"
