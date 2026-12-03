@@ -831,13 +831,18 @@ answer` posts no wake of its own; only an answer forwarded from another machine'
   mid-run) and is re-dispatched, about `oversight.staleTaskMinutes` (15) after it ended. A spawn run is continued with
   the same brief (its omp session resumed, else a fresh run with a RESUME section), a subagent's task gets a spawn run
   of its brief (`data/projects/<p>/briefs/T<n>.md` or `T<n>-*.md`; without one it stays with the lead) with a
-  `RE-DISPATCHED` section; either way the answers recorded since are added. Each re-dispatch is recorded
+  `RE-DISPATCHED` section; either way the answers recorded since are added. A `Work: verify` brief is never spawned
+  for a task that is not verify work: it checks the work from a machine that did not build it, and here it would run
+  in the builder's own clone, so the task stays with the lead. Each re-dispatch is recorded
   (`state/redispatched.json`): when that re-dispatched jawan dies again within 60 minutes, or the re-dispatch cannot
   start, the task is held with a question in `bin/toli needs`. A re-dispatched jawan that worked longer before it died
   (a long-lived release rail between reboots), or a jawan the lead started after toli's re-dispatch, died a fresh death
   and is re-dispatched again. A spawn run that ended on its own (done, failed on its harness, `run kill`), a subagent
   that stopped reporting, a machine marked full (`lead full`) and `lead.dispatch` "subagents" are left to the lead as
-  before. The tick logs each one (`T<n>: re-dispatched as <run> (queued)`,
+  before. So is a task reopened after it closed (`task start --reopen`, a hold, a new delegation for it): its follow-up
+  goes to a subagent by message or in a new brief, and its brief file is the round that closed, so the tick never
+  spawns it for the reopened task, with or without `--agent`, nor continues a run started before the reopen; the
+  stale-task wake names it. The tick logs each one (`T<n>: re-dispatched as <run> (queued)`,
   `T<n>: held, its re-dispatched jawan died too`). A task answered after its jawan stopped (by the user, or by its
   delegator for delegated work) is its lead's: the answer woke it, and the tick neither re-dispatches it nor holds it
   again with the same question once the answer's grace runs out. A loop or helper that holds something for a task's

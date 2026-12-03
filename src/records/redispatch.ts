@@ -14,12 +14,18 @@
 // limit is resumed after a back-off (30 minutes, doubling per limit stop in a row, at most 4 hours), as often as it
 // takes, never held. A spawn run that ended on its own (done, failed on its harness, killed by `run kill`) stays with
 // the lead, as before, and so does a task answered after its jawan stopped: the answer woke its lead, so toli never
-// raises the same hold again over it (T899).
+// raises the same hold again over it (T899). A task reopened after it closed (Task.reopenedAt) is a follow-up its lead
+// hands out (to a subagent by message, or in a new brief): its brief file is the round that closed, so toli never
+// spawns it again, nor continues a run started before the reopen (T1120). A `Work: verify` brief checks the task's
+// work from a machine that did not build it, so it is never spawned for the task here unless the task is that verify
+// work (Task.verify): it would run in the builder's own clone.
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { paths } from "../core/paths.ts";
 import { now, readJson, withLock, writeJsonAtomic } from "../core/util.ts";
 import { machineDispatch } from "../fleet/dispatch.ts";
 import { currentFull } from "../fleet/full.ts";
+import { briefWork } from "../harness/models.ts";
 import { continueRun } from "../jawans/continue.ts";
 import { diedWithoutOutcome, LIMIT_STOP } from "../jawans/death.ts";
 import { type JawanRun, listRuns } from "../jawans/runs.ts";
@@ -127,8 +133,21 @@ function redispatchSection(task: StaleTask, death: Death): string {
     ].join("\n");
 }
 
-/** Re-dispatch `task`: continue its stopped spawn run, or spawn its brief for a subagent. Null when it has no brief. */
-function redispatch(task: StaleTask, death: Death): JawanRun | null {
+/**
+ * Whether `death` on a task reopened at `reopenedAt` is the lead's (T1120): a fresh spawn would run the closed round's
+ * brief, and a run started before the reopen worked on that round.
+ */
+function beforeReopen(death: Death, reopenedAt: string | undefined): boolean {
+    if (reopenedAt === undefined) return false;
+    return death.run === null || Date.parse(death.run.startedAt) < Date.parse(reopenedAt);
+}
+
+/**
+ * Re-dispatch `task`: continue its stopped spawn run, or spawn its brief for a subagent. Null when it has no brief, or
+ * its brief is verify work (`Work: verify`) and the task (`verify`) is not: the brief is for a machine that did not
+ * build the work, never for this clone.
+ */
+function redispatch(task: StaleTask, death: Death, verify: boolean): JawanRun | null {
     if (death.run !== null) {
         const answers = answersText(task.answers);
         const limited = death.backoffMinutes !== undefined;
@@ -143,8 +162,10 @@ function redispatch(task: StaleTask, death: Death): JawanRun | null {
     }
     const brief = briefPath(task.project, task.id);
     if (brief === null) return null;
+    const path = join(paths.root(), brief);
+    if (!verify && briefWork(readFileSync(path, "utf8")) === "verify") return null;
     const run = spawnJawan({
-        briefPath: join(paths.root(), brief),
+        briefPath: path,
         task: task.id,
         extra: redispatchSection(task, death),
     });
@@ -175,7 +196,8 @@ function hold(id: string, question: string): void {
  * no agent activity for oversight.idleMachineMinutes (watchIdleMachine, which also alerts when no lead session lives)
  * a subagent that stopped reporting is dead too. Nothing is re-dispatched on a machine marked full or whose jawans run
  * only as the interactive Sardar's subagents (`lead.dispatch` "subagents"); those tasks stay with the lead through
- * the stale-task wake. Returns the log lines.
+ * the stale-task wake, and so does a reopened task's death from before its follow-up (beforeReopen). Returns the log
+ * lines.
  */
 export function redispatchDeadRuns(tasks: Task[], at: Date = now()): string[] {
     const idle = watchIdleMachine(tasks, at);
@@ -185,16 +207,21 @@ export function redispatchDeadRuns(tasks: Task[], at: Date = now()): string[] {
     // An answer recorded after the jawan stopped (the user's, or the delegator's for delegated work) settled what the
     // task was held on, so it is its lead's to dispatch: toli never re-dispatches it, nor holds it again with the same
     // question each time the answer's grace runs out (T899).
-    const answered = new Map(tasks.map((task) => [task.id, task.answeredAt]));
+    const byId = new Map(tasks.map((task) => [task.id, task]));
     const dead = stale
         .filter((task) => {
-            const answeredAt = answered.get(task.id);
+            const answeredAt = byId.get(task.id)?.answeredAt;
             return (
                 answeredAt === undefined || task.endedAt === null || Date.parse(answeredAt) <= Date.parse(task.endedAt)
             );
         })
-        .map((task) => ({ task, death: deathOf(task, runs, at, idle.idleMinutes) }))
-        .filter((entry): entry is { task: StaleTask; death: Death } => entry.death !== null);
+        .map((task) => {
+            const death = deathOf(task, runs, at, idle.idleMinutes);
+            const record = byId.get(task.id);
+            const theirs = death !== null && beforeReopen(death, record?.reopenedAt);
+            return { task, death: theirs ? null : death, verify: record?.verify === true };
+        })
+        .filter((entry): entry is { task: StaleTask; death: Death; verify: boolean } => entry.death !== null);
     return withLock(paths.lock("redispatch"), () => {
         const state = readJson<RedispatchState>(paths.redispatchState(), { tasks: {} });
         const open = new Set(
@@ -205,10 +232,10 @@ export function redispatchDeadRuns(tasks: Task[], at: Date = now()): string[] {
         const kept: Record<string, Redispatched> = {};
         for (const [id, entry] of Object.entries(state.tasks)) if (open.has(id)) kept[id] = entry;
         const lines = [...idle.lines];
-        for (const { task, death } of dead) {
+        for (const { task, death, verify } of dead) {
             if (death.backoffMinutes !== undefined) {
                 try {
-                    const run = redispatch(task, death);
+                    const run = redispatch(task, death, verify);
                     lines.push(
                         `${task.id}: resumed as ${run?.id} (${run?.status}) after a ${death.backoffMinutes}-minute back-off from a rate/usage limit`,
                     );
@@ -230,7 +257,7 @@ export function redispatchDeadRuns(tasks: Task[], at: Date = now()): string[] {
             }
             let run: JawanRun | null;
             try {
-                run = redispatch(task, death);
+                run = redispatch(task, death, verify);
             } catch (error) {
                 const reason = error instanceof Error ? error.message : String(error);
                 hold(
@@ -240,7 +267,7 @@ export function redispatchDeadRuns(tasks: Task[], at: Date = now()): string[] {
                 lines.push(`${task.id}: held, re-dispatch failed: ${reason}`);
                 continue;
             }
-            // A subagent's task with no brief file stays with the lead (the stale-task wake names it).
+            // A subagent's task with no brief file of its own stays with the lead (the stale-task wake names it).
             if (run === null) continue;
             kept[task.id] = { from: death.run?.id ?? task.agent ?? "", run: run.id, at: at.toISOString() };
             lines.push(`${task.id}: re-dispatched as ${run.id} (${run.status}): its jawan ${death.how}`);

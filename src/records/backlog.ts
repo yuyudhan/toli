@@ -114,6 +114,11 @@ export type Task = {
     updatedAt: string;
     startedAt?: string;
     doneAt?: string;
+    /**
+     * When a done or dropped task last opened again (`task start --reopen`, a hold, a new delegation for it): its brief
+     * file is the round that closed, so toli never re-dispatches it for the follow-up (src/records/redispatch.ts).
+     */
+    reopenedAt?: string;
 } & DelegationFields;
 
 export type BacklogFile = { nextId: number; tasks: Task[] };
@@ -144,8 +149,10 @@ export function updateTask(id: string, fn: (task: Task) => void): Task {
         if (!task) throw new ToliError(`unknown task "${id}"`);
         const copy = structuredClone(task);
         fn(task);
-        // Every way a dropped task opens again (start --reopen, a hold, a new delegation for it) leaves its old reason.
+        // Every way a dropped task opens again (start --reopen, a hold, a new delegation for it) leaves its old reason,
+        // and every way a closed task opens again starts a follow-up round.
         if (task.status !== "dropped") delete task.dropReason;
+        if (isClosed(copy.status) && !isClosed(task.status)) task.reopenedAt = now().toISOString();
         task.updatedAt = now().toISOString();
         return { before: copy, after: { ...task } };
     });
