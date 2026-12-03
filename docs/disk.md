@@ -204,6 +204,33 @@ it`; a done or dropped task's old jawan tag holds nothing, since that subagent l
     (step 1 above) still judges by mtime where it must: nothing holds it, and it may go whole next anyway. The
     keeper's fallback sweep (when the keeper fails) trims a held clone's target the same way.
 
+    A target a live build holds (see "Live builds": a cargo or rustc building into it, a held heavy-build slot or a
+    running gate in its checkout), held checkout or not, is never trimmed like that, but still under the floor after
+    step 2 it loses what that build cannot be using (T1041: a release gate built for days in one checkout while its
+    target grew to 315 GB, half of it superseded artifacts, and the keeper, keeping the target whole, freed nothing).
+    The keeper takes when the oldest live build using the target started (from its process: the cargo or rustc, the
+    slot's holder or the gate's runner) and removes, without cargo's locks, whole cargo units in each profile's
+    `deps`, `build`, `.fingerprint` and `incremental` folders that nothing read or wrote since before that start, and
+    for at least `capacity.diskLiveSweepMinutes` (default 1440, a day). A unit is every entry carrying one cargo hash
+    (`libserde-<hash>.rlib`, its `.rmeta`, test binary and dep-info, `build/serde-<hash>`,
+    `.fingerprint/serde-<hash>`): it goes whole or not at all, and since a build reads every unit's fingerprint as it
+    starts, a unit the build uses stays. Use is told by access time only: on a Linux relatime mount (access time
+    refreshed at most once a day) only what nobody read for a day before the build started goes; where access time
+    never tells use (noatime, macOS without strictatime), or the build's start cannot be told, nothing goes and the
+    keeper says why (`kept <target>: in use (cargo (pid N) builds in <dir>; cannot tell when cargo (pid N) started)`).
+    Nothing newer than the build's start goes, nor anything a process holds open, runs or maps. Each target's line says
+    what it freed (`swept N stale artifacts from <target> under a live build (unused since <time>: before <build>
+ started at <time> and for 1440 min, by atime: ...), freed X GB (B bytes) (step 1: stale artifacts of a target a
+ live build holds)`).
+
+    A build can start checking its units while the keeper sweeps, so the keeper decides each unit again as it goes.
+    It first moves the unit's fingerprint aside to a `.toli-quarantine.` name, so no cargo can find the unit up to
+    date any more (one that looks rebuilds it), then checks every entry of the unit once more: if any was read or
+    written since, the fingerprint goes back and the unit stays whole. Otherwise its other entries move aside too, are
+    checked a last time and go. Whatever a cargo writes under a unit's names meanwhile is never deleted. A keeper
+    killed part way leaves `.toli-quarantine.` entries behind; the next sweep deletes them, which only makes cargo
+    rebuild those units.
+
     The wipe takes cargo's own file locks (`.cargo-lock`, `.cargo-build-lock`, `.cargo-artifact-lock`; cargo holds
     them while it compiles) and then checks that no process and no live build (see "Live builds") uses the target.
     Cargo releases its locks before it runs
@@ -240,11 +267,12 @@ it`; a done or dropped task's old jawan tag holds nothing, since that subagent l
     above), as is one a killed keeper left behind.
 
     A target that is in use right now (jawans building it back to back hold its lock all the time) is kept whole:
-    the keeper never deletes part of a target under a live build. Cargo links up-to-date artifacts it compiled hours
-    ago, so artifacts left unwritten for hours are not stale to a running build, and deleting them breaks it at link
-    time (`crate ... required in rlib format, but was not found`). A target a live build uses never goes, nor one a
-    lock or an open file holds. The keeper tries the wipe once; it checks
-    `state/disk-keep.pause` before the wipe, so a job that writes the pause is not cut off.
+    beyond the units a live build cannot be using (above), the keeper never deletes part of a target under a live
+    build. Cargo links up-to-date artifacts it compiled hours ago, so artifacts left unwritten for hours are not stale
+    to a running build, and deleting them breaks it at link time
+    (`crate ... required in rlib format, but was not found`). A target a live build uses never goes, nor one a lock
+    or an open file holds. The keeper tries the wipe once; it checks `state/disk-keep.pause` before the wipe, so a job
+    that writes the pause is not cut off.
 
     no-mistakes runs each gate push in a detached worktree, `$NM_HOME/worktrees/<repo>/<run>` (`NM_HOME` defaults to
     `~/.no-mistakes`), and removes it when the run ends, best effort: a run whose checks started a compose stack leaves
@@ -428,7 +456,9 @@ An argument naming a path in a target (`--target-dir`, rustc's `--out-dir`) or a
 holder writes its working directory and `CARGO_TARGET_DIR` into the slot's lock file (`state/build-slots/<n>.lock`)
 when it takes the slot, and the keeper reads that only while the slot is held. A build in a slot or a gate is
 therefore seen even between two cargo runs, and a build whose target lies outside the checkout it works in (a shared
-`CARGO_TARGET_DIR`) is seen too. Such a target is never deleted, at any step.
+`CARGO_TARGET_DIR`) is seen too. Such a target is never deleted, at any step; under the floor it only loses the
+artifacts its live builds cannot be using (step 1). A build's start is its process's: `/proc/<pid>/stat` on Linux,
+`ps -o lstart` on macOS.
 
 ### sccache at its cap
 
@@ -544,6 +574,7 @@ still shows up in `disk keep` and `doctor`.
         "diskKeepGB": 60,
         "sccacheCapGB": 10,
         "diskSweepStaleMinutes": 180,
+        "diskLiveSweepMinutes": 1440,
         "diskBuildTools": ["my-queue"],
         "diskCacheVolumes": ["target", "node_modules", "cargo_target", "cargo_registry", "cargo_git"]
     }
@@ -558,6 +589,9 @@ to its own cap.
 `diskSweepStaleMinutes` is how long an artifact in an idle target must go unused before step 1's sweep or the fallback
 sweep (see "On a full disk") deletes it (a positive number of minutes; at 1440 or more, Linux `relatime` access times
 count too).
+`diskLiveSweepMinutes` (default 1440, a positive number of minutes) is the least time an artifact in a target a live
+build holds must go unused, besides being unused since before that build started, before step 1 sweeps it (see
+"What it deletes, in order").
 `diskBuildTools` (default none) names this machine's own build tools, such as a project's build queue that runs
 cargo from above its workspaces: while one runs, a target in a workspace it works in, above or names counts as in
 use. An entry is a program name, matched against every word of a command line by file name (`my-queue` also
