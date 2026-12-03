@@ -23,6 +23,7 @@
 // private object directory and returns it as `git format-patch` text; no ref, index, working tree or runtime moves.
 // `--branch <new> --from <base>` (commit-from.ts) runs it on <base> with the named paths' working-tree change against
 // HEAD and creates <new> there; the checkout's branch, index and working tree stay as they are.
+// `--branch <b>` the checkout is not on (CommitRequest.onto) moves only refs/heads/<b>, from <b>'s tip.
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -33,7 +34,7 @@ import { paths } from "../core/paths.ts";
 import { out, ToliError, warn } from "../core/util.ts";
 import { activeRuntime, syncRuntime } from "../release/runtime.ts";
 import { toliSelfCheckout } from "./builtin.ts";
-import { commitTarget, fromTarget } from "./commit-branch.ts";
+import { commitTarget, fromTarget, requireOffCheckout } from "./commit-branch.ts";
 import { buildCommit } from "./commit-build.ts";
 import { commitFrom } from "./commit-from.ts";
 import { type HookLimit, hookLimit } from "./commit-hooks.ts";
@@ -54,13 +55,15 @@ export function stripAiTrailers(message: string): string {
 }
 
 export type CommitRequest = {
-    /** The checkout to commit in; its checked-out branch moves. */
+    /** The checkout to commit in; its checked-out branch moves, unless `onto` names another. */
     dir: string;
     /**
      * The branch the checkout was checked to be on (commitTarget): the commit is refused when `dir` has moved to another
      * one since, instead of landing there.
      */
     branch?: string;
+    /** Instead of `branch`: a local branch out in no worktree (requireOffCheckout), moved alone from its tip. */
+    onto?: string;
     /** Paths (relative to `dir`) whose working-tree state is committed whole, deletions included. */
     paths: string[];
     /** Unified diffs (`git diff` output) whose hunks are committed, applied in order; the working tree is not read for them. */
@@ -117,12 +120,20 @@ function attemptCommit(
     adopted: boolean,
 ): Committed | null {
     const { dir } = request;
-    const branch = currentBranch(dir);
-    if (branch === null) throw new ToliError(`refusing: ${dir} is on a detached HEAD; commit on a branch`);
-    if (request.branch !== undefined && branch !== request.branch)
-        throw new ToliError(
-            `refusing: ${dir} is on "${branch}", but the commit was for "${request.branch}" (the checkout moved); nothing was committed`,
-        );
+    let branch: string;
+    if (request.onto === undefined) {
+        const checkedOut = currentBranch(dir);
+        if (checkedOut === null) throw new ToliError(`refusing: ${dir} is on a detached HEAD; commit on a branch`);
+        if (request.branch !== undefined && checkedOut !== request.branch)
+            throw new ToliError(
+                `refusing: ${dir} is on "${checkedOut}", but the commit was for "${request.branch}" (the checkout moved); nothing was committed`,
+            );
+        branch = checkedOut;
+    } else {
+        // Again for each attempt: a checkout that switched onto the branch since would be left behind by the move.
+        requireOffCheckout(dir, request.onto);
+        branch = request.onto;
+    }
     const ref = `refs/heads/${branch}`;
     const parent = headSha(dir, ref);
     const { sha, subject, files, merge, amended, kept, patched, check } = buildCommit(request, parent, branch, adopted);
@@ -190,13 +201,15 @@ export function safeCommit(request: CommitRequest, hooks: CommitHooks = {}): Com
         );
     if (request.resolved === true && request.merge === undefined)
         throw new ToliError("--resolved goes with --merge <ref>: it commits a merge whose conflicts you resolved");
-    const adopted = adoptsMerge(request.dir, request.merge);
+    const adopted = request.onto === undefined && adoptsMerge(request.dir, request.merge);
     for (let attemptNo = 1; attemptNo <= 2; attemptNo++) {
         const committed = attemptCommit(request, attemptNo, hooks, adopted);
         if (committed === null) {
             if (attemptNo === 1) warn("toli: the branch moved while committing; retrying once from its new tip");
             continue;
         }
+        // The checkout was not on the branch: its HEAD, index and working tree stay exactly as they were.
+        if (request.onto !== undefined) return committed;
         // The adopted `git merge` is now committed: end it, leaving the index and working tree for the steps below.
         const quit = adopted ? git(request.dir, ["merge", "--quit"]) : null;
         if (quit !== null && quit.code !== 0)
@@ -301,7 +314,7 @@ export function commitCommand(argv: string[]): void {
         throw new ToliError("--patch-out is for toli's own checkout: bin/toli commit toli --patch-out <file> ...");
     if (patchOut !== undefined && named !== undefined)
         throw new ToliError("--patch-out builds on HEAD: drop --branch (the patch names no branch; git am applies it)");
-    const target: { dir: string; branch?: string } =
+    const target: { dir: string; branch?: string; offCheckout?: boolean } =
         from !== undefined && named !== undefined
             ? fromTarget(name, args.str("task"), named)
             : toliRoot === null
@@ -316,9 +329,11 @@ export function commitCommand(argv: string[]): void {
         .all("patch")
         .map((file) => ({ name: file, diff: readFileSync(resolve(process.cwd(), file), "utf8") }));
     const check = commitCheck(name, args.str("task"), patchOut === undefined && merge === undefined);
+    const on =
+        target.branch === undefined ? {} : target.offCheckout ? { onto: target.branch } : { branch: target.branch };
     const request: CommitRequest = {
         dir,
-        ...(target.branch === undefined ? {} : { branch: target.branch }),
+        ...on,
         paths: args.rest.filter((file) => file !== ""),
         patches,
         ...(merge === undefined ? {} : { merge }),

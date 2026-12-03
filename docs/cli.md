@@ -236,12 +236,15 @@ says so; a title or body with nothing useful left after redaction is refused ([r
   `toli` as the project commits toli itself on `develop`
   ([development.md](development.md#working-on-toli-itself-in-place-landed-with-bintoli-commit)).
   Besides the project's working branch, `commit` (with `--task` and `--merge` too) lands on: the branch `--branch <b>`
-  names, when the checkout is on it; the running task's own branch (`--task` or the jawan's task, by the project's
-  `--task-branch` pattern or `toli/<T-id>-*`); and a branch matching the project's `--release-branches` globs. It
-  still refuses a checkout on any other branch or one that moved since the check, a detached HEAD, and `main` or
-  origin's default branch unless the project's mode is `commit` (or it is the project's fixed `--branch`); toli's own
-  `main` always. Each refusal names the flag to pass ([projects.md](projects.md#committing-on-another-branch)). From a
-  task's per-task workspace, `--branch` naming another branch than the task's is refused: one task per branch.
+  names, in the checkout when it is on it, else onto that existing local branch from a private index without touching
+  the checkout's HEAD, index or working tree (no worktree may have it out; every guard still runs, and the named paths
+  are still read from the working tree; push it with `push --sha <commit> --to <b>`); the running task's own branch
+  (`--task` or the jawan's task, by the project's `--task-branch` pattern or `toli/<T-id>-*`); and a branch matching the
+  project's `--release-branches` globs. It still refuses a checkout that moved since the check, a detached HEAD without
+  `--branch`, and `main` or origin's default branch unless the project's mode is `commit` (or it is the project's fixed
+  `--branch`); toli's own `main` always, and on toli's own checkout `--branch` only names the branch it is on. Each
+  refusal names the flag to pass ([projects.md](projects.md#committing-on-another-branch)). From a task's per-task
+  workspace, `--branch` naming another branch than the task's is refused: one task per branch.
   `--branch <new> --from <base>` instead creates `<new>` from `<base>` (`origin/main`, say) holding one commit: the
   named paths' working-tree change against the checkout's HEAD (deletions included) and any `--patch` hunks, applied
   onto `<base>`'s tree, with every check above (the revert guard against `<base>`'s history) and the project's

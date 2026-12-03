@@ -94,29 +94,30 @@ describe("commit --branch <b>", () => {
         expect(tip(box, dir, "main")).toBe(sha);
     });
 
-    test("refuses a branch the clone is not on, naming both", () => {
+    test("refuses a branch the clone is not on that is no local branch, saying how to create it", () => {
         const { box, dir, commit } = setUp();
         box.git(dir, ["switch", "-c", "piece/other"]);
         const refs = edit(box, dir, "a.txt");
         const message = refusal(() => commit(["app", "--branch", "piece/login", "-m", "add a", "--", "a.txt"]));
-        expect(message).toContain('is on "piece/other", but --branch names "piece/login"');
-        expect(message).toContain(`git -C ${dir} switch piece/login`);
+        expect(message).toContain('--branch "piece/login" is not a local branch');
+        expect(message).toContain(`git -C ${dir} branch piece/login <start>`);
         expect(box.git(dir, ["for-each-ref", "refs/heads"])).toBe(refs);
     });
 
-    test("refuses a detached HEAD, with or without the flag", () => {
+    test("a detached HEAD is refused without the flag; --branch commits onto the branch, HEAD staying put", () => {
         const { box, dir, commit } = setUp();
         box.git(dir, ["switch", "--detach"]);
         const refs = edit(box, dir, "a.txt");
         const head = tip(box, dir);
-        expect(refusal(() => commit(["app", "--branch", "main", "-m", "add a", "--", "a.txt"]))).toContain(
-            'is on a detached HEAD, but --branch names "main"',
-        );
         const bare = refusal(() => commit(["app", "-m", "add a", "--", "a.txt"]));
         expect(bare).toContain("is on a detached HEAD");
         expect(bare).toContain("then pass --branch <b>");
-        expect(tip(box, dir)).toBe(head);
         expect(box.git(dir, ["for-each-ref", "refs/heads"])).toBe(refs);
+        const sha = commit(["app", "--branch", "main", "-m", "add a", "--", "a.txt"]);
+        expect(tip(box, dir, "main")).toBe(sha);
+        expect(tip(box, dir, `${sha}^`)).toBe(head);
+        expect(tip(box, dir)).toBe(head);
+        expect(box.git(dir, ["rev-parse", "--abbrev-ref", "HEAD"])).toBe("HEAD");
     });
 
     test("refuses the default branch when the project delivers through pull requests", () => {

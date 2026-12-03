@@ -52,6 +52,7 @@ export function buildCommit(request: CommitRequest, parent: string, label: strin
                   named: request.paths,
                   patched: (request.patches ?? []).length > 0,
                   adopted,
+                  checkedOut: request.onto === undefined,
               });
     // The named paths and patch apply on top of the merge result; the merge itself needs no naming, except the
     // conflicted paths of a resolved merge, whose working-tree versions replace merge-tree's conflict markers.

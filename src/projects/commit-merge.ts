@@ -22,10 +22,11 @@ export type Merge = {
 /**
  * The merge of `ref` into `parent` (`git merge-tree --write-tree`, which touches neither index nor working tree).
  * Refuses a ref already contained in `parent`, a conflicted merge unless `resolved`, `resolved` on a clean merge
- * that names no fix (no path, no `patched` diff), and local changes to the files it changes other than the
- * conflicted ones, the named lock files and, when `resolved`, the named paths (those hold the resolution and its
- * fixes). Named lock files replace the merged text: a lock file can merge cleanly yet miss what both sides added, so
- * the committer's regenerated one goes through `checkLockFiles` instead. An `adopted` merge (`git merge` already
+ * that names no fix (no path, no `patched` diff), and, when the result is `checkedOut` afterwards (the checkout is on
+ * the branch; not for a commit onto another branch, CommitRequest.onto), local changes to the files it changes other
+ * than the conflicted ones, the named lock files and, when `resolved`, the named paths (those hold the resolution and
+ * its fixes). Named lock files replace the merged text: a lock file can merge cleanly yet miss what both sides added,
+ * so the committer's regenerated one goes through `checkLockFiles` instead. An `adopted` merge (`git merge` already
  * wrote it into the working tree) instead refuses merged files not named whose working-tree or index copy differs
  * from the merge result (adoptedEdits): the commit would take the merge result and checking it out would overwrite them.
  */
@@ -33,9 +34,9 @@ export function cleanMerge(
     dir: string,
     parent: string,
     ref: string,
-    options: { resolved: boolean; named: string[]; patched: boolean; adopted: boolean },
+    options: { resolved: boolean; named: string[]; patched: boolean; adopted: boolean; checkedOut: boolean },
 ): Merge {
-    const { resolved, named, patched, adopted } = options;
+    const { resolved, named, patched, adopted, checkedOut } = options;
     const commit = resolveSha(dir, ref);
     if (commit === null) throw new ToliError(`--merge ${ref}: no such commit`);
     if (git(dir, ["merge-base", "--is-ancestor", commit, parent]).code === 0)
@@ -72,7 +73,7 @@ export function cleanMerge(
             throw new ToliError(
                 `refusing: ${edited.join(", ")} differ from the result of merging ${ref} (their working-tree or staged copy is not the merge result, which this commit would take and check out over them); name them to commit your version (as Merge-amended: trailers), or bring them back to the merge result (git checkout ${tree.slice(0, 12)} -- <path>)`,
             );
-    } else if (checked.length > 0 && checkoutDirty(dir, { ignored: true, paths: checked })) {
+    } else if (checkedOut && checked.length > 0 && checkoutDirty(dir, { ignored: true, paths: checked })) {
         // Whether they differ comes from git exit statuses (checkoutDirty); `git status` only names them below.
         // Raw stdout: gitOk trims, which would eat the first line's leading status column (" M CHANGELOG.md").
         const listed = git(dir, [

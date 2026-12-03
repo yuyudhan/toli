@@ -217,19 +217,33 @@ user's word a jawan runs `bin/toli push shop --task T42 --word "<the user's word
 `bin/toli commit` lands on the project's working branch (or, under a per-task strategy, the task's own branch), and
 on three more without a `project set --branch` round trip or a plain `git commit`:
 
-- `--branch <b>`: the branch a brief names (a release branch, a per-task piece branch). The checkout must already be
-  on `<b>`; the flag works with `--task` (where `<b>` must also be the task's branch) and `--merge`.
+- `--branch <b>`: the branch a brief names (a release branch, a per-task piece branch). When the checkout is on
+  `<b>` the commit lands there as usual. When it is not, `<b>` must be an existing local branch that no worktree has
+  out: the commit is built on `<b>`'s tip in a private index and moves only `refs/heads/<b>`, leaving the checkout's
+  HEAD, index and working tree alone (the named paths are still read from the working tree; `--patch` hunks need
+  none), so a shared same-branch clone never switches. Every guard still runs on it: secrets, lock files, the revert
+  check against `<b>`'s own recent commits, the pre-commit and commit-msg hooks, and both parents for `--merge`
+  (`--resolved` included; a `git merge` in progress in the checkout is not adopted). The flag works with `--task`
+  (where `<b>` must be the task's own branch, checked out in its workspace: one task per branch) and `--merge`.
 - The running task's own branch: the clone on the task's branch by the project's `--task-branch` pattern, any
   machine, or `toli/<T-id>-<slug>`, for the task `--task` names or the jawan runs for; another task's branch stays
   refused.
 - A release branch the project declares: `bin/toli project set <name> --release-branches "release/*,hotfix-*"`
   (globs; `*` matches any run of characters, `/` included; `none` clears them).
 
-Still refused: a checkout on any other branch, or one that switched branch between the check and the commit; a
-detached HEAD; and `main` or origin's default branch, by flag or release pattern, unless the project's mode is
-`commit` or it is the project's own fixed `--branch` (a `pr` or `no-mistakes` project's mainline moves by a reviewed
-merge). toli's own checkout takes `--branch <b>` too but never for `main`, and `--patch-out` takes none. Each refusal
-names the flag that lands the commit when the brief does name the branch the checkout is on.
+Still refused: a checkout that switched branch between the check and the commit (or switched onto the `--branch`
+branch); a detached HEAD without `--branch`; and `main` or origin's default branch, by flag or release pattern,
+unless the project's mode is `commit` or it is the project's own fixed `--branch` (a `pr` or `no-mistakes` project's
+mainline moves by a reviewed merge). A project with a fixed working branch keeps its rule for commits without the
+flag. toli's own checkout takes `--branch <b>` too, only while on `<b>` and never for `main`, and `--patch-out` takes
+none. Each refusal names the flag that lands the commit when the brief does name the branch the checkout is on.
+
+`bin/toli push <p> --branch <b>` still pushes only from a checkout on `<b>`. To push a commit the checkout is not on,
+name it: `bin/toli push <p> --sha <commit> --to <b>`. When the checkout's HEAD has another tree, toli cannot run the
+project's declared check or `--gate` on the pushed tree, so each must already have a sealed pass on exactly that tree
+(`bin/toli gate run <p> --recipe "<recipe>"` in a clean checkout at the commit; `bin/toli gate check` shows it), else
+the push is refused naming the command. The pre-push hook still runs as on any push, never skipped silently; the push
+is never forced, needs the same `--word` or standing grant, and is recorded in the push log like any other.
 
 To offer work from a clone on another branch as a new branch cut from a base (several fixers sharing one same-branch
 clone, each sending its fix from `origin/main`), name the new branch and its base:

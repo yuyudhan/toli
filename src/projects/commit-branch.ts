@@ -1,9 +1,11 @@
 // The branch `bin/toli commit` lands on (src/projects/commit.ts): the project's working branch or the task's own, and
-// besides them the branch `--branch <b>` names when the checkout is on it, the running task's own branch (the
-// project's task-branch pattern, or `toli/<id>-*`), and the project's declared release-branch patterns (`project set
-// --release-branches`). The default branch stays refused to those three unless the project's mode commits straight to
-// it. `--branch <new> --from <base>` (fromTarget) names a new branch instead, which the checkout never switches to.
-import { currentBranch } from "../core/git.ts";
+// besides them the branch `--branch <b>` names (checked out in the checkout, or a local branch no worktree has out,
+// committed from a private index without touching the checkout; from a task's per-task workspace only the task's own
+// branch), the running task's own branch (the project's task-branch pattern, or `toli/<id>-*`), and the project's
+// declared release-branch patterns (`project set --release-branches`). The default branch stays refused to those three
+// unless the project's mode commits straight to it. `--branch <new> --from <base>` (fromTarget) names a new branch
+// instead, which the checkout never switches to.
+import { currentBranch, gitOk } from "../core/git.ts";
 import { addressName } from "../core/persona.ts";
 import { run, ToliError } from "../core/util.ts";
 import { DEVELOP_BRANCH, RELEASE_BRANCH } from "../release/release.ts";
@@ -25,7 +27,7 @@ function requireValidBranchName(named: string): void {
         throw new ToliError(`--branch "${named}" is not a valid branch name`);
 }
 
-/** `--branch <b>`: refuse an invalid name, a detached HEAD, and a checkout on any branch but `<b>`. */
+/** `--branch <b>` on toli's own checkout: refuse an invalid name, a detached HEAD, and a checkout on any branch but `<b>`. */
 function requireNamedBranch(dir: string, actual: string | null, named: string): void {
     requireValidBranchName(named);
     if (actual === named) return;
@@ -33,6 +35,32 @@ function requireNamedBranch(dir: string, actual: string | null, named: string): 
         `refusing: ${dir} is on ${actual === null ? "a detached HEAD" : `"${actual}"`}, but --branch names "${named}": ` +
             `commit from the branch it names (git -C ${dir} switch ${named}, only with a clean tree), ` +
             "or name the branch the work is on",
+    );
+}
+
+/**
+ * `--branch <b>` for a branch the checkout is not on: `<b>` must be a valid name, an existing local branch, and out in
+ * no worktree (moving a branch another checkout has out would leave its index and working tree behind it). The commit
+ * then lands on refs/heads/<b> from a private index (src/projects/commit.ts), leaving this checkout alone.
+ */
+export function requireOffCheckout(dir: string, named: string): void {
+    requireValidBranchName(named);
+    if (!refExists(dir, `refs/heads/${named}`))
+        throw new ToliError(
+            `refusing: --branch "${named}" is not a local branch of ${dir}, and the checkout is not on it: create it ` +
+                `where it starts (git -C ${dir} branch ${named} <start>), then commit again`,
+        );
+    const listed = gitOk(dir, ["worktree", "list", "--porcelain"]).split("\n");
+    const holder = listed.indexOf(`branch refs/heads/${named}`);
+    if (holder === -1) return;
+    const path = listed
+        .slice(0, holder)
+        .reverse()
+        .find((line) => line.startsWith("worktree "))
+        ?.slice("worktree ".length);
+    throw new ToliError(
+        `refusing: --branch "${named}" is checked out in ${path ?? "another worktree"}, which moving it from here would ` +
+            "leave behind; commit from that checkout instead, where the branch is checked out",
     );
 }
 
@@ -144,8 +172,12 @@ function requireWorkingBranch(project: Project, dir: string, actual: string): vo
     );
 }
 
-/** The checkout to commit in and the branch it was checked to be on (CommitRequest.branch). */
-export type CommitTarget = { dir: string; branch: string };
+/**
+ * The checkout to commit in and the branch the commit lands on (CommitRequest.branch); `offCheckout`: the checkout is
+ * not on it (`--branch <b>`, requireOffCheckout), so the commit lands on refs/heads/<b> from a private index
+ * (CommitRequest.onto) and leaves the checkout, its index and working tree alone.
+ */
+export type CommitTarget = { dir: string; branch: string; offCheckout: boolean };
 
 /** toli's own checkout: on `develop` when it exists, or on the branch `named` (`--branch`) except RELEASE_BRANCH. */
 function selfCommitTarget(root: string, named: string | undefined): CommitTarget {
@@ -162,26 +194,26 @@ function selfCommitTarget(root: string, named: string | undefined): CommitTarget
             throw new ToliError(
                 `refusing: --branch ${named}: toli's ${RELEASE_BRANCH} moves only at a release (just release); toli's own work lands on ${DEVELOP_BRANCH}`,
             );
-        return { dir: root, branch };
+        return { dir: root, branch, offCheckout: false };
     }
     if (refExists(root, `refs/heads/${DEVELOP_BRANCH}`) && branch !== DEVELOP_BRANCH)
         throw new ToliError(
             `refusing: toli's checkout is on "${branch}"; toli's own work lands on ${DEVELOP_BRANCH} ` +
                 `(git -C ${root} switch ${DEVELOP_BRANCH}); if your brief names "${branch}" as this work's branch, pass --branch ${branch}`,
         );
-    return { dir: root, branch };
+    return { dir: root, branch, offCheckout: false };
 }
 
 /**
  * The checkout to commit in. `toli` (when no registered project has that name) is toli's own checkout, committing
- * on `develop` when it exists. `--branch <b>` (`named`) commits on `<b>` when the checkout is on it, whatever the
- * working branch or strategy, except a project's default branch unless its mode is `commit`, and except a branch
- * other than the task's own from a task's per-task workspace (one task per branch). Without
- * it, per-task strategies commit only on the task's own branch, in its workspace (`--task`, or run from inside the
- * task's worktree), or in the clone for a task recorded there (pinned with `workspace prepare --same-branch`) or for
- * the running task (`--task` or TOLI_TASK) whose branch the clone is on; a branch matching the project's declared
- * release-branch patterns is accepted too; same-branch work keeps the fixed-branch check on the clone. A detached HEAD
- * is always refused.
+ * on `develop` when it exists. `--branch <b>` (`named`) commits on `<b>` whatever the working branch or strategy: in
+ * the checkout when it is on `<b>`, else onto that local branch from a private index (requireOffCheckout), except a
+ * project's default branch unless its mode is `commit`, and except a branch other than the task's own from a task's
+ * per-task workspace (one task per branch). Without it, per-task strategies commit only on the task's own branch, in
+ * its workspace (`--task`, or run from inside the task's worktree), or in the clone for a task recorded there (pinned
+ * with `workspace prepare --same-branch`) or for the running task (`--task` or TOLI_TASK) whose branch the clone is
+ * on; a branch matching the project's declared release-branch patterns is accepted too; same-branch work keeps the
+ * fixed-branch check on the clone. A detached HEAD is refused unless `--branch` names a branch to commit onto.
  */
 export function commitTarget(name: string, taskId: string | undefined, named: string | undefined): CommitTarget {
     const root = toliSelfCheckout(name);
@@ -190,15 +222,17 @@ export function commitTarget(name: string, taskId: string | undefined, named: st
     const project = findProject(name);
     const actual = currentBranch(target.dir);
     if (named !== undefined) {
-        requireNamedBranch(target.dir, actual, named);
+        requireValidBranchName(named);
         if (target.branch !== null) requireOneTaskBranch(target.task?.id ?? "the task", target.branch, named);
         requireTaskBranch(target);
+        const offCheckout = actual !== named;
+        if (offCheckout) requireOffCheckout(target.dir, named);
         requireNotDefaultBranch(project, target.dir, named);
-        return { dir: target.dir, branch: named };
+        return { dir: target.dir, branch: named, offCheckout };
     }
     if (target.branch !== null) {
         requireTaskBranch(target);
-        return { dir: target.dir, branch: target.branch };
+        return { dir: target.dir, branch: target.branch, offCheckout: false };
     }
     if (actual === null)
         throw new ToliError(
@@ -207,10 +241,11 @@ export function commitTarget(name: string, taskId: string | undefined, named: st
                 `unless it is ${name}'s working branch`,
         );
     const running = taskId ?? process.env.TOLI_TASK ?? "";
-    if (running !== "" && isTaskBranchOf(actual, running, project)) return { dir: target.dir, branch: actual };
+    if (running !== "" && isTaskBranchOf(actual, running, project))
+        return { dir: target.dir, branch: actual, offCheckout: false };
     if (isReleaseBranch(actual, project.releaseBranches)) {
         requireNotDefaultBranch(project, target.dir, actual);
-        return { dir: target.dir, branch: actual };
+        return { dir: target.dir, branch: actual, offCheckout: false };
     }
     if (perTask(project.workspace) && target.task?.workspace?.strategy !== "same-branch")
         throw new ToliError(
@@ -220,7 +255,7 @@ export function commitTarget(name: string, taskId: string | undefined, named: st
                 `if your brief names "${actual}", the branch the clone is on, pass --branch ${actual}`,
         );
     requireWorkingBranch(project, target.dir, actual);
-    return { dir: target.dir, branch: actual };
+    return { dir: target.dir, branch: actual, offCheckout: false };
 }
 
 /**
@@ -240,5 +275,5 @@ export function fromTarget(name: string, taskId: string | undefined, named: stri
     if (target.branch !== null) requireOneTaskBranch(target.task?.id ?? "the task", target.branch, named);
     const { dir } = target;
     requireNotDefaultBranch(findProject(name), dir, named);
-    return { dir, branch: named };
+    return { dir, branch: named, offCheckout: false };
 }
