@@ -180,7 +180,7 @@ describe("a native subagent counts as a running jawan until it reports its end o
     const START = "2026-03-04T08:00:00.000Z";
     const NOW = "2026-03-04T09:00:00.000Z";
 
-    test("in one live session, a finished subagent needs a re-dispatch; a reporting, lapsed or unreported one counts until the session dies", async () => {
+    test("in one live session, a finished subagent is parked for the lead to revive; a reporting, lapsed or unreported one counts until the session dies", async () => {
         const box = twoSlots(3);
         const session = Bun.spawn(["sleep", "60"]);
         reportingSession(box, session.pid);
@@ -200,7 +200,7 @@ describe("a native subagent counts as a running jawan until it reports its end o
             expect(digest).not.toContain("T1 (x) is active");
             expect(digest).not.toContain("T2 (x) is active");
             expect(digest).toContain(
-                "T3 (x) is active but its run T13Sub ended 40m ago (state/agents/T13Sub.json); no answer recorded since",
+                `T3 (x) is active but its agent T13Sub is parked in its lead session (omp pid ${session.pid}) since 40m ago (state/agents/T13Sub.json); no answer recorded since`,
             );
             // T11Sub's report lapses: its session is alive and it reported no end, so it still counts.
             expect(queueAt(box, "2026-03-04T09:20:00.000Z")).toMatchObject({ subagents: 2 });

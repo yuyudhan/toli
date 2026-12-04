@@ -27,7 +27,7 @@ import { loadBacklog } from "../records/backlog.ts";
 import { weeklyPruneReport } from "../records/prune.ts";
 import { raiseHolds } from "../records/raise-holds.ts";
 import { redispatchDeadRuns } from "../records/redispatch.ts";
-import { surfaceStaleTasks } from "../records/stale.ts";
+import { surfaceStaleTasks } from "../records/stale-surface.ts";
 import { holdInboxWords } from "../records/word-holds.ts";
 import { startDueUpdateCheck } from "../release/update-check.ts";
 import { recordTick } from "../setup/service-health.ts";

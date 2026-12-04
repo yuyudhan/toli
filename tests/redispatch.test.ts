@@ -1,10 +1,13 @@
 // T1783: an active task whose jawan died (a reboot, a dead lead session) is re-dispatched by the tick once, with the
-// same brief and the answers recorded since; a second death holds it.
+// same brief and the answers recorded since; a second death holds it. T1243: a task that waits on something is never
+// re-dispatched (a parked subagent: redispatch-parked.test.ts).
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { loadBacklog, type Task } from "../src/records/backlog.ts";
+import { redispatchDeadRuns } from "../src/records/redispatch.ts";
 import { editBacklog } from "./fleet-fixture.ts";
-import type { Sandbox } from "./helpers.ts";
+import { inProcess, type Sandbox } from "./helpers.ts";
 import { BLOCKER, BRIEF, inbox, machine, type RunRecord, runs, START, spawnRun, task } from "./redispatch-fixture.ts";
 
 const DEAD = "j-20260304-080000-bbbb";
@@ -87,7 +90,7 @@ describe("the tick re-dispatches a task whose jawan died, once", () => {
         expect(task(box, "T1")).toMatchObject({ status: "active", agent: again?.id });
     });
 
-    test("a subagent that ended with its task still active is re-dispatched; so is the lead's next one that dies", () => {
+    test("a subagent whose omp is gone is re-dispatched; so is the lead's next one that dies", async () => {
         const box = machine();
         box.ok(["task", "add", "alpha", "release rail: merge, gate, tag"]);
         const briefs = join(box.root, "data", "projects", "alpha", "briefs");
@@ -95,17 +98,15 @@ describe("the tick re-dispatches a task whose jawan died, once", () => {
         writeFileSync(join(briefs, "T1.md"), BRIEF);
         const agents = join(box.root, "state", "agents");
         mkdirSync(agents, { recursive: true });
-        /** Native subagent `agent`, recorded at `start` from this live lead session, reported ended at `end`. */
+        const omp = Bun.spawn(["true"]);
+        await omp.exited;
+        /** Native subagent `agent`, recorded at `start`, reported ended at `end` by an omp that has exited since. */
         const subagentEnded = (agent: string, start: string, end: string): void => {
             box.ok(["task", "start", "T1", "--agent", agent], { now: start });
-            editBacklog(box, (tasks) => {
-                const t1 = tasks.find((entry) => entry.id === "T1");
-                if (t1 !== undefined) t1.agentSession = { agent, pid: process.pid };
-            });
-            writeFileSync(join(agents, `${agent}.json`), JSON.stringify({ pid: process.pid, at: end, endedAt: end }));
+            writeFileSync(join(agents, `${agent}.json`), JSON.stringify({ pid: omp.pid, at: end, endedAt: end }));
         };
         subagentEnded("Rail1", START, "2026-03-04T08:10:00.000Z");
-        // Its lead lives, but nothing closed or re-dispatched the task: 15 stale minutes later toli does.
+        // Nothing closed or re-dispatched the task, and no session can revive it: 15 stale minutes later toli does.
         box.ok(["job", "tick"], { now: "2026-03-04T08:20:00.000Z" });
         expect(runs(box).filter((run) => run.id !== BLOCKER)).toHaveLength(0);
         box.ok(["job", "tick"], { now: "2026-03-04T08:26:00.000Z" });
@@ -126,6 +127,32 @@ describe("the tick re-dispatches a task whose jawan died, once", () => {
         const second = runs(box).find((run) => run.id !== BLOCKER && run.id !== first?.id);
         expect(second).toMatchObject({ status: "queued" });
         expect(task(box, "T1")).toMatchObject({ status: "active", agent: second?.id });
+    });
+
+    test("a task that waits on something is never re-dispatched, though its run died", () => {
+        const box = machine();
+        deadTask(box, { error: ORPHANED });
+        box.ok(["task", "wait", "T1", "--on", "the merge of PR 7"], { now: "2026-03-04T08:30:00.000Z" });
+        box.ok(["job", "tick"], { now: "2026-03-04T09:00:00.000Z" });
+        expect(runs(box).some((run) => run.resumeOf === DEAD)).toBe(false);
+        expect(task(box, "T1")).toMatchObject({ status: "active", agent: DEAD });
+    });
+
+    test("a wait recorded after the tick read the backlog still stops the re-dispatch", () => {
+        const box = machine();
+        deadTask(box, { error: ORPHANED });
+        let read: Task[] = [];
+        inProcess(box.root, () => {
+            read = loadBacklog().tasks;
+        });
+        box.ok(["task", "wait", "T1", "--on", "the merge of PR 7"], { now: "2026-03-04T08:59:00.000Z" });
+        let lines: string[] = [];
+        inProcess(box.root, () => {
+            lines = redispatchDeadRuns(read, new Date("2026-03-04T09:00:00.000Z"));
+        });
+        expect(lines.filter((line) => line.startsWith("T1:"))).toEqual([]);
+        expect(runs(box).some((run) => run.resumeOf === DEAD)).toBe(false);
+        expect(task(box, "T1")).toMatchObject({ status: "active", agent: DEAD });
     });
 
     // T653: the subagent ended hours ago while its lead kept the task active and waited on a slice delegated to another

@@ -99,8 +99,10 @@ session, the `lead attach` omp or a headless turn's omp, whichever is an ancesto
 from a live lead session runs until its report says it ended or that session's pid is gone (its subagents died with
 it): a report that lapsed, or never came (a harness whose subagents this machine cannot see), never makes it stale,
 so the stale-task check and the jawan count read the same state. A finished subagent the watch saw end is ended,
-whatever its session does. The digest's Next block lists a task whose subagent died with its session (`its
-agent <id> died with its session <pid>`), reported its end (`its run <id> ended ... (state/agents/<id>.json)`), or,
+whatever its session does; while the omp that reported its end still runs it is parked there (that session can revive
+it), never re-dispatched by toli. The digest's Next block lists a task whose subagent died with its session (`its
+agent <id> died with its session <pid>`), is parked (`its agent <id> is parked in its lead session (omp pid <pid>)`,
+to revive), reported its end after its omp exited (`its run <id> ended ... (state/agents/<id>.json)`), or,
 recorded outside a lead session, stopped reporting (`has not reported running since ...`) or never reported (`never
 reported running`) for a re-dispatch, after the grace minutes. `spawn` with every slot busy
 records the run as `queued` (shown by `bin/toli runs`) and returns; queued runs start oldest first as slots free,

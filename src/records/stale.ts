@@ -1,18 +1,17 @@
 // Active tasks no live run works on: the run recorded on the task ended (a `bin/toli spawn` run, or a `bin/toli
 // remote` run whose record names the task) some minutes ago, its native harness subagent ended, stopped reporting or
 // never reported running (src/records/agents.ts), or no jawan was ever recorded. Only a jawan that died (a reboot, a
-// dead lead session) is re-dispatched by the tick itself, once (src/records/redispatch.ts); for the rest the digest's
-// Next block lists the task first, the tick posts it to the inbox once per ended run (a `[toli wake]` for the lead),
-// and `bin/toli fleet check` names it with the fleet's idle machines.
+// dead lead session) is re-dispatched by the tick itself, once (src/records/redispatch.ts), and a subagent parked in
+// its live omp never is; for the rest the digest's Next block lists the task first, the tick posts it to the inbox
+// once per ended run (src/records/stale-surface.ts), and `bin/toli fleet check` names it with the fleet's idle machines.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { hasMachine, loadMachine, machineSettings } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
-import { isValidName, now, readJson, ToliError, withLock, writeJsonAtomic } from "../core/util.ts";
+import { isValidName, now, ToliError } from "../core/util.ts";
 import { ACTIVE, type JawanRun, listRuns } from "../jawans/runs.ts";
 import { agentState, labelHolder, nativeAgent } from "./agents.ts";
 import type { Task } from "./backlog.ts";
-import { addInboxItem } from "./inbox.ts";
 
 export const DEFAULT_STALE_TASK_MINUTES = 15;
 const LAST_LINE_LIMIT = 300;
@@ -54,17 +53,19 @@ export type StaleTask = {
     /**
      * `none`: no jawan recorded; `ended`: its recorded run finished (or its native subagent reported its end); `gone`:
      * its spawn run's record is missing; `session`: its native subagent's lead session (`session`) is no longer
-     * running, so the subagent died with it; `silent`: its native subagent stopped reporting running, or never did
-     * (`evidence` null); `waiting`: deliberately waits on `waitingOn` (`task wait`), so it needs no re-dispatch.
+     * running, so the subagent died with it; `parked`: its native subagent stopped running but the omp that ran it
+     * (`session`) still runs and can revive it, so it is the lead's to wake, never toli's to re-dispatch; `silent`: its
+     * native subagent stopped reporting running, or never did (`evidence` null); `waiting`: deliberately waits on
+     * `waitingOn` (`task wait`), so it needs no re-dispatch.
      */
-    reason: "none" | "ended" | "gone" | "session" | "silent" | "waiting";
-    /** The pid of the lead session a `session` task's subagent died with; null otherwise. */
+    reason: "none" | "ended" | "gone" | "session" | "parked" | "silent" | "waiting";
+    /** The pid of the lead session a `session` task's subagent died with, or a `parked` one waits in; null otherwise. */
     session: number | null;
     /** What a `waiting` task waits on; null otherwise. */
     waitingOn: string | null;
     /**
-     * When the run ended (`gone`: when the task last changed; `session`: when the agent was recorded; `silent`: its
-     * last report, else when it was recorded); null for `none`.
+     * When the run ended (`gone`: when the task last changed; `session`: when the agent was recorded; `parked`: when it
+     * stopped running; `silent`: its last report, else when it was recorded); null for `none`.
      */
     endedAt: string | null;
     /** The run's last report line (its outcome inbox item or remote output), when there is one. */
@@ -259,12 +260,21 @@ export function staleTasks(tasks: Task[], input: StaleInput): StaleTask[] {
             else {
                 const agent = agentState(task, input.at, input.minutes);
                 if (agent.state === "live") continue;
-                end =
-                    agent.state === "session"
-                        ? { reason: "session", session: agent.pid, endedAt: dispatched, lastLine: null, evidence: null }
-                        : agent.state === "ended"
-                          ? { reason: "ended", endedAt: agent.at, lastLine: null, evidence: agent.evidence }
-                          : { reason: "silent", endedAt: agent.since, lastLine: null, evidence: agent.evidence };
+                if (agent.state === "session")
+                    end = {
+                        reason: "session",
+                        session: agent.pid,
+                        endedAt: dispatched,
+                        lastLine: null,
+                        evidence: null,
+                    };
+                else if (agent.state === "silent")
+                    end = { reason: "silent", endedAt: agent.since, lastLine: null, evidence: agent.evidence };
+                else {
+                    // An omp subagent whose omp still runs is parked there, revivable; once its omp exits it ended.
+                    const reason = agent.omp === null ? "ended" : "parked";
+                    end = { reason, session: agent.omp, endedAt: agent.at, lastLine: null, evidence: agent.evidence };
+                }
             }
         }
         if (end.endedAt !== null && input.at.getTime() - Date.parse(end.endedAt) < graceMs) continue;
@@ -304,6 +314,8 @@ function howEnded(task: StaleTask, at: Date): string {
             return `its run ${task.agent} has no record left (task last changed ${when})`;
         case "session":
             return `its agent ${task.agent} died with its session ${task.session ?? "?"} (dispatched ${when})`;
+        case "parked":
+            return `its agent ${task.agent} is parked in its lead session (omp pid ${task.session ?? "?"}) since ${when}${evidence}`;
         case "silent":
             return task.evidence === null
                 ? `its agent ${task.agent} never reported running (dispatched ${when})`
@@ -327,10 +339,12 @@ export function staleLine(task: StaleTask, at: Date = now()): string {
     return `${task.id} (${task.project}) is active but ${how}${last}${answers}`;
 }
 
-/** What the lead does about a stale task: dispatch one, re-dispatch it (naming its brief), or nothing while it waits. */
-export function redispatchCommand(task: Pick<StaleTask, "id" | "project" | "reason" | "waitingOn">): string {
+/** What the lead does about a stale task: dispatch one, re-dispatch it (naming its brief), revive it, or wait. */
+export function redispatchCommand(task: StaleTask): string {
     if (task.reason === "waiting")
         return `nothing to dispatch while it waits; once that is through it gets a jawan (bin/toli task start ${task.id} --agent <id>) or moves on by itself`;
+    if (task.reason === "parked")
+        return `revive ${task.agent ?? "?"} in its lead session (omp pid ${task.session ?? "?"}) by messaging it there, or record it waiting (bin/toli task wait ${task.id} --on "<what>"), or hold/drop/done it; toli never re-dispatches a parked agent`;
     const brief = briefPath(task.project, task.id) ?? "<file>";
     if (task.reason === "none")
         return `dispatch one and record it (bin/toli task start ${task.id} --agent <id>, or bin/toli spawn --task ${task.id} --brief ${brief}), or hold/drop it`;
@@ -353,48 +367,4 @@ export function briefPath(project: string, id: string): string | null {
 /** The inbox sender for oversight items: this machine's name. */
 export function fromName(): string {
     return hasMachine() ? loadMachine().name : "toli";
-}
-
-type SurfacedState = { surfaced: Record<string, string> };
-
-/** What makes a stale finding new: the run's end, or for a task with no jawan, when it became active. */
-function surfaceKey(task: StaleTask): string {
-    return `${task.reason}:${task.endedAt ?? ""}:${task.agent ?? ""}`;
-}
-
-/**
- * The tick's oversight: post every newly stale active task among `tasks` to the inbox in one item (a `[toli wake]`
- * for the lead), once per ended run; a task with no jawan recorded waits the same grace minutes from its last change.
- * Returns the log line, or null when nothing is new.
- */
-export function surfaceStaleTasks(tasks: Task[], at: Date = now()): string | null {
-    const graceMs = staleTaskMinutes() * 60_000;
-    const stale = findStaleTasks(tasks, at).filter(
-        (task) =>
-            task.reason !== "waiting" &&
-            (task.reason !== "none" || at.getTime() - Date.parse(task.changedAt) >= graceMs),
-    );
-    const fresh = withLock(paths.lock("stale-tasks"), () => {
-        const state = readJson<SurfacedState>(paths.staleTasksState(), { surfaced: {} });
-        const surfaced = state.surfaced ?? {};
-        const ids = new Set(stale.map((task) => task.id));
-        const news = stale.filter((task) => surfaced[task.id] !== surfaceKey(task));
-        const next: Record<string, string> = {};
-        for (const [id, key] of Object.entries(surfaced)) if (ids.has(id)) next[id] = key;
-        for (const task of news) next[task.id] = surfaceKey(task);
-        writeJsonAtomic(paths.staleTasksState(), { surfaced: next });
-        return news;
-    });
-    if (fresh.length === 0) return null;
-    const path = addInboxItem(
-        fromName(),
-        `${fresh.length} active task${fresh.length === 1 ? " has" : "s have"} no live run`,
-        [
-            "Lead: nothing is working on these. Re-dispatch each now (put any recorded answer in its brief), or hold,",
-            "drop or close it. Its jawan's last line says what it stopped on.",
-            "",
-            ...fresh.map((task) => `- ${staleLine(task, at)}\n  ${redispatchCommand(task)}`),
-        ].join("\n"),
-    );
-    return `stale tasks: ${fresh.map((task) => task.id).join(", ")} posted to ${relative(paths.root(), path)}`;
 }

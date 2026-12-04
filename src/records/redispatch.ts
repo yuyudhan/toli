@@ -2,14 +2,18 @@
 // lead session ends a jawan without a report, and its task stays active with no live run until a lead acts. The tick
 // re-dispatches such a task once the stale minutes (oversight.staleTaskMinutes, 15) have passed, with the same brief and
 // the answers recorded since: a spawn run is continued (its omp session resumed, src/jawans/continue.ts), a native
-// subagent that died with its lead session, or ended while its task stayed active, gets a spawn run of the task's
-// brief. A native subagent's end carries no outcome: one that finished closes, holds or hands over its task (a verifier
-// run, `task wait`) before the stale minutes are up, so one whose task is still active then died on its harness (an
-// auth broker or provider failure mid-run) and is re-dispatched like a dead run (T4282: a release rail's subagent sat
-// dead for hours while its stale wake waited on a lead that could not act). A task whose re-dispatched jawan dies again
-// within REDISPATCH_AGAIN_MINUTES is held with a question, never re-dispatched again; a jawan that worked longer than
-// that before it died (a long-lived rail between reboots), or a jawan the lead started after toli's re-dispatch, is a
-// fresh death and is re-dispatched again. On a machine with no agent activity for oversight.idleMachineMinutes
+// subagent that died with its lead session, or ended while its task stayed active and the omp that ran it exited, gets
+// a spawn run of the task's brief. A native subagent's end carries no outcome: one that finished closes, holds or
+// hands over its task (a verifier run, `task wait`) before the stale minutes are up, so one whose task is still active
+// then died on its harness (an auth broker or provider failure mid-run) and is re-dispatched like a dead run (T4282: a
+// release rail's subagent sat dead for hours while its stale wake waited on a lead that could not act), but only once
+// its omp is gone: an omp subagent whose omp still runs is parked there (waiting on a verify, say) and that session
+// can revive it, so it stays with the lead's stale-task nudge (T1243: a re-dispatch beside a parked subagent pushed
+// and closed its task under it). A task that waits on something (`task wait`) is never re-dispatched, even when the
+// wait lands after the tick read the backlog. A task whose re-dispatched jawan dies again within
+// REDISPATCH_AGAIN_MINUTES is held with a question, never re-dispatched again; a jawan that worked longer than that
+// before it died (a long-lived rail between reboots), or a jawan the lead started after toli's re-dispatch, is a fresh
+// death and is re-dispatched again. On a machine with no agent activity for oversight.idleMachineMinutes
 // (src/records/idle-machine.ts), a subagent that stopped reporting counts as dead too. A run stopped on a rate/usage
 // limit is resumed after a back-off (30 minutes, doubling per limit stop in a row, at most 4 hours), as often as it
 // takes, never held. A spawn run that ended on its own (done, failed on its harness, killed by `run kill`) stays with
@@ -243,15 +247,19 @@ export function redispatchDeadRuns(tasks: Task[], at: Date = now()): string[] {
         .filter((entry): entry is { task: StaleTask; death: Death; verify: boolean } => entry.death !== null);
     return withLock(paths.lock("redispatch"), () => {
         const state = readJson<RedispatchState>(paths.redispatchState(), { tasks: {} });
-        const open = new Set(
-            loadBacklog()
-                .tasks.filter((task) => task.status === "active" || task.status === "held")
-                .map((task) => task.id),
-        );
+        const current = new Map(loadBacklog().tasks.map((task) => [task.id, task]));
         const kept: Record<string, Redispatched> = {};
-        for (const [id, entry] of Object.entries(state.tasks)) if (open.has(id)) kept[id] = entry;
+        for (const [id, entry] of Object.entries(state.tasks)) {
+            const status = current.get(id)?.status;
+            if (status === "active" || status === "held") kept[id] = entry;
+        }
         const lines = [...idle.lines];
         for (const { task, death, verify } of dead) {
+            // The backlog as it is now, not as the tick read it: a wait, a new jawan or a close since then is the
+            // lead's, and toli never re-dispatches over it.
+            const latest = current.get(task.id);
+            if (latest?.status !== "active" || latest.waitingOn !== undefined || (latest.agent ?? null) !== task.agent)
+                continue;
             if (death.backoffMinutes !== undefined) {
                 try {
                     const run = redispatch(task, death, verify);
