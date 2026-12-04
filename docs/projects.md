@@ -230,8 +230,9 @@ on three more without a `project set --branch` round trip or a plain `git commit
   `<b>` the commit lands there as usual. When it is not, `<b>` must be an existing local branch that no worktree has
   out: the commit is built on `<b>`'s tip in a private index and moves only `refs/heads/<b>`, leaving the checkout's
   HEAD, index and working tree alone (the named paths are still read from the working tree; `--patch` hunks need
-  none), so a shared same-branch clone never switches. Every guard still runs on it: secrets, lock files, the revert
-  check against `<b>`'s own recent commits, the pre-commit and commit-msg hooks, and both parents for `--merge`
+  none), so a shared same-branch clone never switches. Every guard still runs on it: secrets (over the commit's own
+  changes from `<b>`'s tip, never what the checked-out branch and `<b>` differ by), lock files, the revert check
+  against `<b>`'s own recent commits, the pre-commit and commit-msg hooks, and both parents for `--merge`
   (`--resolved` included; a `git merge` in progress in the checkout is not adopted). The flag works with `--task`
   (where `<b>` must be the task's own branch, checked out in its workspace: one task per branch) and `--merge`.
 - The running task's own branch: the clone on the task's branch by the project's `--task-branch` pattern, any

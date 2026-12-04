@@ -46,6 +46,24 @@ function edit(box: Sandbox, dir: string, file: string): string {
     return box.git(dir, ["for-each-ref", "refs/heads"]);
 }
 
+/** A random GitHub token shape, generated per run, that gitleaks' github-pat rule matches on its own. */
+function token(): string {
+    const alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    return `ghp_${Array.from(crypto.getRandomValues(new Uint8Array(36)), (byte) => alphabet[byte % 62]).join("")}`;
+}
+
+/**
+ * Branch `piece/vectors` holding samples.txt (a secret-shaped line already committed there), with the clone back
+ * on main, which lacks that file: the setup where only the new commit's own changes may be scanned.
+ */
+function branchWithSecret(box: Sandbox, dir: string): void {
+    box.git(dir, ["switch", "--quiet", "-c", "piece/vectors"]);
+    writeFileSync(join(dir, "samples.txt"), `key = ${token()}\n`);
+    box.git(dir, ["add", "samples.txt"]);
+    box.git(dir, ["commit", "--quiet", "--no-verify", "-m", "sample key"]);
+    box.git(dir, ["switch", "--quiet", "main"]);
+}
+
 describe("commit --branch <b>", () => {
     test("commits on the named branch the clone is on, past a fixed working branch", () => {
         const { box, dir, commit, project } = setUp();
@@ -149,6 +167,29 @@ describe("commit --branch <b>", () => {
             ),
         ).toContain('is on "piece/other", but the commit was for "piece/login"');
         expect(tip(box, dir)).toBe(head);
+    });
+
+    test("off the checkout, the secrets scan covers only this commit, not what <b> holds and HEAD lacks", () => {
+        const { box, dir, commit } = setUp();
+        branchWithSecret(box, dir);
+        const head = tip(box, dir);
+        edit(box, dir, "a.txt");
+        const sha = commit(["app", "--branch", "piece/vectors", "-m", "add a", "--", "a.txt"]);
+        expect(tip(box, dir, "piece/vectors")).toBe(sha);
+        expect(tip(box, dir)).toBe(head);
+    });
+
+    test("off the checkout, a secret the commit itself adds is still refused", () => {
+        const { box, dir, commit } = setUp();
+        branchWithSecret(box, dir);
+        writeFileSync(join(dir, "config.txt"), `token = ${token()}\n`);
+        const refs = box.git(dir, ["for-each-ref", "refs/heads"]);
+        const message = refusal(() =>
+            commit(["app", "--branch", "piece/vectors", "-m", "add config", "--", "config.txt"]),
+        );
+        expect(message).toContain("gitleaks found a secret");
+        expect(message).toContain("config.txt:1:");
+        expect(box.git(dir, ["for-each-ref", "refs/heads"])).toBe(refs);
     });
 });
 
