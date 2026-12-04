@@ -140,6 +140,16 @@ function sendTalk(
 }
 
 /**
+ * Send `words` to `machineName`'s lead as a Sardar message, as `bin/toli talk <machine> "<words>"` does, and record the
+ * talk; returns the one result line (sent, or queued).
+ */
+export function talkTo(self: string, machineName: string, words: string): string {
+    const { title, body } = talkMessage(self, words);
+    if (activePeer(machineName) !== undefined) checkPeerSize(machineName, body);
+    return sendTalk(self, machineName, words, "sardar", title, body);
+}
+
+/**
  * `talk --all "<words>"`: one message to every active paired peer's lead, each once (a peer listed twice, or this
  * machine, is not sent twice or to itself; a revoked peer gets none), with one `<peer>: <result>` line each. A peer
  * whose introduced pin expired is named as not sent. A send that fails is named on its line and the rest still go,

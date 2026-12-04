@@ -24,6 +24,11 @@ one. See docs/releasing.md.
   registered as `https://<user>:<token>@host/...` went whole and landed in the receiving task's notes; now the
   delegator drops an http(s) URL's userinfo and any other scheme's password, and the receiver does the same to what
   an older delegator sends. ssh and scp-style URLs keep their user (docs/sardars.md).
+- Peer questions for the user no longer pile up as duplicate holds (T5041). A question on the subject of an open
+  hold (the same words from any machine, or the same ticket key such as `GOPRO-668`, from the same peer or another)
+  joins that hold as a note instead of opening another; a message that leads with `FYI`, or a `--for-user` message
+  that asks no question, is never held; and one `task answer` sends the answer to every machine that asked it, by
+  `talk` to a peer, so no second manual `talk` is needed (docs/sardars.md "Questions for the user").
 - `bin/toli doctor` no longer calls a firewall-blocked peer listener fine (T5045). It said `running` while the macOS
   firewall dropped every inbound connection, so replies queued for days. Now it connects to the running listener on
   each of its own non-loopback addresses and, on macOS, asks the application firewall about the Bun it runs: an

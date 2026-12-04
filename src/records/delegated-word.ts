@@ -13,7 +13,8 @@ import { loadBacklog, type Task, updateTask } from "./backlog.ts";
 import { answerRestatedTalk } from "./delegated-answer.ts";
 import type { DelegationUpdate } from "./delegation-report.ts";
 import { restatesOwnTalk } from "./talk-sent.ts";
-import { asksForWord, heldTask, holdOnce, senderProject } from "./word-holds.ts";
+import { holdOnce } from "./word-hold-registry.ts";
+import { asksForWord, heldTask, senderProject } from "./word-holds.ts";
 
 /** Hold task `id` with delegated task `fid`'s open question, which it mirrors (`task escalate`); returns the task. */
 export function escalateHold(id: string, fid: string): Task {
@@ -78,15 +79,21 @@ export function holdDelegatedWord(
     const hold =
         escalateId !== null
             ? () => escalateHold(escalateId, fid)
-            : project !== null
-              ? () => heldTask(project, `${fid} asks for the user's word: ${title}`, word, note, fid)
-              : null;
-    if (hold === null)
-        return `${fid} asks for the user's word, but no project here matches it: bin/toli task answer ${fid} "<answer>" when he answers`;
-    const task = holdOnce(update.owner, question, fid, hold);
-    return task === null
-        ? `${fid}'s question is already held (or answered) here`
-        : `${task.id} held for the user's word: ${fid} asks (bin/toli needs)`;
+            : () =>
+                  project === null
+                      ? null
+                      : heldTask(project, `${fid} asks for the user's word: ${title}`, word, note, { heldFrom: fid });
+    const held = holdOnce(update.owner, question, fid, fid, hold);
+    switch (held.kind) {
+        case "repeat":
+            return `${fid}'s question is already held (or answered) here`;
+        case "unplaced":
+            return `${fid} asks for the user's word, but no project here matches it: bin/toli task answer ${fid} "<answer>" when he answers`;
+        case "joined":
+            return `${fid}'s question joins ${held.task.id}, held for the same subject (bin/toli needs): its answer goes to ${update.owner} too`;
+        case "held":
+            return `${held.task.id} held for the user's word: ${fid} asks (bin/toli needs)`;
+    }
 }
 
 /** Answer `fid`'s restated question for its owner's lead (answerRestatedTalk), or say how when it cannot go. */
@@ -101,7 +108,8 @@ function restatedAnswer(fid: string, manual: string): string {
 /**
  * Close the tasks held here only to carry `fid`'s question (a new held task with `heldFrom`, never a `--for` task,
  * which records the delegation and is released by its write-back) once the owner's update no longer asks it: done
- * when the owner answered it or moved on, dropped when it dropped the task. Returns one line per task closed.
+ * when the owner answered it or moved on, dropped when it dropped the task. One other machines asked too (`askedBy`)
+ * stays held for them, no longer for `fid`. Returns one line per task closed or kept.
  */
 export function releaseHeldWord(update: DelegationUpdate, fid: string): string[] {
     const { status, question } = update.task;
@@ -111,18 +119,28 @@ export function releaseHeldWord(update: DelegationUpdate, fid: string): string[]
     for (const carrier of loadBacklog().tasks) {
         if (carrier.status !== "held" || carrier.heldFrom !== fid || carrier.delegates?.[fid] !== undefined) continue;
         if (carrier.question === asked) continue;
+        const others = carrier.askedBy ?? [];
         updateTask(carrier.id, (entry) => {
             if (entry.status !== "held" || entry.heldFrom !== fid) return;
+            delete entry.heldFrom;
+            if (others.length > 0) {
+                // Others asked it too: it stays held for them, and the answer goes to them only.
+                entry.notes.push(`${fid} no longer asks this question; it still waits for ${others.join(", ")}`);
+                return;
+            }
             entry.status = closed;
             if (closed === "done") entry.doneAt = now().toISOString();
-            delete entry.heldFrom;
             entry.notes.push(
                 status === "held"
                     ? `${fid} asks another question now; this one no longer waits here`
                     : `${fid} is ${status}: its question no longer waits here`,
             );
         });
-        lines.push(`${carrier.id} ${closed}: ${fid} no longer asks its question`);
+        lines.push(
+            others.length > 0
+                ? `${carrier.id} still held: ${fid} no longer asks its question, ${others.join(", ")} still do`
+                : `${carrier.id} ${closed}: ${fid} no longer asks its question`,
+        );
     }
     return lines;
 }

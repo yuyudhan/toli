@@ -95,6 +95,8 @@ export type DelegationFields = {
     delegates?: Record<string, DelegateState>;
     /** `task escalate`: this hold is a delegated task's question; answering it here also answers it there. */
     heldFrom?: string;
+    /** Machines (or delegated tasks' fleet ids) that asked this held question too: the answer here goes to each. */
+    askedBy?: string[];
     /** `task handback`: this delegated task was given back to its delegator, for this reason. */
     handedBack?: string;
     /**

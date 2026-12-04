@@ -101,16 +101,16 @@ describe("a peer message asking for the user's word", () => {
         });
         expect(m1.ok(["needs"])).toContain("question for Asha");
 
-        // The same question again (a reminder) holds nothing new; from another machine it is its own question.
+        // The same question again (a reminder) holds nothing new; from another machine it joins the same hold.
         m2.ok(["talk", "m1", "--for-user", ASK]);
         expect(held(m1)).toHaveLength(1);
         expect(m1.ok(["inbox", "add", "--from", "m3", "--title", "message from m3"], { stdin: ASK })).toContain(
-            "held: m3 asks for the user's word",
+            `m3's question joins ${task?.id}, held for the same subject`,
         );
-        expect(held(m1)).toHaveLength(2);
+        expect(held(m1)).toHaveLength(1);
         // A message that asks nothing of the user stays in the inbox only.
         m2.ok(["talk", "m1", "all green on webshop, nothing needed"]);
-        expect(held(m1)).toHaveLength(2);
+        expect(held(m1)).toHaveLength(1);
     });
 
     test("toli's own hold format and a yes/no word are held with their options", () => {

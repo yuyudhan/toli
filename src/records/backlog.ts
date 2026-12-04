@@ -13,6 +13,7 @@ import { receiveDrop } from "./delegated-drop.ts";
 import { type DelegationFields, reportDue, reportToDelegator } from "./delegation-report.ts";
 import { delegationTaskCommand } from "./delegation-sync.ts";
 import { listFleet, routeToOwner } from "./fleet-tasks.ts";
+import { answerAskers } from "./hold-askers.ts";
 import {
     HOLD_OPTIONS_MAX,
     HOLD_OPTIONS_MIN,
@@ -292,6 +293,7 @@ function hold(argv: string[]): void {
         else delete entry.ownerOnly;
         delete entry.staleSurfacedAt;
         delete entry.heldFrom;
+        delete entry.askedBy;
         delete entry.waitingOn;
         delete entry.answer;
         delete entry.deferredUntil;
@@ -306,8 +308,9 @@ function hold(argv: string[]): void {
  * task and name every task waiting on it, so the lead that ran this dispatches them in the same turn (no wake: it would
  * dispatch them twice). `--from`: the delegator's lead forwarded it, so a wake is posted; noteLateAnswer when it is not
  * held. `--answer-id`: the delivered item's id; a copy of an answer already applied here is dropped (T2151). A task held
- * only to carry another machine's question (`heldFrom`, no delegation of its own) is done once answered: the work is
- * the owner's, where the answer goes. The delegator's drop (src/records/delegated-drop.ts) drops the task instead.
+ * only to carry other machines' question (`heldFrom` with no delegation of its own, or peers' `askedBy`) is done once
+ * answered: the work is theirs, and the answer goes to each of them (src/records/hold-askers.ts). The delegator's drop
+ * (src/records/delegated-drop.ts) drops the task instead.
  */
 function answer(argv: string[]): void {
     const args = new Args(argv, { values: ["from", "answer-id"] });
@@ -317,6 +320,8 @@ function answer(argv: string[]): void {
     const answerId = args.str("answer-id");
     if (from !== undefined && receiveDrop(args.pos(0, "id"), from, reply, answerId)) return;
     let heldFrom: string | undefined;
+    let askedBy: string[] = [];
+    let question = "";
     let late = false;
     let repeat = false;
     let carried = false;
@@ -335,12 +340,15 @@ function answer(argv: string[]): void {
         const via = from === undefined ? "" : ` (recorded by ${from}'s lead)`;
         entry.notes.push(`Q: ${entry.question ?? ""}\nA: ${reply}${chosen ? ` (= ${chosen.choice})` : ""}${via}`);
         heldFrom = entry.heldFrom;
-        carried = heldFrom !== undefined && entry.delegates?.[heldFrom] === undefined;
+        askedBy = entry.askedBy ?? [];
+        question = entry.question ?? "";
+        carried = heldFrom === undefined ? askedBy.length > 0 : entry.delegates?.[heldFrom] === undefined;
         if (carried) {
             entry.status = "done";
             entry.doneAt = entry.answeredAt;
         } else entry.status = entry.startedAt === undefined ? "queued" : "active";
         delete entry.heldFrom;
+        delete entry.askedBy;
     });
     if (repeat) {
         out(`${task.id}: answer ${answerId} is already applied here; this copy is dropped`);
@@ -349,12 +357,15 @@ function answer(argv: string[]): void {
     out(describeTask(task));
     if (late) return;
     if (isValidName(task.project)) recordDecision(task, reply);
-    if (carried) out(`${task.id} done: it carried ${heldFrom}'s question, and the answer goes there`);
-    else {
+    if (carried) {
+        const askers = [...new Set([...(heldFrom === undefined ? [] : [heldFrom]), ...askedBy])].join(", ");
+        out(`${task.id} done: it carried ${askers}'s question, and the answer goes there`);
+    } else {
         const brief = briefPath(task.project, task.id) ?? `data/projects/${task.project}/briefs/${task.id}.md`;
         out(`unblocked: dispatch ${task.id} now (toli-dispatch skill; put the answer in its brief, ${brief})`);
     }
     for (const line of answerWake(task, loadBacklog().tasks, from !== undefined)) out(line);
+    answerAskers(askedBy, heldFrom, question, reply);
     forwardEscalatedAnswer(heldFrom, reply);
 }
 

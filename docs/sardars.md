@@ -415,16 +415,25 @@ With no first name or alias set, any capitalized name still counts as his.
   project of the newest task here delegated to or by that machine, else the only project here. The question is the
   message's words (its `## Question` section when it has one); options are parsed when present (`--option "a => b"`,
   `1. a => b` lines, `(1) ... (2) ...`, `Reply X to Y`, `yes/no`), with the sender's pick (`Recommended: x`,
-  `my pick`) and what it blocks (`Blocks: x`, `(blocks x)`, `blocking x`). After his answer, reply with
-  `bin/toli talk <sender> "<answer>"` (the task's note says so). With no project to put it in, the message stays in
-  the inbox and the delivery says so.
+  `my pick`) and what it blocks (`Blocks: x`, `(blocks x)`, `blocking x`). His `task answer` goes back to the sender
+  as a `talk` quoting the question, and the task is done: no one passes the answer on by hand. With no project to put
+  it in, the message stays in the inbox and the delivery says so.
+- A peer message that asks nothing is never held, however it is marked: one that leads with `FYI` (`[FYI]`,
+  `For your information`), or a `--for-user` message with no question in it (no `?`, no options, no `Reply <pick>`,
+  not toli's hold format). The delivery says so (`asks no question (an FYI or news)`); it is the lead's to read.
 
 Each sender's question is held once (`state/word-holds.json`, kept 60 days): a reminder repeating it, or the same
-question after his `task answer`, holds nothing new. The minute tick also reads the `message from <machine>` items
-that arrived since it first looked (state/word-holds.json `since`, at most a day back), are not acknowledged
-(`inbox ack`) and it has not read yet, and holds those that ask for his word, except one this machine already
-answered with a `talk` reply to that machine quoting it (the first 60 characters of its question; sent talks are
-kept in `state/talk-sent.jsonl`). What was already in the inbox at its first look (an upgrade) is never held.
+question after his `task answer`, holds nothing new. A question on the subject of an open hold that carries another
+machine's question joins that hold instead of opening another: the same words from any machine, or a question naming
+the same ticket key (`GOPRO-668`; standards such as `UTF-8` or `SHA-256` are no ticket), from the same peer or another,
+raised hold or peer message alike. The task notes who else asks it and in what words (`<machine> asks this too`), and
+his one answer goes to every asker: a peer by `talk`, a delegated task as its owner's answer. When the delegated task
+that first asked it stops asking, the hold stays for the others. An escalated `--for` task is work of its own and is
+never joined. The minute tick also reads the `message from <machine>` items that arrived since it first looked
+(state/word-holds.json `since`, at most a day back), are not acknowledged (`inbox ack`) and it has not read yet, and
+holds those that ask for his word, except one this machine already answered with a `talk` reply to that machine
+quoting it (the first 60 characters of its question; sent talks are kept in `state/talk-sent.jsonl`). What was
+already in the inbox at its first look (an upgrade) is never held.
 
 A hold only this machine's owner may answer (a pairing or permission step here, a key) is held with `bin/toli task
 hold T<n> --owner-only ...`: `needs` marks it `owner only`, it cannot be `--reversible`, it is never raised to the

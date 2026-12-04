@@ -5,8 +5,9 @@
 // `- kind: user-question` (`talk --for-user`). A `- kind: sardar` message (a status ask, a chase, an order) is the
 // receiving lead's to answer or do, never held; one with no kind (a toli from before kinds) is read by the phrases
 // above. A delegated question holds the `--for` task (src/records/delegation-sync.ts); anything else becomes a new held
-// task in the sender's project, with the question, options, recommendation and what it blocks when named. Each
-// sender's question is held once (state/word-holds.json); a reminder, or one already answered, never holds again. The
+// task in the sender's project, with the question, options, recommendation and what it blocks when named, once per
+// sender's question and once per subject across senders (src/records/word-hold-registry.ts). A peer message that asks
+// nothing (an FYI, or a `--for-user` message with no question in it) is never held. The
 // tick holds only unacknowledged messages that arrived since it first looked, and skips one this machine answered with
 // a quoting `talk` (state/talk-sent.jsonl). With no kind, these ask nothing: a Sardar citing the user's word as
 // authority ("on Asha's word", "Asha's word (date): '...'", "questions for Asha go to hub"), a jawan brief
@@ -17,27 +18,15 @@ import { readFileSync } from "node:fs";
 import { loadMachine } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
 import { persona, userNames } from "../core/persona.ts";
-import { now, readJson, withLock, writeJsonAtomic } from "../core/util.ts";
+import { now, withLock, writeJsonAtomic } from "../core/util.ts";
 import { loadProjects } from "../projects/projects.ts";
 import { loadBacklog, type Task, updateBacklog } from "./backlog.ts";
 import { listInbox } from "./inbox.ts";
 import { talkKind } from "./talk-kind.ts";
 import { answeredByTalk, sentTalks } from "./talk-sent.ts";
-import { collapse, parseOptions, parseWordQuestion, quotesTemplateOnly, type WordQuestion } from "./word-question.ts";
+import { holdOnce, loadRegistry, prune, SCAN_MS } from "./word-hold-registry.ts";
+import { parseOptions, parseWordQuestion, quotesTemplateOnly, type WordQuestion } from "./word-question.ts";
 
-/** One held question: the task holding it and where it came from. */
-type HeldWord = { task: string; at: string; source: string };
-
-/**
- * state/word-holds.json: when the tick first looked at the inbox (it never holds what arrived before), held questions
- * by sender and question, and inbox items the tick already read, by file.
- */
-type Registry = { since?: string; holds: Record<string, HeldWord>; read: Record<string, string> };
-
-/** A held question is remembered this long, so a reminder weeks later still does not hold it twice. */
-const HELD_KEEP_MS = 60 * 86_400_000;
-/** The tick looks this far back in the inbox. */
-const SCAN_MS = 86_400_000;
 /** A project name shorter than this is never matched in a message's words. */
 const NAMED_MIN = 4;
 
@@ -119,6 +108,9 @@ const REPLY_PICK =
 /** An order a peer Sardar signs as decided ("Decided by hub Sardar."): its reader carries it out. */
 const DECIDED_BY_SARDAR = /\bDecided by \S+?(?:'s)? Sardar\b/i;
 
+/** A message that leads with FYI (`FYI:`, `[FYI]`, `For your information`): news for its reader, never a question. */
+const FYI = /^\s*[[(]?\s*(?:FYI|for your information)\b/i;
+
 /** `Reply "<option>"`: a pick when the message offers options, else an acknowledgement asked of its reader. */
 const REPLY_QUOTED = /(?:^|[.!?:;]\s+)Reply\s+[`"'][^`"'\n]+[`"']/m;
 
@@ -144,7 +136,7 @@ export function isBriefText(text: string): boolean {
  * cites his word as authority never asks.
  */
 export function asksForWord(text: string, peer: boolean): boolean {
-    if (peer && (isBriefText(text) || DECIDED_BY_SARDAR.test(text))) return false;
+    if (peer && (isBriefText(text) || DECIDED_BY_SARDAR.test(text) || FYI.test(text))) return false;
     const user = knownUserNames();
     if (peer && user !== null && addressedElsewhere(text, user)) return false;
     if (REPLY_PICK.test(text)) return true;
@@ -170,9 +162,18 @@ export function asksForWord(text: string, peer: boolean): boolean {
         );
 }
 
-/** A sender's question compared without case, spacing or a trailing reminder. */
-export function questionKey(from: string, question: string): string {
-    return `${from}\n${collapse(question).toLowerCase().slice(0, 400)}`;
+/**
+ * Whether a peer's `words` ask anything at all: a `?`, options to pick, a `Reply <pick>`, or toli's hold format. An FYI
+ * asks nothing, however it is marked: it is the receiving lead's news to read, never a hold for the user.
+ */
+export function asksAnything(words: string): boolean {
+    if (FYI.test(words)) return false;
+    return (
+        words.includes("?") ||
+        REPLY_PICK.test(words) ||
+        parseOptions(words).length > 0 ||
+        (!quotesTemplateOnly(words) && HOLD_FORMAT.some((pattern) => pattern.test(words)))
+    );
 }
 
 /** The words of a stored inbox item or a `talk` body: without the inbox header and talk's own footer lines. */
@@ -191,38 +192,9 @@ export function messageWords(body: string): string {
 export function peerAsksForWord(body: string): boolean {
     const kind = talkKind(body);
     const words = messageWords(body);
-    return kind === null ? asksForWord(words, true) : kind === "user-question" && !isBriefText(words);
-}
-
-function loadRegistry(): Registry {
-    const raw = readJson<Partial<Registry>>(paths.wordHolds(), {});
-    return { ...(raw.since === undefined ? {} : { since: raw.since }), holds: raw.holds ?? {}, read: raw.read ?? {} };
-}
-
-/** Drop held questions past HELD_KEEP_MS and read marks past the scan window. */
-function prune(registry: Registry): void {
-    const at = now().getTime();
-    for (const [key, held] of Object.entries(registry.holds))
-        if (at - Date.parse(held.at) > HELD_KEEP_MS) delete registry.holds[key];
-    for (const [file, read] of Object.entries(registry.read))
-        if (at - Date.parse(read) > 2 * SCAN_MS) delete registry.read[file];
-}
-
-/**
- * Hold `from`'s question once: `hold` runs (and names the task it held) only when this sender's question was never
- * held here; null when it was (a reminder, or one already answered).
- */
-export function holdOnce(from: string, question: string, source: string, hold: () => Task): Task | null {
-    return withLock(paths.lock("word-holds"), () => {
-        const registry = loadRegistry();
-        const key = questionKey(from, question);
-        if (registry.holds[key] !== undefined) return null;
-        const task = hold();
-        prune(registry);
-        registry.holds[key] = { task: task.id, at: now().toISOString(), source };
-        writeJsonAtomic(paths.wordHolds(), registry);
-        return task;
-    });
+    return kind === null
+        ? asksForWord(words, true)
+        : kind === "user-question" && !isBriefText(words) && asksAnything(words);
 }
 
 /**
@@ -252,8 +224,17 @@ export function senderProject(from: string, text: string, tasks: Task[]): string
     return names.length === 1 ? (names[0] ?? null) : null;
 }
 
-/** A new task here, held with `word`, in `project`. `heldFrom` makes its answer go to that delegated task too. */
-export function heldTask(project: string, title: string, word: WordQuestion, note: string, heldFrom?: string): Task {
+/**
+ * A new task here, held with `word`, in `project`, carrying another machine's question: `heldFrom` a delegated task's
+ * (its answer goes there as `task escalate`'s does), `askedBy` a peer's (its answer goes back by `talk`).
+ */
+export function heldTask(
+    project: string,
+    title: string,
+    word: WordQuestion,
+    note: string,
+    carries: { heldFrom: string } | { askedBy: string[] },
+): Task {
     return updateBacklog((backlog) => {
         const at = now().toISOString();
         const task: Task = {
@@ -268,7 +249,7 @@ export function heldTask(project: string, title: string, word: WordQuestion, not
             ...(word.recommend === undefined ? {} : { recommend: word.recommend }),
             ...(word.blocks === undefined ? {} : { blocks: word.blocks }),
             heldAt: at,
-            ...(heldFrom === undefined ? {} : { heldFrom }),
+            ...carries,
             createdAt: at,
             updatedAt: at,
         };
@@ -280,28 +261,39 @@ export function heldTask(project: string, title: string, word: WordQuestion, not
 
 /**
  * A peer message from `from` (its words as sent, `source` its inbox file): when it asks for the user's word
- * (peerAsksForWord), hold it as a new task in the sender's project. A `- kind: sardar` message whose words read like
- * a question for him is refused, with what the lead does instead. Returns what happened, or null when it asks nothing
- * of the user.
+ * (peerAsksForWord), hold it as a new task in the sender's project, or join the open hold of its subject. A
+ * `--for-user` message that asks nothing (an FYI) and a `- kind: sardar` message whose words read like a question for
+ * him are refused, with what the lead does instead. Returns what happened, or null when it asks nothing of the user.
  */
 export function holdPeerMessage(from: string, body: string, source: string): string | null {
     const words = messageWords(body);
     if (words === "") return null;
-    if (!peerAsksForWord(body))
-        return talkKind(body) === "sardar" && asksForWord(words, true)
+    if (!peerAsksForWord(body)) {
+        const kind = talkKind(body);
+        if (kind === "user-question" && !isBriefText(words))
+            return `not held for the user's word: ${from}'s --for-user message asks no question (an FYI or news), so this machine's lead reads it`;
+        return kind === "sardar" && asksForWord(words, true)
             ? `not held for the user's word: ${from} sent it as a Sardar message (a status ask, a chase or an order), so this machine's lead answers it with \`bin/toli talk ${from} "<reply>"\` or does it; only \`talk --for-user\` asks the user here`
             : null;
+    }
     const word = parseWordQuestion(words);
     if (word.question === "") return null;
     const project = senderProject(from, words, loadBacklog().tasks);
-    if (project === null)
-        return `${from} asks for the user's word, but no project here matches it: answer from the inbox (${source})`;
     const title = `${from} asks for the user's word: ${word.question.slice(0, 80)}`;
-    const note = `held from ${from}'s message ${source}; answer it here, then reply: bin/toli talk ${from} "<answer>"`;
-    const task = holdOnce(from, word.question, source, () => heldTask(project, title, word, note));
-    return task === null
-        ? `${from}'s question is already held (a reminder, or answered)`
-        : `${task.id} held: ${from} asks for the user's word (bin/toli needs)`;
+    const note = `held from ${from}'s message ${source}; the user's answer here (task answer) goes back to ${from} by talk`;
+    const held = holdOnce(from, word.question, source, from, () =>
+        project === null ? null : heldTask(project, title, word, note, { askedBy: [from] }),
+    );
+    switch (held.kind) {
+        case "repeat":
+            return `${from}'s question is already held (a reminder, or answered)`;
+        case "unplaced":
+            return `${from} asks for the user's word, but no project here matches it: answer from the inbox (${source})`;
+        case "joined":
+            return `${from}'s question joins ${held.task.id}, held for the same subject (bin/toli needs): its answer goes to ${from} too`;
+        case "held":
+            return `${held.task.id} held: ${from} asks for the user's word (bin/toli needs)`;
+    }
 }
 
 /**
