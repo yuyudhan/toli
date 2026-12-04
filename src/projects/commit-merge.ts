@@ -1,8 +1,8 @@
 // The merge side of `bin/toli commit --merge` (src/projects/commit.ts): the merge-tree result it starts from, and the
 // `git merge` in progress (MERGE_HEAD) it adopts.
-import { existsSync, lstatSync, readFileSync } from "node:fs";
+import { lstatSync } from "node:fs";
 import { resolve } from "node:path";
-import { checkoutDirty, git, gitOk, gitPaths, nulPaths, resolveSha } from "../core/git.ts";
+import { checkoutDirty, git, gitPaths, mergeHeads, nulPaths, resolveSha } from "../core/git.ts";
 import { ToliError } from "../core/util.ts";
 import { Attempt, isLockFile } from "./commit-checks.ts";
 
@@ -239,16 +239,6 @@ export function checkMergeResult(
         throw new ToliError(
             `refusing: the commit keeps the branch tip's copy of ${stale.join(", ")}, dropping what merging ${merge.ref} changes there without a conflict (git merge-tree ${merge.tree.slice(0, 12)}); nothing was committed. Leave them out so the merge result lands, or undo the merged change in a commit of its own`,
         );
-}
-
-/** The commits a `git merge` in progress in `dir` is merging (MERGE_HEAD); empty when none is. */
-function mergeHeads(dir: string): string[] {
-    const file = resolve(dir, gitOk(dir, ["rev-parse", "--git-path", "MERGE_HEAD"]));
-    if (!existsSync(file)) return [];
-    return readFileSync(file, "utf8")
-        .split("\n")
-        .map((line) => line.trim())
-        .filter(Boolean);
 }
 
 /**

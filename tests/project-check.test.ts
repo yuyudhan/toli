@@ -221,6 +221,57 @@ describe("bin/toli commit and the declared check", () => {
         expect(landed.stderr).toContain(`check: ${command} passed on this commit's exact tree`);
         expect(box.git(dir, ["rev-parse", "HEAD^1", "HEAD^2"])).toBe(`${before}\n${theirs}`);
     });
+
+    test("a check during a merge in progress is told the merge's scope: HEAD to the merged files", () => {
+        const { box, dir } = setup();
+        // Scoped like a push gate: the changes since TOLI_CHECK_BASE when toli names it, else the last commit's.
+        const scope = join(box.root, "scope");
+        const command = recipe(
+            box,
+            "scoped",
+            'if [ -n "${TOLI_CHECK_BASE:-}" ]; then git diff --name-only "$TOLI_CHECK_BASE"; ' +
+                `else git diff --name-only HEAD^ HEAD; fi > "${scope}"; echo "merge \${TOLI_CHECK_MERGE:-none}" >> "${scope}"`,
+        );
+        box.ok(["project", "set", "app", "--check", command]);
+        box.git(dir, ["switch", "--quiet", "-c", "upstream"]);
+        const theirs = commitFile(box, dir, "theirs.txt");
+        box.git(dir, ["switch", "--quiet", "main"]);
+        commitFile(box, dir, "ours.txt");
+        box.git(dir, ["merge", "--quiet", "--no-commit", "--no-ff", "upstream"]);
+        box.ok(CHECK);
+        // What the merge commit changes on its first parent, not the last commit's ours.txt.
+        expect(readFileSync(scope, "utf8")).toBe(`theirs.txt\nmerge ${theirs}\n`);
+    });
+
+    test("a merge refuses a pass on its tree that ran without the merge in progress, until it is checked again", () => {
+        const { box, dir } = setup();
+        const command = declareBuild(box);
+        box.git(dir, ["switch", "--quiet", "-c", "upstream"]);
+        const theirs = commitFile(box, dir, "theirs.txt");
+        box.git(dir, ["switch", "--quiet", "main"]);
+        const before = commitFile(box, dir, "ours.txt");
+        // The merge's exact files, checked before any merge started: the check never saw the merge's scope.
+        box.git(dir, ["checkout", "upstream", "--", "theirs.txt"]);
+        box.ok(CHECK);
+        expect(runs(box)).toBe(1);
+        box.git(dir, ["rm", "--quiet", "-f", "theirs.txt"]);
+        box.git(dir, ["merge", "--quiet", "--no-commit", "--no-ff", "upstream"]);
+        const merge = ["commit", "app", "--merge", "upstream", "-m", "Merge upstream"];
+        const unscoped = box.toli(merge);
+        expect(unscoped.code).toBe(1);
+        expect(unscoped.stderr).toContain(`app's declared check \`${command}\` has not passed on this merge`);
+        expect(unscoped.stderr).toContain("bin/toli project check app");
+        expect(head(box, dir)).toBe(before);
+
+        // Checked again with the merge in progress: the same tree runs once more, then the merge lands on it.
+        expect(box.ok(CHECK)).toContain("build ok");
+        expect(runs(box)).toBe(2);
+        expect(box.ok(CHECK)).toContain("skipping the re-run");
+        expect(runs(box)).toBe(2);
+        const landed = box.toli(merge);
+        expect(landed.code).toBe(0);
+        expect(box.git(dir, ["rev-parse", "HEAD^1", "HEAD^2"])).toBe(`${before}\n${theirs}`);
+    });
 });
 
 /** A gh stub whose `pr create` opens pull request `number` from `head`, which `pr list --head` then reports. */

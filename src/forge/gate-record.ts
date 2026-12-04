@@ -44,6 +44,12 @@ export type GateRecord = {
     tree: string;
     /** Set when the gate ran on the checkout's files, uncommitted changes included, rather than exactly HEAD. */
     files?: true;
+    /**
+     * With `files`: the commits a `git merge` in progress was merging (MERGE_HEAD) when the gate started at `sha`, the
+     * merge's first parent. The recipe was told that scope (TOLI_CHECK_BASE, TOLI_CHECK_MERGE; src/forge/gate-runner.ts),
+     * and only such a pass covers a commit of that merge (checkedMerge). Absent with no merge in progress.
+     */
+    merging?: string[];
     recipe: string;
     /** The checkout the gate runs in (the one `bin/toli push` uses). */
     dir: string;
@@ -137,10 +143,22 @@ function gateKey(): Buffer {
     return Buffer.from(key, "hex");
 }
 
-/** What a proof covers: the project, the tree, the exact recipe text, and when it ended passed. */
+/**
+ * What a proof covers: the project, the tree, the exact recipe text, and when it ended passed; for a check run during
+ * a merge, also the merge it was told about (its first parent `sha` and `merging`).
+ */
 function proofOf(record: GateRecord): string {
-    const body = JSON.stringify([record.project, record.tree, record.recipe, "passed", record.endedAt]);
+    const merge = record.merging === undefined ? [] : [record.sha, record.merging];
+    const body = JSON.stringify([record.project, record.tree, record.recipe, "passed", record.endedAt, ...merge]);
     return createHmac("sha256", gateKey()).update(body).digest("hex");
+}
+
+/**
+ * Whether `record` ran during the `git merge` of `heads` (MERGE_HEAD) on top of `base`, so its recipe was told what
+ * that merge's commit changes; a run before the merge started, or of another merge or HEAD, was not.
+ */
+export function checkedMerge(record: GateRecord, base: string, heads: string[]): boolean {
+    return record.sha === base && record.merging !== undefined && record.merging.join(" ") === heads.join(" ");
 }
 
 /** Seal a record the runner just marked passed. */

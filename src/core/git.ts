@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type RunResult, run, ToliError } from "./util.ts";
@@ -107,6 +107,16 @@ export function filesTree(dir: string): string {
     } finally {
         rmSync(scratch, { recursive: true, force: true });
     }
+}
+
+/** The commits a `git merge` in progress in `dir` is merging (MERGE_HEAD); empty when none is. */
+export function mergeHeads(dir: string): string[] {
+    const file = gitOk(dir, ["rev-parse", "--path-format=absolute", "--git-path", "MERGE_HEAD"]);
+    if (!existsSync(file)) return [];
+    return readFileSync(file, "utf8")
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean);
 }
 
 /** `git <args>` asked a yes/no question by exit status: 0 no, 1 yes, anything else an error. */

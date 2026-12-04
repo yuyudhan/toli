@@ -108,7 +108,7 @@ export function buildCommit(
                       dir,
                       tree,
                       files,
-                      merge === null || merge.adopted ? undefined : request.merge,
+                      merge === null ? undefined : { ref: merge.ref, parent, adopted: merge.adopted },
                   );
         const conflicts = merge?.conflicts ?? [];
         // Merge-changed paths the commit changes again on top of the merge result (an evil merge: a refreshed lock

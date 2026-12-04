@@ -99,6 +99,18 @@ export async function runGateProcess(file: string): Promise<void> {
     await holdCheckout("gate", record.project, record.dir, () => runRecipe(file, record));
 }
 
+/**
+ * What a check on the checkout's files (`files`) is told about its scope, so a recipe that checks only what changed
+ * can check what the commit will change: TOLI_CHECK_BASE, the commit those files land on (HEAD when it started; `git
+ * diff --name-only $TOLI_CHECK_BASE` lists the changed paths, a merge's included), and during a `git merge`,
+ * TOLI_CHECK_MERGE, the commits it merges (MERGE_HEAD, space-separated). A gate on exactly HEAD is told neither: both
+ * are emptied, so values a caller inherited never reach it.
+ */
+function checkScope(record: GateRecord): Record<string, string> {
+    if (record.files !== true) return { TOLI_CHECK_BASE: "", TOLI_CHECK_MERGE: "" };
+    return { TOLI_CHECK_BASE: record.sha, TOLI_CHECK_MERGE: record.merging?.join(" ") ?? "" };
+}
+
 /** runGateProcess's run of `record`'s recipe, from the gate record `file`. */
 async function runRecipe(file: string, record: GateRecord): Promise<void> {
     // A closed terminal or dropped ssh session never stops a gate by itself; silence or SIGTERM/SIGINT does.
@@ -134,7 +146,7 @@ async function runRecipe(file: string, record: GateRecord): Promise<void> {
                     else entry.estimateMs = estimateMs;
                 });
                 const recipe: Argv = ["sh", "-c", record.recipe];
-                const env = { ...process.env, ...slotEnv };
+                const env = { ...process.env, ...slotEnv, ...checkScope(record) };
                 const launch = launchInScope(scope, recipe);
                 let run = await superviseRecipe(file, supervised, launch.argv, { ...env, ...launch.env });
                 launch.stopSccache();
