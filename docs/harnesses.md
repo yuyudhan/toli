@@ -102,7 +102,8 @@ so the stale-task check and the jawan count read the same state. A finished suba
 whatever its session does; while the omp that reported its end still runs it is parked there (that session can revive
 it), never re-dispatched by toli. The digest's Next block lists a task whose subagent died with its session (`its
 agent <id> died with its session <pid>`), is parked (`its agent <id> is parked in its lead session (omp pid <pid>)`,
-to revive), reported its end after its omp exited (`its run <id> ended ... (state/agents/<id>.json)`), or,
+to revive), reported its end after its omp exited (`is active, jawan <id> finished ... (state/agents/<id>.json): close
+or re-dispatch`, never re-dispatched by toli), or,
 recorded outside a lead session, stopped reporting (`has not reported running since ...`) or never reported (`never
 reported running`) for a re-dispatch, after the grace minutes. `spawn` with every slot busy
 records the run as `queued` (shown by `bin/toli runs`) and returns; queued runs start oldest first as slots free,
@@ -366,6 +367,16 @@ getUserMedia gets Chrome's fake camera and microphone, and the permission prompt
   `ffmpeg -loop 1 -framerate 15 -t 10 -i face.jpg -pix_fmt yuv420p -vf scale=640:480 -r 15 face.y4m`.
 - **Restart:** omp reuses a browser that is already running, so the flags reach it only once that browser has
   stopped and started again.
+
+## The user's Chrome through the omp relay
+
+Briefs that need a signed-in site drive the user's own Chrome profile through the omp browser relay: omp's unpacked
+extension plus its native host (`omp browser-relay install`). Each profile that has the extension serves a relay
+while it is open. After an omp update, every open profile keeps running the old extension worker until it reloads.
+omp says "Chrome is running an older omp extension worker", or a relay's `/json/version` reports an
+`ompRelayVersion` older than `omp --version`. The fix is **Reload** on the omp card at `chrome://extensions` in each
+of those profiles (Developer mode on). There is no reinstall. Profiles that are closed pick up the new build the next
+time they start.
 
 ## Install and login
 
