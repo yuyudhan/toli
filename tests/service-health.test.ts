@@ -48,6 +48,16 @@ const SYSTEMCTL_RUNNING = "ActiveState=active\nSubState=running\nResult=success\
 const TICK_ACTIVATING = "ActiveState=activating\nMainPID=2406043\nExecMainStartTimestamp=Thu 2026-12-03 17:22:23 IST\n";
 /** The same between ticks: the oneshot service is back to inactive, the timer starts the next one. */
 const TICK_IDLE = "ActiveState=inactive\nMainPID=0\nExecMainStartTimestamp=Thu 2026-12-03 17:22:23 IST\n";
+/** `launchctl print gui/<uid>/com.toli.tick` while one tick still runs: launchd starts no other meanwhile (T5170). */
+const LAUNCHCTL_TICK_RUNNING = `gui/501/com.toli.tick = {
+\tactive count = 1
+\tstate = running
+\tprogram = /opt/homebrew/bin/bun
+\truns = 880
+\tpid = 7310
+\tlast exit code = 0
+}
+`;
 
 /** A runner answering every command with `result`, recording what it was asked. */
 function fake(result: Partial<RunResult>): { runner: Runner; calls: string[][] } {
@@ -63,9 +73,9 @@ function fake(result: Partial<RunResult>): { runner: Runner; calls: string[][] }
 
 describe("probe parsers", () => {
     test("launchctl print: the job's state and last exit code (a number, or null before any exit)", () => {
-        expect(parseLaunchctlPrint(LAUNCHCTL_EXIT_126)).toEqual({ state: "spawn scheduled", lastExit: 126 });
-        expect(parseLaunchctlPrint(LAUNCHCTL_RUNNING)).toEqual({ state: "running", lastExit: null });
-        expect(parseLaunchctlPrint("")).toEqual({ state: null, lastExit: null });
+        expect(parseLaunchctlPrint(LAUNCHCTL_EXIT_126)).toEqual({ state: "spawn scheduled", lastExit: 126, pid: null });
+        expect(parseLaunchctlPrint(LAUNCHCTL_RUNNING)).toEqual({ state: "running", lastExit: null, pid: 4242 });
+        expect(parseLaunchctlPrint("")).toEqual({ state: null, lastExit: null, pid: null });
     });
 
     test("systemctl show: active and sub state, result, main exit status, main pid and when it started", () => {
@@ -190,6 +200,21 @@ describe("tickAgeCheck", () => {
         expect(stale?.level).toBe("fail");
         expect(stale?.detail).toContain("last exit code 126");
         expect(stale?.detail).toContain("Full Disk Access");
+    });
+
+    test("launchd: a stale tick still running names its pid and the command that ends it", () => {
+        const launchd = { scheduler: "launchd" as const, installed: true };
+        const { runner } = fake({ stdout: LAUNCHCTL_TICK_RUNNING });
+        const stuck = tickAgeCheck(launchd, "2026-03-04T05:30:00.000Z", at, 10, runner);
+        expect(stuck?.level).toBe("fail");
+        expect(stuck?.detail).toMatch(
+            new RegExp(
+                "^last tick 2026-03-04T05:30:00.000Z, 270 min ago \\(over tick.staleMinutes 10\\): launchd is still " +
+                    "running the tick com\\.toli\\.tick started, pid 7310, and starts no other tick until that one " +
+                    "exits: if logs/tick.log shows it waits on no job run, it is hung, and launchctl kill SIGTERM " +
+                    "gui/\\d+/com\\.toli\\.tick ends it \\(launchd starts a fresh tick within a minute\\)$",
+            ),
+        );
     });
 
     test("systemd: a stale tick still running in its service names that tick and the command that ends it", () => {

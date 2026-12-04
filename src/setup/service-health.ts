@@ -17,15 +17,38 @@ const DEFAULT_TICK_STALE_MINUTES = 10;
 /** launchd's exit status for a program it could not start: on macOS, folder protection refusing it the checkout. */
 const EXIT_NOT_PERMITTED = 126;
 
-/** A launchd job's state (`running`, `not running`, `spawn scheduled`, ...) and last exit code, from `launchctl print`. */
-export type LaunchdJob = { state: string | null; lastExit: number | null };
+/**
+ * A launchd job's state (`running`, `not running`, `spawn scheduled`, ...), last exit code and the pid of its running
+ * process, from `launchctl print`.
+ */
+export type LaunchdJob = { state: string | null; lastExit: number | null; pid: number | null };
 
 export function parseLaunchctlPrint(text: string): LaunchdJob {
     const field = (key: string): string | null =>
         new RegExp(`^\\s*${key} = (.+)$`, "m").exec(text)?.[1]?.trim() ?? null;
     // `126: Operation not permitted`, `0`, or `(never exited)` before the first exit.
     const exit = /^-?\d+/.exec(field("last exit code") ?? "")?.[0];
-    return { state: field("state"), lastExit: exit === undefined ? null : Number(exit) };
+    const pid = /^\d+$/.exec(field("pid") ?? "")?.[0];
+    return {
+        state: field("state"),
+        lastExit: exit === undefined ? null : Number(exit),
+        pid: pid === undefined ? null : Number(pid),
+    };
+}
+
+/**
+ * What a tick launchd still runs means and the command that ends it: launchd starts no other instance of a job while
+ * one runs, so a tick that never exits stops them all. A LaunchDaemon's tick is ended as root.
+ */
+function runningLaunchdTickText(job: LaunchdJob): string {
+    const service = launchdService(TICK_LABEL);
+    const kill = `${service.startsWith("system/") ? "sudo -n " : ""}launchctl kill SIGTERM ${service}`;
+    const pid = job.pid === null ? "" : `, pid ${job.pid}`;
+    return (
+        `launchd is still running the tick ${TICK_LABEL} started${pid}, and starts no other tick until that one exits: ` +
+        `if logs/tick.log shows it waits on no job run, it is hung, and ${kill} ends it (launchd starts a fresh tick ` +
+        "within a minute)"
+    );
 }
 
 /** What to do about a launchd job that last exited 126, then `reinstall` (the command that loads it again). */
@@ -122,9 +145,10 @@ export function lastTickAt(): string | null {
 
 /**
  * The tick's age, or null when no tick is installed. A tick last started more than `staleMinutes` before `at` (or
- * never, by an unparsable record) fails; installed with none recorded yet warns. On launchd a stale tick's job is
- * probed for exit 126 (folder protection), which the fix then names; on systemd its service is probed for a tick still
- * running there (`activating`), which holds the timer: the fix then names that tick and the command that ends it.
+ * never, by an unparsable record) fails; installed with none recorded yet warns. A stale tick's job is probed: on
+ * launchd for exit 126 (folder protection), which the fix then names, and on launchd and systemd for a tick still
+ * running there (systemd: `activating`), which holds the scheduler: the fix then names that tick and the command that
+ * ends it.
  */
 export function tickAgeCheck(
     tick: { scheduler: Scheduler; installed: boolean },
@@ -150,6 +174,7 @@ export function tickAgeCheck(
         const job = printed.code === 0 ? parseLaunchctlPrint(printed.stdout) : null;
         if (job?.lastExit === EXIT_NOT_PERMITTED)
             fix = `launchd's tick job last exit code 126: ${folderProtectionFix("bin/toli schedule install")}`;
+        else if (job?.state === "running") fix = runningLaunchdTickText(job);
     }
     if (tick.scheduler === "systemd") {
         const running = runningTick(runner);

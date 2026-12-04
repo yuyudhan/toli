@@ -90,7 +90,9 @@ service stays so until its tick exits, and its timer starts no other tick meanwh
 pid and start time instead: if `logs/tick.log` shows it waits on no job run, it is hung, and
 `systemctl --user stop toli-tick.service` ends it; the timer starts a fresh tick within a minute.
 `bin/toli schedule install` restarts only the timer and leaves such a tick running, so it prints the same when it finds
-one.
+one. launchd likewise starts no other `com.toli.tick` while one still runs: doctor then names that tick's pid and
+`launchctl kill SIGTERM gui/<uid>/com.toli.tick` (`sudo -n launchctl kill SIGTERM system/com.toli.tick` for a
+LaunchDaemon) as what ends a hung one; `bin/toli schedule install` reloads the job, which ends it too.
 
 A machine that was asleep through a scheduled minute runs the job once to catch up, not once per missed window. A
 claimed job is never run twice: a slot that falls due while the job's previous run is still in flight is skipped and
