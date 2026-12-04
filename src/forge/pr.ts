@@ -153,9 +153,16 @@ async function prCreate(argv: string[]): Promise<void> {
     out(await createVerified(client, target, req));
 }
 
+/**
+ * `--body` prints only the description the forge holds now, verbatim but for a final newline (nothing at all when it
+ * is empty), so a body edited on the forge can be saved and passed back to `pr create --update --body-file`; `--json`
+ * always carries it as `body`.
+ */
 async function prStatus(argv: string[]): Promise<void> {
-    const args = new Args(argv, { booleans: ["json"], values: [TASK_FLAG] });
+    const args = new Args(argv, { booleans: ["json", "body"], values: [TASK_FLAG] });
     args.maxPositional(2);
+    if (args.bool("json") && args.bool("body"))
+        throw new ToliError("pr status --json already carries the description as body; drop --body");
     const project = findProject(args.pos(0, "project"));
     const work = workDir(project.name, args.str(TASK_FLAG));
     const id = args.positional[1];
@@ -164,7 +171,9 @@ async function prStatus(argv: string[]): Promise<void> {
     const status = await clientFor(target, work.dir).status(ref);
     requireOwnPr(status, target, ref.branch ?? status.source);
     if (args.bool("json")) printJson(status);
-    else out(statusLines(status).join("\n"));
+    else if (args.bool("body")) {
+        if (status.body !== "") out(status.body);
+    } else out(statusLines(status).join("\n"));
 }
 
 async function prList(argv: string[]): Promise<void> {

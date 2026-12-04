@@ -84,7 +84,8 @@ Toli reads that `.env` itself and never hands it on: every Bun toli starts runs 
     bin/toli push-log remove <n>                       # drop wrong entry n
     bin/toli pr create <project> --title <t> (--body <b> | --body-file <f>) [--base <b>] [--draft] [--head <branch>]
                        [--update] [--task T<n>]
-    bin/toli pr status <project> [<id>] [--task T<n>] [--json]   # state, mergeable, CI/pipeline, URL
+    bin/toli pr status <project> [<id>] [--task T<n>] [--json | --body]   # state, mergeable, CI/pipeline, URL;
+                                                       # --body: the live description alone
     bin/toli pr list <project> [--json]
     bin/toli pr merge <project> <id> [--method merge|squash|rebase]
 

@@ -226,7 +226,7 @@ says so; a title or body with nothing useful left after redaction is refused ([r
     push-log add <project> [--branch <b>] [--old <sha>] [--new <sha>] [--by <machine>] [--for T<n>] [--word "..."]
     push-log list [--json] | remove <n>
     pr create <project> --title <t> (--body <b> | --body-file <f>) [--base <b>] [--draft] [--head <branch>] [--reviewer <name|email|id>]... [--update] [--task T<n>]
-    pr status <project> [<id>] [--task T<n>] [--json] | list <project> [--json]
+    pr status <project> [<id>] [--task T<n>] [--json | --body] | list <project> [--json]
     pr merge <project> <id> [--method merge|squash|rebase]
 
 - `commit` builds a private index from the branch tip and commits only the named paths and `--patch` hunks (`--patch`
@@ -287,6 +287,9 @@ says so; a title or body with nothing useful left after redaction is refused ([r
   (`Example User (example-bot)`), and `pr list` ends each line with the same; `unknown` when the forge reports no
   author (a deleted account). With `--json` each pull request carries `author` as `{ "name", "login" }`, or `null`
   when unknown.
+- `pr status --body` prints only the pull request's description as the forge holds it now (nothing when it is empty),
+  so a body edited on the forge can be saved and passed back with `pr create --update --body-file <f>` instead of
+  being rebuilt from local files; `--json` always carries it as `body` (`""` when it has none).
 - `push` logs each push that moved origin's branch in this machine's `data/pushes.jsonl` (old..new sha, the issuing
   machine and task, the owner's quoted word; inside `exec`, the issuing machine and task by default), and `digest`
   shows the last week's. `push-log add` records a raw `git push` made here from `origin/<branch>`'s reflog; it refuses

@@ -105,7 +105,7 @@ const USAGE = `usage: bin/toli <command> [args]
   push-log add <project> [--branch <b>] [--old <sha>] [--new <sha>] [--by <machine>] [--for T<n>] [--word "..."]
   push-log list [--json] | remove <n>
   pr create <project> --title <t> (--body <b> | --body-file <f>) [--base <b>] [--draft] [--head <branch>] [--reviewer <name|email|id>]... [--update] [--task T<n>]
-  pr status <project> [<id>] [--task T<n>] [--json] | list <project> [--json]
+  pr status <project> [<id>] [--task T<n>] [--json | --body] | list <project> [--json]
   pr merge <project> <id> [--method merge|squash|rebase]
   job add <name> --cron "<m h dom mon dow>" --prompt "<text>" [--project <p>] [--machine <m>] [--shape scout|ship] [--tier light|standard|deep] [--max-minutes <n>|none]
   job list [--json] | pause|resume|remove <name> | due [--json] | run <name> | run-due | tick

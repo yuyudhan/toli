@@ -20,8 +20,15 @@ const requests: Recorded[] = [];
 let server: Bun.Server<undefined>;
 let api = "";
 
-/** Pull request 6 has no `author`, as Bitbucket returns for a deleted account. */
-function pr(id: number, branch: string) {
+/** Each pull request's description; pull request 6 has none at all, as an entry may lack the field. */
+const DESCRIPTIONS: Record<number, string> = { 5: "Adds a.\n\n- keeps b", 7: "" };
+
+/**
+ * Pull request 6 has no `author`, as Bitbucket returns for a deleted account. `full`: the pull request as its own GET
+ * returns it, with its description; a search page's entry here carries none.
+ */
+function pr(id: number, branch: string, full = true) {
+    const description = DESCRIPTIONS[id];
     return {
         id,
         title: `PR ${id}`,
@@ -30,6 +37,9 @@ function pr(id: number, branch: string) {
         ...(id === 6
             ? {}
             : { author: { display_name: "Example User", nickname: "example-bot", account_id: "557058:a1" } }),
+        ...(full && description !== undefined
+            ? { description, summary: { raw: description, markup: "markdown", html: "" } }
+            : {}),
         source: { branch: { name: branch }, commit: { hash: "abc123" } },
         destination: { branch: { name: "main" } },
         links: { html: { href: `https://bitbucket.org/ws/app/pull-requests/${id}` } },
@@ -52,7 +62,8 @@ beforeAll(() => {
             const repo = "/2.0/repositories/ws/app";
             if (request.method === "POST" && url.pathname === `${repo}/pullrequests`)
                 return Response.json(pr(5, "feature"));
-            if (url.pathname === `${repo}/pullrequests/5`) return Response.json(pr(5, "feature"));
+            const byId = /^\/pullrequests\/([567])$/.exec(url.pathname.slice(repo.length));
+            if (byId) return Response.json(pr(Number(byId[1]), Number(byId[1]) === 6 ? "fix" : "feature"));
             if (url.pathname === `${repo}/pullrequests/404`)
                 return Response.json({ error: { message: "Not found" } }, { status: 404 });
             if (url.pathname === `${repo}/pullrequests/401`) return new Response("", { status: 401 });
@@ -65,7 +76,7 @@ beforeAll(() => {
                 });
             if (url.pathname === `${repo}/pullrequests` && url.searchParams.get("q"))
                 return Response.json({
-                    values: url.searchParams.get("q")?.includes('"feature"') ? [pr(5, "feature")] : [],
+                    values: url.searchParams.get("q")?.includes('"feature"') ? [pr(5, "feature", false)] : [],
                 });
             if (url.pathname === `${repo}/pullrequests`)
                 return Response.json({ values: [pr(5, "feature"), pr(6, "fix")] });
@@ -155,12 +166,22 @@ describe("Bitbucket Cloud client", () => {
         expect(requests.every((request) => request.auth === BASIC)).toBe(true);
     });
 
-    test("status by branch queries open PRs from that branch", async () => {
+    test("status carries the description as body: present, empty, or missing", async () => {
+        useStub();
+        const client = new BitbucketClient("ws/app");
+        expect((await client.status({ id: "5" })).body).toBe("Adds a.\n\n- keeps b");
+        expect((await client.status({ id: "7" })).body).toBe("");
+        expect((await client.status({ id: "6" })).body).toBe("");
+    });
+
+    test("status by branch queries open PRs from that branch, then reads that PR whole", async () => {
         useStub();
         const status = await new BitbucketClient("ws/app").status({ branch: "feature" });
         expect(status.id).toBe("5");
+        expect(status.body).toBe("Adds a.\n\n- keeps b");
         const query = new URL(`http://x${requests[0]?.path}`).searchParams.get("q");
         expect(query).toBe('source.branch.name="feature" AND state="OPEN"');
+        expect(requests[1]?.path).toBe("/2.0/repositories/ws/app/pullrequests/5");
     });
 
     test("finds the open pull request from a head branch, or none", async () => {

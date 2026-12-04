@@ -41,6 +41,8 @@ export type PrStatus = PrSummary & {
     mergeDetail: string;
     ci: CheckState | "none";
     checks: { name: string; state: CheckState }[];
+    /** The pull request's description as the forge holds it now; "" when it has none. */
+    body: string;
 };
 
 export type ForgeClient = {
@@ -204,7 +206,7 @@ export class GhClient implements ForgeClient {
     }
 
     async status(ref: PrRef): Promise<PrStatus> {
-        const fields = `${GH_FIELDS},mergeable,mergeStateStatus,statusCheckRollup`;
+        const fields = `${GH_FIELDS},body,mergeable,mergeStateStatus,statusCheckRollup`;
         const pr = parseJson<Json>(this.gh(["pr", "view", ref.id ?? ref.branch, "--json", fields]), "gh pr view");
         const checks = ((pr.statusCheckRollup as Json[] | null) ?? []).map((check) => ({
             name: String(check.name || check.context || ""),
@@ -217,6 +219,7 @@ export class GhClient implements ForgeClient {
             mergeDetail: String(pr.mergeStateStatus ?? pr.mergeable ?? "").toLowerCase(),
             ci: ciSummary(checks.map((check) => check.state)),
             checks,
+            body: typeof pr.body === "string" ? pr.body : "",
         };
     }
 
@@ -334,6 +337,8 @@ export class GlabClient implements ForgeClient {
             mergeDetail: detail,
             ci: ciSummary(checks.map((check) => check.state)),
             checks,
+            // GitLab reports an MR created without a description as null.
+            body: typeof mr.description === "string" ? mr.description : "",
         };
     }
 

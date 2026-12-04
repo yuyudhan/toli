@@ -308,11 +308,13 @@ export class BitbucketClient implements ForgeClient {
         return pr;
     }
 
+    /**
+     * By branch, the search finds the pull request and its own GET reads it whole: the description (`summary.raw`, or
+     * the older `description`) is not a field a search page's entries are documented to carry.
+     */
     async status(ref: PrRef): Promise<PrStatus> {
-        const pr =
-            ref.id !== undefined
-                ? await this.request("GET", `/pullrequests/${encodeURIComponent(ref.id)}`)
-                : await this.findByBranch(ref.branch);
+        const id = ref.id ?? String(field<number>(await this.findByBranch(ref.branch), "id"));
+        const pr = await this.request("GET", `/pullrequests/${encodeURIComponent(id)}`);
         const sha = field<string>(pr, "source", "commit", "hash");
         const checks: PrStatus["checks"] = [];
         let next: string | undefined = sha ? `/commit/${sha}/statuses?pagelen=100` : undefined;
@@ -333,6 +335,7 @@ export class BitbucketClient implements ForgeClient {
             mergeDetail: "not reported by Bitbucket",
             ci: ciSummary(checks.map((check) => check.state)),
             checks,
+            body: field<string>(pr, "summary", "raw") ?? field<string>(pr, "description") ?? "",
         };
     }
 
