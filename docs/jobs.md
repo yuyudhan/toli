@@ -180,6 +180,14 @@ the tick starts no job and logs `due jobs not started: <names>: auth broker unre
 names the outage as what holds an overdue job. The first omp run that gets past startup ends the outage. The tick
 posts one `broker down on <machine>` inbox item per outage ([sardars.md](sardars.md#auth-broker-down)).
 
+## Owner holds
+
+When a project's owner holds its release steps ("prepare 3.5.7 only, nothing merged or tagged until I approve"),
+write it under `## Holds` in that project's `data/projects/<name>/notes.md`, one dated line per hold, and delete the
+line when the owner lifts it. Every scheduled job run and headless lead turn carries each project's non-empty
+`## Holds` section and the rule never to order or perform a merge, tag, pin, promote or push on a held project: the
+run lists the step it would have taken instead.
+
 ## Results reach you
 
 On the same minute, `bin/toli wake` picks up new job results and inbox items, and the harness brings them into the

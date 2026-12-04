@@ -41,6 +41,22 @@ describe("lead run --once", () => {
         expect(log).toContain("lead turn 2 done");
     });
 
+    // T5158: a headless coordinator run ordered a release tag on a project whose owner had said "prepare only".
+    test("a headless turn carries the release-hold rule and each project's notes Holds section", () => {
+        const setup = lead();
+        const { box } = setup;
+        const dir = join(box.root, "data", "projects", "acme");
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, "notes.md"), "# acme\n\n## Holds\n\n- Owner: no merge until Owner approves.\n");
+        deliver(box, "message from m2", "status body");
+        once(box);
+        const [turn] = calls(setup);
+        expect(turn).toContain(
+            "- Never order or perform merge, tag, pin, promote or push on a project with an active hold in its notes; list it instead.",
+        );
+        expect(turn).toContain("Holds (data/projects/acme/notes.md):\n- Owner: no merge until Owner approves.");
+    });
+
     test("a failed turn keeps its wake in pending.md and the next pass sends it again", () => {
         const setup = lead();
         const { box } = setup;

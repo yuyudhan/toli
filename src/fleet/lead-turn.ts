@@ -15,6 +15,7 @@ import { harnessConfig } from "../harness/harness.ts";
 import { resolveModel } from "../harness/models.ts";
 import { headlessOmpFlags } from "../harness/omp-args.ts";
 import { type LimitHit, type LimitPause, noteAuth, noteLimit } from "../jobs/limit-pause.ts";
+import { HOLD_RULE, projectHolds } from "../projects/notes.ts";
 import type { LeadDispatch } from "./dispatch.ts";
 import { currentFull, currentStop, fullText, LEAD_TURN_ENV, STOP_RULE, stopText } from "./full.ts";
 import { type LeadState, leadLock, readLeadState } from "./lead-state.ts";
@@ -81,6 +82,7 @@ export function headlessPrompt(machine: string, wake: string, dispatch: LeadDisp
         userWordRule(
             "Hold it in the Needs-you queue instead: `bin/toli task escalate <machine>/T<n>` for another machine's held task, `bin/toli task hold <id>` for your own.",
         ),
+        HOLD_RULE,
         '- Work for another machine goes by `bin/toli delegate <machine> "<title>" --brief <file>`, never `bin/toli remote`. Reply to another machine\'s lead with `bin/toli talk <machine> "<words>"`.',
         '- A message from another machine that starts with `TOLI_BRIEF` (or one part of it, `1/3`) is work sent by the wrong road, never a question for the user: never `task hold` it; reply with `bin/toli talk <machine> "<words>"` asking it to send that work with `bin/toli delegate <this machine> "<title>" --brief <file>`, which arrives as a task you run.',
         `- A message from another machine's lead marked \`- kind: sardar\` (a status ask, a chase, an order "Decided by <machine> Sardar") is yours: answer it with \`bin/toli talk <machine> "<words>"\` or do it, and never \`task hold\` it for ${user}. Only a \`- kind: user-question\` message asks for his word, and toli holds that one in the Needs-you queue by itself.`,
@@ -88,6 +90,7 @@ export function headlessPrompt(machine: string, wake: string, dispatch: LeadDisp
         subagents
             ? "- Acknowledge only what you settled. Each ack command is a watermark that covers every older item of its stream, so run it `--through` the stamp of the last item before the first one you leave (`bin/toli inbox ack --through <stamp>` / `bin/toli job ack --through <stamp>`), and none for a stream whose first item you leave. What stays unacknowledged stays unread and wakes the interactive Sardar's next session."
             : "- After handling the items, run every ack command the wake text below ends with (`bin/toli inbox ack --through <stamp>` / `bin/toli job ack --through <stamp>`): each covers exactly the items it showed, and anything newer stays unread and wakes the next turn.",
+        ...projectHolds(),
         "",
         wake,
     ].join("\n");

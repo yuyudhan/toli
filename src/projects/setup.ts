@@ -7,6 +7,7 @@ import { forgeReadiness, projectForge } from "../forge/forge.ts";
 import { STALE_DAYS } from "../records/memory.ts";
 import { hookCheckLine, hookChecks, installHooks } from "./hooks.ts";
 import { brokenLink } from "./link.ts";
+import { notesSections } from "./notes.ts";
 import { checkSuggestion, imageBuildAdvice } from "./project-check.ts";
 import { findProject, loadProjects, type Project } from "./projects.ts";
 import { standingText } from "./strategy.ts";
@@ -47,26 +48,6 @@ export type SetupReport = { project: string; ready: boolean; checks: SetupCheck[
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const GAPS: readonly CheckStatus[] = ["missing", "stale"];
-
-/** Notes `## Heading` sections by heading text, each with its body. */
-function sections(notes: string): Map<string, string> {
-    const result = new Map<string, string>();
-    let heading: string | null = null;
-    let body: string[] = [];
-    const flush = (): void => {
-        if (heading !== null) result.set(heading.toLowerCase(), body.join("\n").trim());
-    };
-    for (const line of notes.split("\n")) {
-        const match = /^## (.+?)\s*$/.exec(line);
-        if (match) {
-            flush();
-            heading = match[1] ?? "";
-            body = [];
-        } else body.push(line);
-    }
-    flush();
-    return result;
-}
 
 /** A `- Test: ...` / `- Smoke: ...` line, or any backticked command mentioning the word. */
 function hasCommand(notes: string, word: "test" | "smoke"): boolean {
@@ -234,7 +215,7 @@ function notesChecks(project: Project, at: Date): SetupCheck[] {
     if (!existsSync(file))
         return [{ key: "notes", status: "missing", detail: `${shown} does not exist`, fill: "jawan" }];
     const notes = readFileSync(file, "utf8");
-    const found = sections(notes);
+    const found = notesSections(notes);
     const section = (key: SetupKey, heading: string, hint: string, fill: SetupCheck["fill"] = "ask"): SetupCheck =>
         found.has(heading.toLowerCase())
             ? { key, status: "ok", detail: `## ${heading} present` }
