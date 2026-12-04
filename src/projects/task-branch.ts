@@ -1,8 +1,9 @@
 // A task's own branch under a per-task workspace strategy (src/projects/workspace.ts): its name, derived from the
 // project's `--task-branch` pattern, and a rename (`git branch -m`) or re-cut (`git switch -c`, the old branch deleted
 // after) of it in the task's workspace, to the project's own naming, which toli follows so that `bin/toli
-// commit|push|pr --task` act on one branch and refuse any other (docs/projects.md "Workspace strategy"); and a task
-// worktree a dead jawan left off that branch, which a new dispatch of the task follows or puts back (T684).
+// commit|push|pr --task` act on one branch and refuse any other (docs/projects.md "Workspace strategy"); a branch
+// adopted on purpose (`workspace prepare --adopt-branch`, the old one kept); and a task worktree a dead jawan left off
+// that branch, which a new dispatch of the task follows or puts back (T684).
 import { loadMachine } from "../core/config.ts";
 import { currentBranch, git, gitOk } from "../core/git.ts";
 import { addressName } from "../core/persona.ts";
@@ -67,13 +68,20 @@ function notRecut(dir: string, head: string, recorded: string, base: string | nu
     const tip = moved === -1 ? undefined : entries[moved + 1]?.split(" ")[0];
     if (tip === undefined || tip === "")
         return `"${head}" is neither a rename of ${recorded} (git branch -m) nor cut from it in this workspace (git switch -c)`;
+    const apart = apartFromBase(dir, head, base);
+    if (apart !== null) return apart;
+    const cherry = git(dir, ["cherry", `refs/heads/${head}`, tip]);
+    if (cherry.code !== 0 || cherry.stdout.split("\n").some((line) => line.startsWith("+")))
+        return `"${head}" does not carry ${recorded}'s commits (its tip ${tip.slice(0, 12)} when it was re-cut), merged or cherry-picked`;
+    return null;
+}
+
+/** Why `head` shares no history with the task's base `base` (null when it does, or no ref of the base is known). */
+function apartFromBase(dir: string, head: string, base: string | null): string | null {
     const bases = base === null ? [] : [`refs/remotes/origin/${base}`, `refs/heads/${base}`];
     const known = bases.filter((ref) => refExists(dir, ref));
     if (known.length > 0 && !known.some((ref) => git(dir, ["merge-base", `refs/heads/${head}`, ref]).code === 0))
         return `"${head}" shares no history with ${base}`;
-    const cherry = git(dir, ["cherry", `refs/heads/${head}`, tip]);
-    if (cherry.code !== 0 || cherry.stdout.split("\n").some((line) => line.startsWith("+")))
-        return `"${head}" does not carry ${recorded}'s commits (its tip ${tip.slice(0, 12)} when it was re-cut), merged or cherry-picked`;
     return null;
 }
 
@@ -92,6 +100,28 @@ function heldElsewhere(dir: string, head: string, task: Task): string | null {
         .split("\n")
         .filter((line) => line === `branch refs/heads/${head}`).length;
     return checkedOut > 1 ? `"${head}" is checked out in another worktree` : null;
+}
+
+/**
+ * Why `head` can never be task `task`'s branch (null when it can): the task's base branch, the project's working
+ * branch or origin's default branch, or held elsewhere (heldElsewhere).
+ */
+function foreignBranch(
+    dir: string,
+    head: string,
+    task: Task,
+    project: Pick<Project, "branch" | "baseBranch">,
+): string | null {
+    const originHead = git(dir, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]);
+    const fixed = [
+        task.workspace?.base ?? null,
+        project.branch,
+        project.baseBranch,
+        originHead.stdout.trim().replace(/^origin\//, ""),
+    ];
+    if (fixed.includes(head))
+        return `"${head}" is the project's base or working branch, which task work never commits on`;
+    return heldElsewhere(dir, head, task);
 }
 
 /**
@@ -117,16 +147,33 @@ export function followBranch(
             `"${recorded}" still exists, so "${head}" is a second branch beside it, not a rename or re-cut of it: ` +
                 "one task per branch",
         );
-    const base = task.workspace?.base ?? null;
-    const originHead = git(dir, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]);
-    const fixed = [base, project.branch, project.baseBranch, originHead.stdout.trim().replace(/^origin\//, "")];
-    if (fixed.includes(head))
-        return stay(`"${head}" is the project's base or working branch, which task work never commits on`);
-    const held = heldElsewhere(dir, head, task);
-    if (held !== null) return stay(held);
+    const foreign = foreignBranch(dir, head, task, project);
+    if (foreign !== null) return stay(foreign);
     if (renamedFrom(dir, head, recorded)) return { branch: head, how: "renamed", why: null };
-    const why = notRecut(dir, head, recorded, base);
+    const why = notRecut(dir, head, recorded, task.workspace?.base ?? null);
     return why === null ? { branch: head, how: "re-cut", why: null } : stay(why);
+}
+
+/**
+ * Why per-task workspace `dir` of task `task` cannot adopt branch `name` as the task's branch (null when it can):
+ * `name` must exist and be checked out there, and pass followBranch's checks for any branch but the two a rename or
+ * re-cut needs: an adopted branch may sit beside the recorded one, and may drop commits it had (a re-cut that leaves
+ * out commits landed elsewhere, on purpose).
+ */
+export function notAdoptable(
+    dir: string,
+    name: string,
+    task: Task,
+    project: Pick<Project, "branch" | "baseBranch">,
+): string | null {
+    if (!refExists(dir, `refs/heads/${name}`)) return `no branch "${name}" exists in ${dir}`;
+    const head = currentBranch(dir);
+    if (head !== name)
+        return (
+            `the workspace is on ${head === null ? "a detached HEAD" : `"${head}"`}, not "${name}": switch to it ` +
+            `first (git -C ${dir} switch ${name})`
+        );
+    return foreignBranch(dir, name, task, project) ?? apartFromBase(dir, name, task.workspace?.base ?? null);
 }
 
 /**
@@ -172,7 +219,9 @@ export function followMovedWorktree(
  * Refuse to commit, push or open a pull request from a task's workspace on another branch than the task's own
  * (`branch`, from workDir in src/projects/workspace.ts), so commit and push always act on the same branch. `headFlag`
  * (push and pr) adds the other way out: `--head <the branch it is on>`, for a branch that carries the task's commits.
- * A later round that starts over without the task's commits is pointed at `workspace prepare --drop-commits`.
+ * A later round that starts over without the task's commits is pointed at `workspace prepare --drop-commits`, and a
+ * branch the workspace is on that should be the task's now (a re-cut that keeps the old branch or drops commits on
+ * purpose) at `workspace prepare --adopt-branch`.
  */
 export function requireTaskBranch(
     target: { dir: string; task: Task | null; branch: string | null; why?: string },
@@ -194,11 +243,16 @@ export function requireTaskBranch(
             : ` A later round that starts over on another base without ${id}'s commits gets a new branch of its own, ` +
               `"${target.branch}" kept: switch back, then bin/toli workspace prepare ${id} --rebase-to <base branch> ` +
               "--new-branch --drop-commits.";
+    const adopt =
+        target.task === null || actual === null
+            ? ""
+            : ` If "${actual}" is ${id}'s branch now on purpose (a re-cut that keeps "${target.branch}" or leaves ` +
+              `out commits landed elsewhere), record it: bin/toli workspace prepare ${id} --adopt-branch ${actual}.`;
     throw new ToliError(
         `refusing: ${target.dir} is on ${actual === null ? "a detached HEAD" : `"${actual}"`}, but ${id}'s branch is ` +
             `"${target.branch}"${why}; commit, push and pr act only on it. Switch back (git -C ${target.dir} switch ` +
             `${target.branch}), then keep it, rename it (git -C ${target.dir} branch -m <name>) or re-cut it ` +
             `(git -C ${target.dir} switch -c <name>, then git -C ${target.dir} branch -d ${target.branch}); toli ` +
-            `follows a rename or re-cut.${flag}${fresh} Else ask ${addressName()}.`,
+            `follows a rename or re-cut.${flag}${fresh}${adopt} Else ask ${addressName()}.`,
     );
 }

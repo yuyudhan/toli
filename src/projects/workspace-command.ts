@@ -17,6 +17,7 @@ import { staleTaskMinutes } from "../records/stale.ts";
 import { landingBranches, type PruneResult, pruneLandedBranches, pruneResult } from "./branch-prune.ts";
 import { findProject, loadProjects, type Project } from "./projects.ts";
 import { gitWorktrees, prepareWorkspace, samePath, unmergedCount } from "./workspace.ts";
+import { adoptBranch } from "./workspace-adopt.ts";
 import { removalHazard } from "./workspace-hazard.ts";
 import { rebuildWorkspace } from "./workspace-rebase.ts";
 
@@ -359,27 +360,34 @@ function rebuildCommand(args: Args, taskId: string, onto: string | undefined): v
 function prepareCommand(argv: string[]): void {
     const args = new Args(argv, {
         booleans: ["json", "reset", "same-branch", "new-branch", "drop-commits"],
-        values: ["rebase-to"],
+        values: ["rebase-to", "adopt-branch"],
     });
     args.maxPositional(1);
     const taskId = args.pos(0, "task id");
     const onto = args.str("rebase-to");
-    if (onto !== undefined || args.bool("new-branch") || args.bool("drop-commits")) {
+    const adopt = args.str("adopt-branch");
+    const rebuild = onto !== undefined || args.bool("new-branch") || args.bool("drop-commits");
+    if (adopt !== undefined && (rebuild || args.bool("reset") || args.bool("same-branch")))
+        throw new ToliError("--adopt-branch goes alone: it records the branch the task's workspace is on, moving none");
+    if (rebuild) {
         rebuildCommand(args, taskId, onto);
         return;
     }
-    const workspace = prepareWorkspace(taskId, { reset: args.bool("reset"), sameBranch: args.bool("same-branch") });
+    const workspace =
+        adopt !== undefined
+            ? adoptBranch(taskId, adopt)
+            : prepareWorkspace(taskId, { reset: args.bool("reset"), sameBranch: args.bool("same-branch") });
     if (args.bool("json")) printJson(workspace);
     else out(workspaceLine(workspace));
 }
 
 const USAGE =
     "usage: toli workspace prepare <T-id> [--reset | --same-branch | --rebase-to <branch> --new-branch " +
-    "[--drop-commits]] | list [--project p] | prune [--project p] [--dry-run]";
+    "[--drop-commits] | --adopt-branch <branch>] | list [--project p] | prune [--project p] [--dry-run]";
 
 /**
- * `toli workspace prepare <T-id> [--reset | --same-branch | --rebase-to <branch> --new-branch [--drop-commits]]
- * [--json]` | `list [--project p] [--json]` | `prune [--project p] [--dry-run] [--json]`.
+ * `toli workspace prepare <T-id> [--reset | --same-branch | --rebase-to <branch> --new-branch [--drop-commits] |
+ * --adopt-branch <branch>] [--json]` | `list [--project p] [--json]` | `prune [--project p] [--dry-run] [--json]`.
  */
 export function workspaceCommand(argv: string[]): void {
     const [sub, ...rest] = argv;

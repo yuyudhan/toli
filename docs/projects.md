@@ -83,6 +83,15 @@ not on. A later round that starts over without them (the earlier round's fix cov
 its branch from `workspace prepare T<n> --rebase-to <branch> --new-branch --drop-commits` below, never from a hand
 cut, and the refusal names it.
 
+A re-cut onto a name of your choosing that keeps the old branch, or leaves out commits on purpose (already landed
+elsewhere), is one toli does not follow by itself: with the workspace on the new branch, `bin/toli workspace prepare
+T<n> --adopt-branch <name>` records it as the task's branch, with the same note on the task (`(adopted by workspace
+prepare --adopt-branch, <time>)`), and leaves the old branch alone; commit, push and pr act on `<name>` from then on,
+and the refusal above names the command. It needs neither the old branch gone nor its commits carried, nor a reflog
+record of the cut, but refuses a `<name>` that does not exist, that the workspace is not on, that is the base,
+working or origin's default branch, that another open task records or another worktree has out, or whose history is
+apart from the base. Never fall back to plain `git commit` to get past the refusal.
+
 A task worktree its jawan left off the task's branch, when the task is dispatched again (`bin/toli spawn --task`, the
 tick's re-dispatch of a dead jawan): a branch naming the task (a jawan's `<branch>-r2` for a second round) becomes the
 task's branch and is recorded; a clean detached HEAD whose commit a branch or remote holds (a verifier that checked

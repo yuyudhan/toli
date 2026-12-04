@@ -218,7 +218,7 @@ says so; a title or body with nothing useful left after redaction is refused ([r
       (--resolved -- [<conflicted paths>] [<merged paths you fix>]: fixes land in the merge, as Merge-amended: trailers; a clean merge too)
     branch <project> <branch>
     catch-up scan [<project>] [--no-fetch] | merge <project> --tag <vX.Y.Z> [--task T<n>] [--json] | undo <project> --branch <b> --merge <sha>
-    workspace prepare T<n> [--reset | --same-branch | --rebase-to <branch> --new-branch [--drop-commits]] [--json] | list [--project <p>] [--json] | prune [--project <p>] [--dry-run] [--json]
+    workspace prepare T<n> [--reset | --same-branch | --rebase-to <branch> --new-branch [--drop-commits] | --adopt-branch <branch>] [--json] | list [--project <p>] [--json] | prune [--project <p>] [--dry-run] [--json]
     forge <project> [--json]
     push <project> [--task T<n> [--head <branch>]] [--branch <b> | --sha <commit> --to <branch>] [--tag <name> | --gate "<recipe>" [--gate-wait <minutes>]] [--by <machine>] [--for T<n>] [--word "<owner's word>"] [--no-hooks-ok] [--release-train]
     gate run <project> [--task T<n>] --recipe "<shell command>" [--stall <minutes>] [--json]
@@ -263,6 +263,9 @@ says so; a title or body with nothing useful left after redaction is refused ([r
   branch. The two flags go together. `--drop-commits` makes the new branch start at `<branch>` with none of the
   task's commits, for a later round that starts over (its earlier fix covered elsewhere); the old branch is kept
   ([projects.md](projects.md#workspace-strategy)).
+- `workspace prepare T<n> --adopt-branch <branch>` records `<branch>`, which the task's workspace is on, as the task's
+  branch when toli does not follow it by itself (the old branch kept, or commits left out on purpose); the old branch
+  is left alone ([projects.md](projects.md#workspace-strategy)).
 - `catch-up scan` fetches each project's main and tags and, for a new `vX.Y.Z` release, starts one catch-up jawan for
   the project's working branch (`--branch`) when it is behind (the tick runs it every 10 minutes; run it by hand on a
   release notice); any other checked-out branch, a task's fix or PR branch included, is skipped with one log line.

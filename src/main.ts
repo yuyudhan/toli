@@ -96,7 +96,7 @@ const USAGE = `usage: bin/toli <command> [args]
     (--resolved -- [<conflicted paths>] [<merged paths you fix>]: fixes land in the merge, as Merge-amended: trailers; a clean merge too)
   catch-up scan [<project>] [--no-fetch] | merge <project> --tag <vX.Y.Z> [--task T<n>] [--json] | undo <project> --branch <b> --merge <sha>
   branch <project> <branch>
-  workspace prepare T<n> [--reset | --same-branch | --rebase-to <branch> --new-branch [--drop-commits]] [--json] | list [--project <p>] [--json] | prune [--project <p>] [--dry-run] [--json]
+  workspace prepare T<n> [--reset | --same-branch | --rebase-to <branch> --new-branch [--drop-commits] | --adopt-branch <branch>] [--json] | list [--project <p>] [--json] | prune [--project <p>] [--dry-run] [--json]
   self sync [--json] | status [--json]
   forge <project> [--json]
   push <project> [--task T<n> [--head <branch>]] [--branch <b> | --sha <commit> --to <branch>] [--tag <name> | --gate "<recipe>" [--gate-wait <minutes>]] [--by <machine>] [--for T<n>] [--word "<owner's word>"] [--no-hooks-ok] [--release-train]
