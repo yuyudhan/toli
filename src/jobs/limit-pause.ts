@@ -1,7 +1,8 @@
 // Provider rate/usage limits that name their reset, kept per harness and model (a model name such as
 // `other/claude-sonnet-5-5` already names its provider or account). A scheduled job whose model is paused skips its
 // due runs until the reset, with one inbox notice per job, and runs again by itself after it (src/jobs/tick.ts). A
-// manual `toli job run` is never skipped, and a run on the model that gets through lifts the pause early.
+// manual `toli job run` is never skipped, and a run on the model that gets through lifts the pause early. The lead
+// service's headless turns record and honour the same pauses on the lead's model (src/fleet/lead.ts).
 import type { Machine } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
 import { now, readJson, withLock, writeJsonAtomic } from "../core/util.ts";
@@ -31,6 +32,9 @@ type LimitsFile = { limits: LimitPause[] };
 /** A headless attempt's exit code, combined output, and stdout alone (omp's final message in print mode). */
 export type Outcome = { code: number; output: string; stdout: string };
 
+/** A rate/usage limit an attempt stopped on: when, the reset its error names, and the pause recorded for it. */
+export type LimitHit = { at: Date; reset: Date | null; pause: LimitPause | null };
+
 /** Longest limit error kept on a pause and quoted in its notice. */
 const LIMIT_ERROR_CHARS = 300;
 
@@ -49,7 +53,7 @@ function isFor(pause: LimitPause, harness: Harness, model: string | null): boole
 }
 
 /** The pause on `model` still in force at `at`, or null once its reset has passed. */
-function activePause(harness: Harness, model: string | null, at: Date): LimitPause | null {
+export function activePause(harness: Harness, model: string | null, at: Date): LimitPause | null {
     return loadPauses().find((pause) => isFor(pause, harness, model) && new Date(pause.until) > at) ?? null;
 }
 
@@ -60,10 +64,14 @@ export function jobModel(job: Pick<JobConfig, "tier" | "shape">): ModelChoice {
 
 /**
  * After a headless attempt on `model`: null when it hit no rate/usage limit (a run that got through lifts any pause on
- * the model), else when it hit one and the reset the error names. A later reset pauses the model until then, replacing
- * an older pause on it; expired pauses are dropped.
+ * the model), else when it hit one and the reset the error names. A reset more than `minPauseMs` away pauses the model
+ * until then, replacing an older pause on it; expired pauses are dropped.
  */
-function noteLimit(model: string | null, outcome: Outcome): { at: Date; reset: Date | null } | null {
+export function noteLimit(
+    model: string | null,
+    outcome: Pick<Outcome, "code" | "output">,
+    minPauseMs = 0,
+): LimitHit | null {
     if (!hitLimit(outcome.output, outcome.code)) {
         if (outcome.code === 0 && loadPauses().some((pause) => isFor(pause, "omp", model)))
             updatePauses((pauses) => pauses.filter((pause) => !isFor(pause, "omp", model)));
@@ -71,22 +79,21 @@ function noteLimit(model: string | null, outcome: Outcome): { at: Date; reset: D
     }
     const at = now();
     const reset = limitReset(outcome.output, at);
-    if (reset !== null && reset > at) {
-        const error = (outcome.output.trimEnd().split("\n").at(-1)?.trim() ?? "").slice(0, LIMIT_ERROR_CHARS);
-        const pause: LimitPause = {
-            harness: "omp",
-            model,
-            until: reset.toISOString(),
-            at: at.toISOString(),
-            error,
-            noticed: [],
-        };
-        updatePauses((pauses) => [
-            ...pauses.filter((entry) => !isFor(entry, "omp", model) && new Date(entry.until) > at),
-            pause,
-        ]);
-    }
-    return { at, reset };
+    if (reset === null || reset.getTime() - at.getTime() <= minPauseMs) return { at, reset, pause: null };
+    const error = (outcome.output.trimEnd().split("\n").at(-1)?.trim() ?? "").slice(0, LIMIT_ERROR_CHARS);
+    const pause: LimitPause = {
+        harness: "omp",
+        model,
+        until: reset.toISOString(),
+        at: at.toISOString(),
+        error,
+        noticed: [],
+    };
+    updatePauses((pauses) => [
+        ...pauses.filter((entry) => !isFor(entry, "omp", model) && new Date(entry.until) > at),
+        pause,
+    ]);
+    return { at, reset, pause };
 }
 
 /**
@@ -142,10 +149,10 @@ export function limitPauseFor(job: JobConfig, at: Date): LimitPause | null {
 }
 
 /**
- * Tell this machine's lead that the job's due runs wait for the limit's reset: once per job and limit. Returns the line
- * to log when it posted the notice, else null.
+ * Mark `name` (a job, or the lead) told about `pause`; true only the first time, so each one posts one notice per
+ * limit.
  */
-export function noticePause(machine: Machine, name: string, pause: LimitPause): string | null {
+export function claimNotice(pause: LimitPause, name: string): boolean {
     let first = false;
     updatePauses((pauses) =>
         pauses.map((entry) => {
@@ -154,7 +161,15 @@ export function noticePause(machine: Machine, name: string, pause: LimitPause): 
             return { ...entry, noticed: [...entry.noticed, name] };
         }),
     );
-    if (!first) return null;
+    return first;
+}
+
+/**
+ * Tell this machine's lead that the job's due runs wait for the limit's reset: once per job and limit. Returns the line
+ * to log when it posted the notice, else null.
+ */
+export function noticePause(machine: Machine, name: string, pause: LimitPause): string | null {
+    if (!claimNotice(pause, name)) return null;
     const local = new Date(pause.until).toLocaleString("en-GB", { timeZoneName: "short" });
     const model = pause.model ?? "its default model";
     const body = [

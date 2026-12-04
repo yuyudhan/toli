@@ -7,9 +7,9 @@ export type Lead = { box: Sandbox; calls: string; sessions: string };
 
 /**
  * An initialized machine m1 whose `omp` stub writes each invocation's argv (one word per line) to `.omp-calls/<n>`,
- * stops at startup with omp's auth-broker error while `.broker` exists, exits 1 while `.fail` exists, fails to resume a
- * conversation as omp does for a removed model while `.pinned` exists, and otherwise leaves a conversation file in its
- * --session-dir, as omp does.
+ * stops at startup with omp's auth-broker error while `.broker` exists, prints `.limit`'s text (a provider limit error)
+ * and exits 1 while `.limit` exists, exits 1 while `.fail` exists, fails to resume a conversation as omp does for a
+ * removed model while `.pinned` exists, and otherwise leaves a conversation file in its --session-dir, as omp does.
  */
 export function lead(): Lead {
     const box = sandbox();
@@ -24,6 +24,7 @@ n=$(ls "${calls}" | wc -l | tr -d ' ')
 printf '%s\\n' "$@" > "${calls}/$n"
 printf '%s\\n' "$TOLI_LEAD_TURN" >> "${join(box.root, ".turn-env")}"
 [ -f "${join(box.root, ".broker")}" ] && { echo "Error: Auth broker at 127.0.0.1:18765 unreachable" >&2; exit 1; }
+[ -f "${join(box.root, ".limit")}" ] && { cat "${join(box.root, ".limit")}" >&2; exit 1; }
 [ -f "${join(box.root, ".fail")}" ] && exit 1
 if [ -f "${join(box.root, ".pinned")}" ] && [ -n "$resume" ]; then
   echo "SessionModelRestoreError: Could not restore model anthropic/claude-sonnet-5" >&2

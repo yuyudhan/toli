@@ -150,6 +150,16 @@ While the outage lasts, the minute tick posts one inbox item, `broker down on <m
 on a worker, and never repeats it; the next outage, after a run got through, alerts again. Bringing the broker back
 (or the machine and tunnel it runs on) is the user's call; toli never falls back to other credentials.
 
+### A provider rate or usage limit
+
+A headless lead turn whose omp stops on a rate or usage limit that names its reset (a `retry-after`, an ISO reset, or
+a usage-limit message with a reset time) more than 2 minutes away pauses the lead until that reset. The pause is kept
+per model in `state/job-limits.json`, shared with scheduled jobs ([jobs.md](jobs.md)): a limit a job hits on the lead's
+configured model pauses the lead too, and the lead's limit pauses those jobs. While it lasts no headless turn starts;
+the turn's wake stays in `state/lead/pending.md` and new wake items stay queued. The service logs one line and posts
+one inbox item, `lead paused until <reset> (rate/usage limit)`, per limit. After the reset the next pass runs one turn
+with the whole backlog. A limit with a shorter or no named reset fails the turn as before, and the next pass retries.
+
 ### A Sardar session that grows too big
 
 An interactive session left open for days keeps its whole conversation in memory, and a machine that runs out ends

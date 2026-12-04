@@ -13,12 +13,24 @@ import { leadGuidance, userWordRule } from "../harness/guidance.ts";
 import { harnessConfig } from "../harness/harness.ts";
 import { resolveModel } from "../harness/models.ts";
 import { headlessOmpFlags } from "../harness/omp-args.ts";
+import { type LimitHit, noteLimit } from "../jobs/limit-pause.ts";
 import type { LeadDispatch } from "./dispatch.ts";
 import { currentFull, currentStop, fullText, LEAD_TURN_ENV, STOP_RULE, stopText } from "./full.ts";
 import { type LeadState, leadLock, readLeadState } from "./lead-state.ts";
 
 /** What omp prints when a resumed conversation's model is no longer available; the group is that model. */
 const MODEL_RESTORE_FAILURE = /Could not restore model (\S+?)[.,;:]?(?:\s|$)/;
+
+/**
+ * A rate/usage limit whose reset is at most this far off keeps the plain retry on the next pass; a later reset pauses
+ * the lead's turns until it (src/jobs/limit-pause.ts).
+ */
+const LEAD_PAUSE_MIN_MS = 120_000;
+
+/** The omp model of the lead's turns: the configured one, which a new conversation starts on. */
+export function leadModel(): string | null {
+    return resolveModel("omp", {}, harnessConfig()).model;
+}
 
 export function machineName(): string {
     return hasMachine() ? loadMachine().name : "(unnamed)";
@@ -102,7 +114,7 @@ async function runOmp(claim: Claim, resume: string | null): Promise<{ code: numb
     const sessions = paths.leadSessionsDir();
     mkdirSync(sessions, { recursive: true });
     mkdirSync(paths.logsDir(), { recursive: true });
-    const model = resume === null ? resolveModel("omp", {}, harnessConfig()).model : null;
+    const model = resume === null ? leadModel() : null;
     const argv = [
         ...headlessOmpFlags(root, root, null, { dir: sessions, resume: resume ?? undefined }),
         ...(model === null ? [] : ["--model", model]),
@@ -111,6 +123,7 @@ async function runOmp(claim: Claim, resume: string | null): Promise<{ code: numb
     const logFd = openSync(paths.leadLog(), "a");
     let start = 0;
     let code = 1;
+    let output = "";
     try {
         writeSync(
             logFd,
@@ -134,15 +147,19 @@ async function runOmp(claim: Claim, resume: string | null): Promise<{ code: numb
         });
         recordOmpPid(proc.pid);
         code = await proc.exited;
+        output = await Bun.file(paths.leadLog()).slice(start).text();
         writeSync(logFd, `=== ${now().toISOString()} lead turn ${claim.turn} exited ${code} ===\n`);
     } finally {
         closeSync(logFd);
     }
-    return { code, output: await Bun.file(paths.leadLog()).slice(start).text() };
+    return { code, output };
 }
 
-/** How a turn ended: omp's exit code, and the broker outage when omp stopped at startup on its auth broker. */
-export type TurnEnd = { code: number; broker: BrokerOutage | null };
+/**
+ * How a turn ended: omp's exit code, the broker outage when omp stopped at startup on its auth broker, and the
+ * rate/usage limit it stopped on (with the pause on the lead's model a far reset records).
+ */
+export type TurnEnd = { code: number; broker: BrokerOutage | null; limit: LimitHit | null };
 
 /**
  * Run the claimed turn. A conversation omp cannot resume because the model it is pinned to is gone
@@ -158,7 +175,7 @@ export async function runTurn(claim: Claim): Promise<TurnEnd> {
     const retired = join(paths.leadSessionsDir(), "retired");
     mkdirSync(retired, { recursive: true });
     renameSync(claim.resume, join(retired, basename(claim.resume)));
-    const model = resolveModel("omp", {}, harnessConfig()).model ?? "omp's default model";
+    const model = leadModel() ?? "omp's default model";
     logLine(
         `lead turn ${claim.turn}: ${claim.resume} is pinned to ${pinned}, which omp cannot restore; retired to ${retired}, starting a fresh lead conversation on ${model} with the pending wake`,
     );
@@ -166,5 +183,6 @@ export async function runTurn(claim: Claim): Promise<TurnEnd> {
 }
 
 function ended(run: { code: number; output: string }): TurnEnd {
-    return { code: run.code, broker: noteOmpRun(run.output, run.code) };
+    const broker = noteOmpRun(run.output, run.code);
+    return { code: run.code, broker, limit: broker === null ? noteLimit(leadModel(), run, LEAD_PAUSE_MIN_MS) : null };
 }
