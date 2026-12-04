@@ -1,5 +1,6 @@
 // The landing guard (src/fleet/landing-handoff.ts) stops chasing settled work: a delegated verify that came back is
-// offered (a pass) or no longer named (gaps), and local-only work handed to the rail is named once, not told.
+// offered (a pass) or no longer named (gaps), local-only work handed to the rail is named once, not told, and work a
+// held task names is named once as held and not acted on until the hold clears.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -64,5 +65,37 @@ describe("landing guard on settled work", () => {
         expect(inbox(box).filter((item) => item.includes("local-only in trees/wt"))).toEqual([]);
 
         expect(check(box, 6).lines.filter((line) => line.includes(sha9))).toEqual([]);
+    });
+
+    test("work a held task names is named once as held, not acted on, and chased again once the hold clears", () => {
+        const box = landingFleet();
+        const sha = doneWork(box, alpha(box));
+        const sha9 = sha.slice(0, 9);
+        box.ok(["task", "add", "alpha", "keep hidden work back"]);
+        box.ok(["task", "note", "T2", `hidden work ${sha9} stays out of main until the API is live`]);
+        box.ok([
+            "task",
+            "hold",
+            "T2",
+            "--question",
+            "Land hidden work once the API is live?",
+            "--option",
+            "go => the rail lands it",
+            "--option",
+            "wait => it stays held",
+        ]);
+
+        const first = check(box, 5);
+        expect(first.items).toMatchObject([{ sha, status: "held", to: "m1/T2" }]);
+        expect(first.actions).toEqual([]);
+        expect(first.lines.filter((line) => line.includes(sha9))).toEqual([
+            `landing: alpha (no branch)@${sha9} owner m1/T1 held: Land hidden work once the API is live? (m1/T2), rail m1`,
+        ]);
+        const again = check(box, 30);
+        expect(again.actions).toEqual([]);
+        expect(again.lines.filter((line) => line.includes(sha9))).toEqual([]);
+
+        box.ok(["task", "answer", "T2", "go"]);
+        expect(check(box, 31).actions).toEqual([`verify alpha (no branch)@${sha9}: delegated to m2`]);
     });
 });

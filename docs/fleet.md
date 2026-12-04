@@ -991,6 +991,12 @@ done:
   its task list as last copied here) names the tip in a note and works through a delegation (`delegate --for`, or a
   slice) to a task on the rail that is not done, dropped or handed back, they are named once, and not again for that
   tip: `landing: <project> <branch>@<sha> owner <machine> with rail <rail> since <date> (<rail>/T<n>)`.
+- Work held on purpose is not chased: when a task with status `held` on this machine, the work's owner or the project's
+  rail (each owner's task list as last copied here) is the task that made the work, delegated or sliced it out, or
+  names its tip or branch in its commit, title or a note, nothing is offered, verified or asked for it; it is named once
+  per tip and hold, `landing: <project> <branch>@<sha> owner <machine>/<task> held: <the hold's question> (<machine>/T<n>)`
+  (`held` in `--json`), and chased as above once that task is no longer held. To hold work by decision, hold a task
+  that names the branch or tip (`bin/toli task note`, then `bin/toli task hold`).
 
 Offered or asked work still not landed `oversight.landingStuckHours` (default 12) later is named in the check and the
 hourly update, one line each, until it lands or is retired with `bin/toli task done <task> --note "retired: <branch or

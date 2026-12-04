@@ -1,9 +1,12 @@
 // The landing guard's lines (src/fleet/landing.ts): each names one piece of work by project, ref, tip and owner, as
-// `fleet check` prints them and the hourly fleet update posts them, until the work lands or is retired.
+// `fleet check` prints them and the hourly fleet update posts them, until the work lands or is retired; and the title
+// and brief of the verify it delegates.
 import { realpathSync } from "node:fs";
 import { paths } from "../core/paths.ts";
 import { waited } from "../core/util.ts";
 import type { LandingItem, LandingProject, LandingReport, LandingStatus, LocalItem } from "./landing.ts";
+
+const DELEGATION_TITLE_MAX = 180;
 
 /** A path under the toli root, or under what that root resolves to (git reports resolved paths), as relative to it. */
 export function shortPath(path: string): string {
@@ -26,6 +29,36 @@ function plural(count: number, word: string): string {
     return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
 
+/** The title of the verify the guard delegates for `item`: how its task is found on the verifier when it comes back. */
+export function verifyTitle(item: LandingItem, project: LandingProject): string {
+    return `Verify ${item.ref}@${item.sha.slice(0, 9)} for ${project.branch}`.slice(0, DELEGATION_TITLE_MAX);
+}
+
+/** The brief a delegated verify of `item` runs (docs/verify-brief-template.md's checks, for a branch or commit). */
+export function verifyBrief(item: LandingItem, project: LandingProject, self: string): string {
+    return [
+        "TOLI_BRIEF v1",
+        "",
+        `# Verify ${item.project} ${item.ref}@${item.sha.slice(0, 9)} before it lands in ${project.branch}`,
+        "",
+        "Work: verify",
+        "",
+        "## Goal",
+        "",
+        `- Objective: the landing guard (bin/toli fleet check on ${self}) found ${item.ref} at ${item.sha} with ${item.commits} commit${item.commits === 1 ? "" : "s"} not in ${project.branch} and no verify PASS on record (owner ${item.task ?? item.owner ?? "unknown"}). Check that work independently: read its diff against origin/${project.branch}, run the project's checks on it the way its notes allow, and judge it against the task's own brief when one is named.`,
+        "- Constraints: read-only toward the remote: never push, merge, rebase or delete a branch; never edit the work. Commit nothing.",
+        "- Validate: the project's own test or check command from its notes, run on that commit; paste the command and its tail.",
+        `- Stop when: you have a verdict. PASS: \`bin/toli task done <this task> --commit ${item.sha} --note "verified: ${item.ref}@${item.sha.slice(0, 9)} PASS: <one line of evidence>"\`. Gaps: \`bin/toli task done <this task> --note "verify GAPS ${item.ref}@${item.sha.slice(0, 9)}: <the gaps>"\`.`,
+        "- Record: the task's report with the evidence.",
+        "",
+        "## Project",
+        "",
+        `- Name: ${item.project}`,
+        `- Integration branch: ${project.branch}${project.rail === null ? "" : ` (rail ${project.rail})`}`,
+        "",
+    ].join("\n");
+}
+
 /** `landing: <project> <branch>@<sha> owner <box>/<Tn> offered <age> ago, rail <box>` (or what holds it back). */
 export function itemLine(item: LandingItem, project: LandingProject | undefined, at: Date): string {
     const owner = item.task ?? item.owner ?? "unknown";
@@ -38,6 +71,7 @@ export function itemLine(item: LandingItem, project: LandingProject | undefined,
         "no-rail": "not offered: no rail for the project",
         "no-verifier": "not verified: no other machine can verify it",
         waiting: "waiting for a later run (oversight.landingActionsPerRun)",
+        held: `held: ${item.held ?? "?"} (${item.to ?? "?"})`,
         missing: "its commit is in no clone here: the work may be lost",
         offer: "not offered yet",
         verify: "no verify delegated yet",

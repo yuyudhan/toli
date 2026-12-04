@@ -5,7 +5,8 @@
 // is kept in data/landing.json (`acted`, by action and work, with the tip it was done for: a moved tip acts again),
 // with each machine's last-known work (`known`) for when it cannot be reached. A dry run reads only. Settled work is not
 // chased (src/fleet/landing-handoff.ts): a delegated verify that came back without a pass is no longer named, one that
-// passed is offered, and local-only work its owner handed to the project's rail is named once (`acted` `rail|...`).
+// passed is offered, local-only work its owner handed to the project's rail is named once (`acted` `rail|...`), and
+// work a held task names (a hold on purpose) is named once as held (`acted` `held|...`) and not acted on until it clears.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { bunArgv } from "../core/bun-argv.ts";
@@ -29,16 +30,24 @@ import {
     type MachineTask,
     taskItems,
 } from "./landing.ts";
-import { railHandoff, taskLists, verifyBack } from "./landing-handoff.ts";
+import { heldBy, markHeld, railHandoff, taskLists, verifyBack } from "./landing-handoff.ts";
 import type { LocalLanding } from "./landing-local.ts";
-import { blindLine, dirtyLine, fileLine, itemLine, localLine, railLine } from "./landing-text.ts";
+import {
+    blindLine,
+    dirtyLine,
+    fileLine,
+    itemLine,
+    localLine,
+    railLine,
+    verifyBrief,
+    verifyTitle,
+} from "./landing-text.ts";
 import type { LocalOversight } from "./oversight-local.ts";
 import { rankMachines } from "./pick.ts";
 import type { FleetEntry } from "./resources.ts";
 
 const COMMAND_TIMEOUT_MS = 120_000;
 const EVIDENCE_MAX = 300;
-const DELEGATION_TITLE_MAX = 180;
 const HOUR_MS = 3_600_000;
 
 type Acted = { sha: string; at: string; to: string };
@@ -94,36 +103,6 @@ function verifier(entries: FleetEntry[], project: string, owner: string | null):
     const others = entries.filter((entry) => !entry.local && entry.machine !== owner);
     // A verify is no ship work: a machine verify-only for the project takes it, so it is ranked as scout work.
     return rankMachines(others, { name: project, urlKnown: true, shape: "scout" }).machine;
-}
-
-/** The title of the verify the guard delegates for `item`: how its task is found on the verifier when it comes back. */
-function verifyTitle(item: LandingItem, project: LandingProject): string {
-    return `Verify ${item.ref}@${item.sha.slice(0, 9)} for ${project.branch}`.slice(0, DELEGATION_TITLE_MAX);
-}
-
-/** The brief a delegated verify of `item` runs (docs/verify-brief-template.md's checks, for a branch or commit). */
-function verifyBrief(item: LandingItem, project: LandingProject, self: string): string {
-    return [
-        "TOLI_BRIEF v1",
-        "",
-        `# Verify ${item.project} ${item.ref}@${item.sha.slice(0, 9)} before it lands in ${project.branch}`,
-        "",
-        "Work: verify",
-        "",
-        "## Goal",
-        "",
-        `- Objective: the landing guard (bin/toli fleet check on ${self}) found ${item.ref} at ${item.sha} with ${item.commits} commit${item.commits === 1 ? "" : "s"} not in ${project.branch} and no verify PASS on record (owner ${item.task ?? item.owner ?? "unknown"}). Check that work independently: read its diff against origin/${project.branch}, run the project's checks on it the way its notes allow, and judge it against the task's own brief when one is named.`,
-        "- Constraints: read-only toward the remote: never push, merge, rebase or delete a branch; never edit the work. Commit nothing.",
-        "- Validate: the project's own test or check command from its notes, run on that commit; paste the command and its tail.",
-        `- Stop when: you have a verdict. PASS: \`bin/toli task done <this task> --commit ${item.sha} --note "verified: ${item.ref}@${item.sha.slice(0, 9)} PASS: <one line of evidence>"\`. Gaps: \`bin/toli task done <this task> --note "verify GAPS ${item.ref}@${item.sha.slice(0, 9)}: <the gaps>"\`.`,
-        "- Record: the task's report with the evidence.",
-        "",
-        "## Project",
-        "",
-        `- Name: ${item.project}`,
-        `- Integration branch: ${project.branch}${project.rail === null ? "" : ` (rail ${project.rail})`}`,
-        "",
-    ].join("\n");
 }
 
 /** The action `item` needs next, or the status that says why none is taken. */
@@ -255,8 +234,9 @@ export async function runLanding(
     }
     let budget = settings.actionsPerRun;
     const lists = taskLists(self);
-    /** Local work handed to the rail, named this run: once per tip. */
+    /** Local work handed to the rail, and work held on purpose, named this run: once per tip. */
     const handed: string[] = [];
+    const heldNow: string[] = [];
     const run = async (plan: Plan): Promise<boolean> => {
         if (!act) {
             report.actions.push(`would ${plan.line}`);
@@ -276,6 +256,11 @@ export async function runLanding(
         if (item.status === "missing") continue;
         if (at.getTime() - Date.parse(item.since) < settings.graceHours * HOUR_MS) continue;
         const project = projects.get(item.project);
+        const hold = heldBy(lists, [self, item.owner, project?.rail ?? null], item);
+        if (hold !== null) {
+            if (markHeld(item, hold, state.acted, at, act)) heldNow.push(itemLine(item, project, at));
+            continue;
+        }
         // A verify this guard delegated for this tip that is over: a pass is offered below, anything else is settled.
         const asked = state.acted[`verify|${item.key}`];
         if (project !== undefined && item.verified === null && asked?.sha === item.sha) {
@@ -364,7 +349,7 @@ export async function runLanding(
         const from = item.actedAt ?? (item.status === "grace" ? null : item.since);
         return from !== null && at.getTime() - Date.parse(from) >= settings.stuckHours * HOUR_MS;
     };
-    const settled: readonly LandingStatus[] = ["retired", "pr-open", "verify-returned"];
+    const settled: readonly LandingStatus[] = ["retired", "pr-open", "verify-returned", "held"];
     const named = items.filter((item) => !settled.includes(item.status) && stuck(item));
     // What only that machine holds and no other machine can see: its local-only commits, uncommitted files and parked
     // files (its pushed branches are read from origin by the rail or this machine).
@@ -384,6 +369,7 @@ export async function runLanding(
     report.lines = [
         ...named.map((item) => itemLine(item, projects.get(item.project), at)),
         ...report.local.filter((item) => item.flagged).map((item) => localLine(item, at)),
+        ...heldNow,
         ...handed,
         ...report.dirty.filter((entry) => entry.flagged).map((entry) => dirtyLine(entry, at)),
         ...report.files.map(fileLine),

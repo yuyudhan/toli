@@ -78,6 +78,7 @@ export type LandingStatus =
     | "no-verifier"
     | "retired"
     | "waiting"
+    | "held"
     | "missing";
 
 /** A pushed branch (a) or a done task's commit (c) that is not in its integration branch. */
@@ -97,6 +98,8 @@ export type LandingItem = {
     task: string | null;
     verified: { by: string; evidence: string } | null;
     retired: string | null;
+    /** Why it is held on purpose: the held task's question, else its title (src/fleet/landing-handoff.ts heldBy). */
+    held: string | null;
     status: LandingStatus;
     /** The machine the last action went to, and when. */
     to: string | null;
@@ -218,6 +221,7 @@ export function branchItems(
             task: match.task ?? (pushed?.task ? `${pushed.by}/${pushed.task}` : null),
             verified: match.verified,
             retired: match.retired,
+            held: null,
             status: "grace",
             to: null,
             actedAt: null,
@@ -251,6 +255,7 @@ export function taskItems(tasks: readonly MachineTask[], branches: readonly Land
                 task: `${task.machine}/${task.id}`,
                 verified: match.verified,
                 retired: task.retired ?? match.retired,
+                held: null,
                 status: task.missing ? "missing" : "grace",
                 to: null,
                 actedAt: null,
