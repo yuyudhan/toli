@@ -81,10 +81,14 @@ function escaped(text: string): string {
     return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** Whether `text` names `item`: its tip as a sha token, or its branch as a whole token. */
-function namesWork(text: string, item: LandingItem): boolean {
+/** Whether `task`'s `text` names `item`: its tip as a sha token, or, in the task's own project, its branch as a whole token. */
+function namesWork(task: Task, text: string, item: LandingItem): boolean {
     if (Array.from(text.matchAll(SHA)).some((match) => sameSha(match[0], item.sha))) return true;
-    return item.source === "branch" && new RegExp(`(?<![\\w./-])${escaped(item.ref)}(?![\\w/-]|\\.\\w)`).test(text);
+    return (
+        item.source === "branch" &&
+        task.project === item.project &&
+        new RegExp(`(?<![\\w./-])${escaped(item.ref)}(?![\\w/-]|\\.\\w)`).test(text)
+    );
 }
 
 /**
@@ -103,7 +107,7 @@ export function heldBy(lists: TaskLists, machines: readonly (string | null)[], i
                 id === item.task ||
                 (item.task !== null && handed.includes(item.task)) ||
                 (task.commit !== undefined && sameSha(task.commit, item.sha)) ||
-                [task.title, ...task.notes].some((text) => namesWork(text, item));
+                [task.title, ...task.notes].some((text) => namesWork(task, text, item));
             if (holds) return { id, reason: (task.question ?? task.title).replace(/\s+/g, " ").trim() };
         }
     }
