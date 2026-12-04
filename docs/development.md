@@ -138,7 +138,10 @@ bin/toli commit app -m "Merge feature" --merge feature --resolved -- allow.txt  
    `--merge MERGE_HEAD`), plus `--resolved -- <conflicted paths>` when it had conflicts: the merge-tree result is the
    start, merged files not named must match it in both the working tree and the index, or the commit is refused,
    naming them (an edit `git diff` skips, behind assume-unchanged or skip-worktree, counts too: the working tree is
-   hashed afresh); name a file to commit your edit of it, listed in a `Merge-amended:` trailer. After the branch moves
+   hashed afresh); name a file to commit your edit of it, listed in a `Merge-amended:` trailer. A named file the merge
+   changed cleanly that the working tree (which `git merge` set to the merge result) holds at the branch tip's copy is
+   refused, naming it, rather than reset to the merge result: a merge commit does not undo a merged change, so check it
+   out from the merge result and fix it on top, or undo the merged change in a commit of its own. After the branch moves
    `git merge --quit` ends the merge. Any other commit is
    refused while a merge is in progress, since
    it would record one parent and drop the merged one; so is an octopus merge. A project with a declared build check

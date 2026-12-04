@@ -149,8 +149,10 @@ function adoptedEdits(dir: string, tree: string, paths: string[]): string[] {
  * working-tree files a checkout with no `git merge` in progress still has at the tip's copy (T309: naming them, one
  * by one or by folder, staged that old copy over the merge result). Their merge result is put back in the attempt's
  * index; returns them. An adopted merge's working tree holds the merge result, so a named path it dropped there was
- * deleted by the committer (T4992: a file the ref adds that the branch had moved away) and stays deleted. Run after
- * staging the named paths and before any `--patch`, whose diffs checkMergeResult checks.
+ * deleted by the committer (T4992: a file the ref adds that the branch had moved away) and stays deleted, and one it
+ * holds at the tip's copy is the committer's edit undoing the merged change: refused, naming them, rather than reset
+ * (T1101), since a merge commit never undoes a merged change (checkMergeResult). Run after staging the named paths
+ * and before any `--patch`, whose diffs checkMergeResult checks.
  */
 export function keepMerged(attempt: Attempt, parent: string, merge: Merge): string[] {
     const candidates = merge.files.filter((file) => !merge.conflicts.includes(file));
@@ -172,6 +174,10 @@ export function keepMerged(attempt: Attempt, parent: string, merge: Merge): stri
     const same = candidates.filter((file) => !differ.has(file));
     const deleted = merge.adopted ? absentFrom(attempt.dir, staged, same) : new Set<string>();
     const stale = same.filter((file) => !deleted.has(file));
+    if (stale.length > 0 && merge.adopted)
+        throw new ToliError(
+            `refusing: ${stale.join(", ")} are named but hold the branch tip's copy, undoing what merging ${merge.ref} changes there without a conflict; nothing was committed. The git merge in progress wrote the merge result there, so this is an edit, and a merge commit does not undo a merged change: bring them back to the merge result (git checkout ${merge.tree.slice(0, 12)} -- <path>) and name your fixes on top of it, or undo the merged change in a commit of its own`,
+        );
     if (stale.length > 0) attempt.gitOk(["--literal-pathspecs", "reset", "--quiet", merge.tree, "--", ...stale]);
     return stale;
 }

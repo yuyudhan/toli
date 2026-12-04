@@ -268,6 +268,50 @@ describe("bin/toli commit with a git merge in progress (MERGE_HEAD)", () => {
         }
     }, 60_000);
 
+    // T1101: a named path the in-progress merge changed cleanly, put back in the working tree to the branch tip's copy,
+    // was reset to the merge result after staging and committed with only a warning. The working tree held the merge
+    // result, so the tip's copy is the committer's edit: refused, never undone. (A named deletion stays kept: T4992.)
+    test("--resolved refuses a named clean-merged path edited back to the branch tip's copy instead of resetting it", () => {
+        const { dir, before, upstream } = diverged(false);
+        startMerge(dir);
+        git(dir, ["checkout", "HEAD", "--", "shared.txt"]);
+        const message = (() => {
+            try {
+                safeCommit({
+                    dir,
+                    paths: ["shared.txt"],
+                    merge: upstream,
+                    resolved: true,
+                    message: "Merge upstream, keeping main's side",
+                });
+            } catch (error) {
+                return error instanceof Error ? error.message : String(error);
+            }
+            throw new Error("expected a refusal, but the commit landed");
+        })();
+        expect(message).toContain("refusing: shared.txt are named but hold the branch tip's copy");
+        expect(message).toContain("bring them back to the merge result (git checkout ");
+        expect(head(dir)).toBe(before);
+        expect(existsSync(join(dir, ".git", "MERGE_HEAD"))).toBe(true);
+        expect(readFileSync(join(dir, "shared.txt"), "utf8")).toBe("one\ntwo\nthree main\n");
+        // Fixed on top of the merge result instead, the named path lands as the committer wrote it, in a trailer.
+        writeFileSync(join(dir, "shared.txt"), "one upstream\ntwo\nthree main\nfour, fixed\n");
+        const merged = safeCommit({
+            dir,
+            paths: ["shared.txt"],
+            merge: upstream,
+            resolved: true,
+            message: "Merge upstream, fixed",
+        });
+        expect(parents(dir, merged.sha)).toEqual([before, upstream]);
+        expect(merged.amended).toEqual(["shared.txt"]);
+        expect(merged.kept).toEqual([]);
+        expect(git(dir, ["show", `${merged.sha}:shared.txt`])).toBe("one upstream\ntwo\nthree main\nfour, fixed");
+        expect(git(dir, ["log", "-1", "--format=%(trailers:key=Merge-amended,valueonly)", merged.sha])).toBe(
+            "shared.txt",
+        );
+    }, 60_000);
+
     test("an adopted merge keeps every refusal (secrets, lock files, reverts, the commit-msg hook, a branch moved twice) and commits only named paths", () => {
         const { dir, before, upstream } = diverged(false);
         startMerge(dir);
