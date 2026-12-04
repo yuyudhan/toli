@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type RunResult, run, ToliError } from "./util.ts";
@@ -85,7 +85,9 @@ export function treeSha(dir: string, rev = "HEAD"): string {
  * The tree object of the checkout's files as they are now: every tracked file's working-tree content and every
  * untracked file that is not ignored, as `git add --all` stages them; the tree a commit of everything would have.
  * Equal to treeSha(dir) exactly when the checkout is clean. Built in a private copy of the index (its stat cache spares
- * rehashing unchanged files), so the shared index is never written and other jawans' staging is untouched.
+ * rehashing unchanged files), so the shared index is never written and other jawans' staging is untouched. The copy
+ * keeps the shared index's mtime: git rehashes an entry no older than its index (racily clean), and a copy dated now
+ * would vouch for a file rewritten at the same size within the second its commit wrote the index (T5187).
  */
 export function filesTree(dir: string): string {
     const scratch = mkdtempSync(join(tmpdir(), "toli-files-"));
@@ -98,8 +100,12 @@ export function filesTree(dir: string): string {
     };
     try {
         const shared = gitOk(dir, ["rev-parse", "--path-format=absolute", "--git-path", "index"]);
-        if (existsSync(shared)) copyFileSync(shared, index);
-        else inPrivate(["read-tree", "HEAD"]);
+        if (existsSync(shared)) {
+            // Stated before the copy: an index rewritten in between is dated older than its content, never newer.
+            const { atime, mtime } = statSync(shared);
+            copyFileSync(shared, index);
+            utimesSync(index, atime, mtime);
+        } else inPrivate(["read-tree", "HEAD"]);
         inPrivate(["add", "--all"]);
         const tree = inPrivate(["write-tree"]);
         if (!SHA.test(tree)) throw new ToliError(`git write-tree in ${dir} printed "${tree}" instead of a tree sha`);

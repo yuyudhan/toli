@@ -8,6 +8,12 @@ one. See docs/releasing.md.
 
 ### Fixed
 
+- `bin/toli project check` now tells the check the commit its files make, as `TOLI_CHECK_COMMIT` (T5187). A check
+  that judges committed content, such as a push gate's guards over `<base>..HEAD`, judged HEAD while the fix sat
+  uncommitted, so a commit renaming migrations after a merge was refused by the very check it fixed. The variable is
+  HEAD on a clean checkout and otherwise an unreferenced commit of exactly the checked files on HEAD (and the commits a
+  `git merge` in progress merges); a recipe takes `${TOLI_CHECK_COMMIT:-HEAD}` as its tip (docs/projects.md "Build
+  check").
 - The tick no longer re-dispatches a native subagent that ended with its report (T5090). A lead that kept its task
   active after its subagent ended (verify slices out, say) got the brief spawned again 15 minutes later, a duplicate
   run rebuilding the same work. Only a jawan that died without finishing (a reboot, a dead lead session, a lost

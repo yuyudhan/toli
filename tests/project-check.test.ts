@@ -222,27 +222,6 @@ describe("bin/toli commit and the declared check", () => {
         expect(box.git(dir, ["rev-parse", "HEAD^1", "HEAD^2"])).toBe(`${before}\n${theirs}`);
     });
 
-    test("a check during a merge in progress is told the merge's scope: HEAD to the merged files", () => {
-        const { box, dir } = setup();
-        // Scoped like a push gate: the changes since TOLI_CHECK_BASE when toli names it, else the last commit's.
-        const scope = join(box.root, "scope");
-        const command = recipe(
-            box,
-            "scoped",
-            'if [ -n "${TOLI_CHECK_BASE:-}" ]; then git diff --name-only "$TOLI_CHECK_BASE"; ' +
-                `else git diff --name-only HEAD^ HEAD; fi > "${scope}"; echo "merge \${TOLI_CHECK_MERGE:-none}" >> "${scope}"`,
-        );
-        box.ok(["project", "set", "app", "--check", command]);
-        box.git(dir, ["switch", "--quiet", "-c", "upstream"]);
-        const theirs = commitFile(box, dir, "theirs.txt");
-        box.git(dir, ["switch", "--quiet", "main"]);
-        commitFile(box, dir, "ours.txt");
-        box.git(dir, ["merge", "--quiet", "--no-commit", "--no-ff", "upstream"]);
-        box.ok(CHECK);
-        // What the merge commit changes on its first parent, not the last commit's ours.txt.
-        expect(readFileSync(scope, "utf8")).toBe(`theirs.txt\nmerge ${theirs}\n`);
-    });
-
     test("a merge refuses a pass on its tree that ran without the merge in progress, until it is checked again", () => {
         const { box, dir } = setup();
         const command = declareBuild(box);

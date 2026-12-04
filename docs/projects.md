@@ -524,10 +524,15 @@ first`. A pass on other files (an edit after the check) does not count, and a tr
   only on a check run while it was in progress, at the same HEAD: a pass on the same files from before it started
   is run again (`project check` says so), and the commit refuses it until then.
 - **What the check is told.** `project check` runs the command with `TOLI_CHECK_BASE`, the commit the checked files
-  land on (HEAD), and during a `git merge` `TOLI_CHECK_MERGE`, the commits it merges (MERGE_HEAD). The files are not
-  committed yet, so a command that checks only what changed must scope on `git diff --name-only $TOLI_CHECK_BASE`
-  (the merge's changes included) or run in full: one that scopes on committed ranges (`<base>..HEAD`, the previous
-  commit) sees HEAD before the merge and skips what the merge brings. The push gate (exactly HEAD) gets both empty.
+  land on (HEAD), during a `git merge` `TOLI_CHECK_MERGE`, the commits it merges (MERGE_HEAD), and `TOLI_CHECK_COMMIT`,
+  the commit the checked files make: HEAD itself on a clean checkout, else an unreferenced commit of exactly those
+  files on HEAD (and the merged commits). The files are not committed yet, so a command that checks only what changed
+  must scope on `git diff --name-only $TOLI_CHECK_BASE` (the merge's changes included) or run in full: one that scopes
+  on committed ranges (`<base>..HEAD`, the previous commit) sees HEAD before the merge and skips what the merge brings.
+  A command that judges committed content rather than the working tree (a push gate over `<base>..<tip>` or the tip's
+  index) takes `${TOLI_CHECK_COMMIT:-HEAD}` as its tip, so it judges what the commit will hold: a commit that fixes
+  what HEAD breaks (migrations renamed after a merge) is not refused by the very check it fixes. The push gate (exactly
+  HEAD) gets base and merge empty and `TOLI_CHECK_COMMIT` HEAD.
 - **Push.** Every branch push (`bin/toli push`, the catch-up's too) runs the check as a gate on HEAD's tree first,
   waiting for a shared checkout to match HEAD as `--gate` does, and pushes exactly the commit it passed on. A
   `--gate "<recipe>"` of another recipe runs after it. A tag push runs no gate (it tags a commit already gated). A box

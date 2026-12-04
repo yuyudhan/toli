@@ -4,7 +4,7 @@
 // (src/forge/gate-caller.ts), a runner still waiting in line leaves it, but a recipe already running runs on to its
 // end and records its result for `gate check` (T4418). Only a stall, a runaway or `gate stop` stops a running recipe.
 import { appendFileSync } from "node:fs";
-import { filesTree, headSha, treeSha } from "../core/git.ts";
+import { filesTree, gitOk, headSha, treeSha } from "../core/git.ts";
 import { now, ToliError } from "../core/util.ts";
 import { launchInScope, scopeFailedWarning } from "../fleet/build-slots.ts";
 import { withCheckSlot } from "../fleet/check-slot.ts";
@@ -100,15 +100,47 @@ export async function runGateProcess(file: string): Promise<void> {
 }
 
 /**
+ * The commit a check on the checkout's files judges as the one they make: `record.sha` itself when those files are
+ * exactly its tree and no merge is in progress (a clean checkout), else an unreferenced commit of the checked tree
+ * (`record.tree`) on `record.sha` and the commits a `git merge` in progress merges, as `bin/toli commit` would make it
+ * (git prunes it later). A recipe that judges committed content (a push gate reading `<base>..HEAD` or HEAD's index)
+ * judges this commit instead of HEAD, so a commit that fixes what HEAD breaks is not refused by the check it fixes
+ * (T5187).
+ */
+function candidateCommit(record: GateRecord): string {
+    const merging = record.merging ?? [];
+    if (merging.length === 0 && treeSha(record.dir, record.sha) === record.tree) return record.sha;
+    const parents = [record.sha, ...merging].flatMap((parent) => ["-p", parent]);
+    // A fixed identity, so a checkout with none configured still gets its commit.
+    return gitOk(record.dir, [
+        "-c",
+        "user.name=toli check",
+        "-c",
+        "user.email=toli-check@localhost",
+        "commit-tree",
+        record.tree,
+        ...parents,
+        "-m",
+        `toli check: the commit of the checked files, tree ${record.tree}`,
+    ]);
+}
+
+/**
  * What a check on the checkout's files (`files`) is told about its scope, so a recipe that checks only what changed
  * can check what the commit will change: TOLI_CHECK_BASE, the commit those files land on (HEAD when it started; `git
- * diff --name-only $TOLI_CHECK_BASE` lists the changed paths, a merge's included), and during a `git merge`,
- * TOLI_CHECK_MERGE, the commits it merges (MERGE_HEAD, space-separated). A gate on exactly HEAD is told neither: both
- * are emptied, so values a caller inherited never reach it.
+ * diff --name-only $TOLI_CHECK_BASE` lists the changed paths, a merge's included), during a `git merge`,
+ * TOLI_CHECK_MERGE, the commits it merges (MERGE_HEAD, space-separated), and TOLI_CHECK_COMMIT, the commit the files
+ * make (candidateCommit), for a recipe that judges committed content rather than the working tree. A gate on exactly
+ * HEAD is told neither base nor merge: both are emptied, so values a caller inherited never reach it; its
+ * TOLI_CHECK_COMMIT is HEAD.
  */
 function checkScope(record: GateRecord): Record<string, string> {
-    if (record.files !== true) return { TOLI_CHECK_BASE: "", TOLI_CHECK_MERGE: "" };
-    return { TOLI_CHECK_BASE: record.sha, TOLI_CHECK_MERGE: record.merging?.join(" ") ?? "" };
+    if (record.files !== true) return { TOLI_CHECK_BASE: "", TOLI_CHECK_MERGE: "", TOLI_CHECK_COMMIT: record.sha };
+    return {
+        TOLI_CHECK_BASE: record.sha,
+        TOLI_CHECK_MERGE: record.merging?.join(" ") ?? "",
+        TOLI_CHECK_COMMIT: candidateCommit(record),
+    };
 }
 
 /** runGateProcess's run of `record`'s recipe, from the gate record `file`. */
