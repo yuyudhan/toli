@@ -89,6 +89,8 @@ describe("delegate --project clone URL", () => {
         expect(withoutCredentials(`ssh://git:a/${TOKEN}@host/a.git`)).toBe("ssh://git@host/a.git");
         expect(withoutCredentials(`https://u:${TOKEN}@ho st[/a.git`)).toBe("https://ho st[/a.git");
         expect(withoutCredentials(`ssh://git:${TOKEN}@[bad/a.git`)).toBe("ssh://git@[bad/a.git");
+        expect(withoutCredentials(`https:/u:${TOKEN}@host/a.git`)).toBe("https:/host/a.git");
+        expect(withoutCredentials(`u:${TOKEN}@host/a.git`)).toBe("host/a.git");
 
         // Through a real delegation: the receiver's clone command names the scp-style URL exactly as sent.
         const { m1, m2 } = pair();

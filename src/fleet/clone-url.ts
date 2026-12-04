@@ -12,7 +12,7 @@ const SCHEME = /^([a-z][a-z0-9+.-]*:\/\/)/i;
  */
 export function withoutCredentials(url: string): string {
     const scheme = SCHEME.exec(url)?.[1];
-    if (scheme === undefined) return url;
+    if (scheme === undefined) return withoutLooseCredentials(url);
     const http = /^https?:\/\/$/i.test(scheme);
     let at: number;
     if (URL.canParse(url)) {
@@ -27,4 +27,19 @@ export function withoutCredentials(url: string): string {
     if (at < scheme.length) return url;
     const user = http ? "" : `${url.slice(scheme.length, at).split(":")[0]}@`;
     return `${scheme}${user}${url.slice(at + 1)}`;
+}
+
+/** A leading `scheme:` and slashes short of a proper `scheme://` (`https:/u:pw@h`). */
+const LOOSE_PREFIX = /^(?:[a-z][a-z0-9+.-]*:(?=\/))?\/*/i;
+
+/**
+ * `url` with no `scheme://`: a `:`-holding userinfo before the last `@` (after any `scheme:` and slashes) is a
+ * password and goes with its user. The scp form `user@host:path` (its `:` after the `@`) stays unchanged.
+ */
+function withoutLooseCredentials(url: string): string {
+    const at = url.lastIndexOf("@");
+    if (at === -1) return url;
+    const prefix = LOOSE_PREFIX.exec(url)?.[0] ?? "";
+    if (prefix.length > at || !url.slice(prefix.length, at).includes(":")) return url;
+    return `${prefix}${url.slice(at + 1)}`;
 }
