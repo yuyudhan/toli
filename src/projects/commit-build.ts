@@ -179,7 +179,7 @@ export function buildCommit(
                       ],
                       `${request.message}\n`,
                   );
-        const message = commitMsgHook(attempt, trailed, limit);
+        const message = commitMsgHook(attempt, trailed, limit, parent, branch);
         const parents = ["-p", parent, ...(merge === null ? [] : ["-p", merge.commit])];
         const author = request.author;
         const created = run(["git", "-C", dir, "commit-tree", tree, ...parents, "-F", "-"], {

@@ -1,5 +1,5 @@
 // The project's own git hooks as `bin/toli commit` (src/projects/commit.ts) runs them on its private index:
-// pre-commit on exactly the commit being made, then commit-msg on its message.
+// pre-commit on exactly the commit being made, then commit-msg on its message, both in that commit's own tree.
 import {
     accessSync,
     constants,
@@ -183,29 +183,27 @@ function excludeLinked(attempt: Attempt, linked: string[]): Record<string, strin
     };
 }
 
+/** Where a commit's hooks run: the commit's own `tree` (see stagedSite), the checkout's top level, and git's env there. */
+type HookSite = { root: string; tree: string; env: Record<string, string> };
+
+/** Each attempt's HookSite, set up by the first hook that runs: the links it makes into the tree exist only once. */
+const sites = new WeakMap<Attempt, HookSite>();
+
 /**
- * Run the repo's pre-commit hook on exactly the commit being made, and refuse when it exits non-zero or changes what
- * is committed. Its working tree is the private index's files written out (Attempt.staged), made a linked repository
- * of its own (Attempt.linkStaged: HEAD the commit's `parent`, on `branch` when that is its tip, objects the
- * checkout's, index the private one), so `git diff --cached` lists only the named paths against the commit's own
- * parent, even with the checkout on another branch (`--branch`, `--from`), and every file it reads is the committed
- * version, even for a hook that unsets GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE: other jawans' staged or
- * half-edited files in the shared checkout can neither fail nor pass it. A hook file that is tracked runs as
- * committed; the checkout's ignored entries at any depth (node_modules
- * of a nested package, a virtualenv, target) are linked in so its tools resolve, and excluded so git never lists them
- * as untracked there. A hook that reformats or re-stages a file is refused rather than followed: the commit would then
- * differ from the working tree. A missing or non-executable hook is skipped, as git skips it. The hook runs in a
- * process group of its own; one still running at `limit` is stopped with everything it started and the commit refused.
+ * The staged tree a hook runs in: the private index's files written out (Attempt.staged), made a linked repository of
+ * its own (Attempt.linkStaged: HEAD the commit's `parent`, on `branch` when that is its tip, objects the checkout's,
+ * index the private one), so `git diff --cached` lists only the named paths against the commit's own parent, even
+ * with the checkout on another branch (`--branch`, `--from`), and every file a hook reads is the committed version,
+ * even for a hook that unsets GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE: other jawans' staged or half-edited files in
+ * the shared checkout can neither fail nor pass it. The checkout's ignored entries at any depth (node_modules of a
+ * nested package, a virtualenv, target) are linked in so its tools resolve, and excluded so git never lists them as
+ * untracked there.
  */
-export function preCommitHook(attempt: Attempt, limit: HookLimit, parent: string, branch: string | null): void {
-    const hook = hookPath(attempt, "pre-commit");
-    if (!executable(hook)) return;
+function stagedSite(attempt: Attempt, parent: string, branch: string | null): HookSite {
+    const known = sites.get(attempt);
+    if (known !== undefined) return known;
     const root = gitOk(attempt.dir, ["rev-parse", "--show-toplevel"]);
     const tree = attempt.staged();
-    const rel = relative(root, hook);
-    const inside = !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
-    const program = inside && executable(join(tree, rel)) ? join(tree, rel) : hook;
-    const shown = inside ? rel : hook;
     const ignored = attempt.git(["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"]);
     const linked: string[] = [];
     for (const entry of ignored.code === 0 ? ignored.stdout.split("\0") : []) {
@@ -218,21 +216,60 @@ export function preCommitHook(attempt: Attempt, limit: HookLimit, parent: string
         const name = linkIgnored(dependencies.main, tree, entry);
         if (name !== null) linked.push(name);
     }
-    const before = attempt.gitOk(["write-tree"]);
     const env = {
         ...excludeLinked(attempt, linked),
         GIT_DIR: attempt.linkStaged(parent, branch),
         GIT_WORK_TREE: tree,
         GIT_INDEX_FILE: attempt.index,
     };
-    const result = runGroupSync([program], { cwd: tree, env, ...timeout(limit) });
+    const site = { root, tree, env };
+    sites.set(attempt, site);
+    return site;
+}
+
+/**
+ * The hook `name` to run in the staged tree of the commit on `parent` and the name to report it by: the committed copy
+ * when the hook is a tracked file that is executable there, else the checkout's. Null for a missing or non-executable
+ * hook, which git skips.
+ */
+function stagedHook(
+    attempt: Attempt,
+    name: string,
+    parent: string,
+    branch: string | null,
+): { site: HookSite; program: string; shown: string } | null {
+    const hook = hookPath(attempt, name);
+    if (!executable(hook)) return null;
+    const site = stagedSite(attempt, parent, branch);
+    const rel = relative(site.root, hook);
+    const inside = !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+    const program = inside && executable(join(site.tree, rel)) ? join(site.tree, rel) : hook;
+    return { site, program, shown: inside ? rel : hook };
+}
+
+/**
+ * Run the repo's pre-commit hook on exactly the commit being made on `parent`, in its staged tree (stagedSite), and
+ * refuse when it exits non-zero or changes what is committed. A hook file that is tracked runs as committed. A hook
+ * that reformats or re-stages a file is refused rather than followed: the commit would then differ from the working
+ * tree. A missing or non-executable hook is skipped, as git skips it. The hook runs in a process group of its own; one
+ * still running at `limit` is stopped with everything it started and the commit refused.
+ */
+export function preCommitHook(attempt: Attempt, limit: HookLimit, parent: string, branch: string | null): void {
+    const found = stagedHook(attempt, "pre-commit", parent, branch);
+    if (found === null) return;
+    const { site, program, shown } = found;
+    const before = attempt.gitOk(["write-tree"]);
+    const result = runGroupSync([program], { cwd: site.tree, env: site.env, ...timeout(limit) });
     const output = tail(`${result.stdout}${result.stderr}`);
     if (result.timedOut) throw timedOut("pre-commit", shown, limit, result);
     if (result.code !== 0)
         throw new ToliError(
             `refusing: the pre-commit hook ${shown} failed on the staged set; nothing was committed. Fix what it reports, then commit again:\n${output}`,
         );
-    const changed = run(["git", "diff", "--name-only", "-z", "--no-renames", before], { cwd: tree, env });
+    const changed = run(["git", "diff", "--name-only", "-z", "--no-renames", before], {
+        cwd: site.tree,
+        env: site.env,
+    });
     if (changed.code !== 0)
         throw new ToliError(`git diff after the pre-commit hook failed: ${(changed.stderr || changed.stdout).trim()}`);
     const files = changed.stdout.split("\0").filter((file) => file !== "");
@@ -244,27 +281,35 @@ export function preCommitHook(attempt: Attempt, limit: HookLimit, parent: string
 
 /**
  * Run the repo's commit-msg hook on `message` and return the message as the hook left it; refuse when the hook exits
- * non-zero. It runs from the checkout root with GIT_INDEX_FILE at the private index, so a hook that reads the staged
- * set (`git diff --cached`) sees exactly the commit being made. A missing or non-executable hook is skipped, as git
- * skips it. The hook runs in a process group of its own; one still running at `limit` is stopped with everything it
- * started and the commit refused.
+ * non-zero. It runs where pre-commit does, in the staged tree of the commit being made on `parent` (stagedSite), so a
+ * hook that reads a file or the staged set judges that commit, never the checkout's working tree or branch: a
+ * `--from <base>` commit is judged on <base> plus its change. A tracked hook file runs as committed. A missing or
+ * non-executable hook is skipped, as git skips it. The hook runs in a process group of its own; one still running at
+ * `limit` is stopped with everything it started and the commit refused.
  */
-export function commitMsgHook(attempt: Attempt, message: string, limit: HookLimit): string {
-    const hook = hookPath(attempt, "commit-msg");
-    if (!executable(hook)) return message;
+export function commitMsgHook(
+    attempt: Attempt,
+    message: string,
+    limit: HookLimit,
+    parent: string,
+    branch: string | null,
+): string {
+    const found = stagedHook(attempt, "commit-msg", parent, branch);
+    if (found === null) return message;
+    const { site, program, shown } = found;
     const file = attempt.file("COMMIT_EDITMSG");
     writeFileSync(file, `${message}\n`);
-    const result = runGroupSync([hook, file], {
-        cwd: attempt.dir,
-        env: { GIT_INDEX_FILE: attempt.index, GIT_EDITOR: ":" },
+    const result = runGroupSync([program, file], {
+        cwd: site.tree,
+        env: { ...site.env, GIT_EDITOR: ":" },
         ...timeout(limit),
     });
-    if (result.timedOut) throw timedOut("commit-msg", hook, limit, result);
+    if (result.timedOut) throw timedOut("commit-msg", shown, limit, result);
     if (result.code !== 0)
         throw new ToliError(
-            `refusing: the commit-msg hook ${hook} rejected the message; nothing was committed:\n${tail(`${result.stdout}${result.stderr}`)}`,
+            `refusing: the commit-msg hook ${shown} rejected the message; nothing was committed:\n${tail(`${result.stdout}${result.stderr}`)}`,
         );
     const edited = readFileSync(file, "utf8").replace(/\s+$/, "");
-    if (edited === "") throw new ToliError(`refusing: the commit-msg hook ${hook} left the message empty`);
+    if (edited === "") throw new ToliError(`refusing: the commit-msg hook ${shown} left the message empty`);
     return edited;
 }

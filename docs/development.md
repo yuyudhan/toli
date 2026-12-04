@@ -76,9 +76,9 @@ bin/toli commit app -m "Merge feature" --merge feature --resolved -- allow.txt  
    as committed, and the checkout's ignored entries at any depth (`node_modules` of a nested package, a virtualenv,
    `target`) are linked in at the same paths so its tools resolve; a linked worktree with no `node_modules` of its own
    (a task worktree toli made) gets the main checkout's, `node_modules` only, never its build output. A hook that reformats or re-stages a file is
-   refused, naming the files: run the formatter on them and commit again. `commit-msg` runs on a temporary message
-   file, from the checkout root with `GIT_INDEX_FILE` at the private index, and a message it edits is committed as
-   edited. Repeated `-m` values become separate paragraphs, as with `git commit`. Each hook may run 300 s by
+   refused, naming the files: run the formatter on them and commit again. `commit-msg` runs in the same staged tree
+   as `pre-commit` (the same linked repository and HEAD), on a temporary message file, and a message it edits is
+   committed as edited. Repeated `-m` values become separate paragraphs, as with `git commit`. Each hook may run 300 s by
    default; one still running then is stopped and the commit refused, naming the settings that give it longer: the
    project's `bin/toli project set <p> --hook-timeout <seconds>|none` (`none`: no limit; `default` clears it), else
    this machine's `capacity.commitHookTimeoutSeconds` in `config/machine.json` (seconds or `"none"`). A slow check

@@ -2,6 +2,7 @@
 // project's clone (data/projects.json), a task worktree toli made for a worktree-per-task project
 // (projects/.worktrees/<project>/<T-id>), a no-mistakes run worktree (<NM_HOME>/worktrees/<repo>/<run>, the gate's
 // own), the release dry run's temporary clone of toli (scripts/publish.ts marks it: RELEASE_CLONE_MARKER, T2334),
+// the staged tree a `bin/toli commit` hook of one of those checkouts runs in (src/projects/commit-hooks.ts, T1285),
 // or toli's own checkout. `bin/toli build-slot -- <command>` checks the working tree of the build (the git
 // toplevel of the cwd, or of a `--manifest-path`, climbing out of submodules) before it queues for a slot, and refuses
 // anything else: a git worktree a jawan made, a `git archive` export, a /tmp copy. The cargo shim (bin/shims/cargo)
@@ -15,11 +16,12 @@
 // killed past its time limit, so a folder that blocks anyway never holds `disk keep` or `doctor`.
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { bunArgv } from "../core/bun-argv.ts";
 import { isGitRepo } from "../core/git.ts";
 import { paths } from "../core/paths.ts";
 import { now, run, ToliError, warn } from "../core/util.ts";
+import { ATTEMPT_PREFIX } from "../projects/commit-checks.ts";
 import { loadProjects } from "../projects/projects.ts";
 import { gitWorktrees } from "../projects/workspace.ts";
 import type { Check } from "../setup/doctor.ts";
@@ -125,6 +127,22 @@ function isReleaseClone(tree: string, toli: string): boolean {
     return origin !== null && origin !== "" && real(origin) === toli;
 }
 
+/**
+ * The checkout whose `bin/toli commit` hook runs in the git working tree `tree`, or null when `tree` is no such staged
+ * tree: an Attempt's `tree` folder (src/projects/commit-checks.ts) whose git directory is the `git` folder beside it,
+ * linked to a known checkout's repository. Its ignored build folders are links to that checkout's, so a hook that
+ * builds there still uses the checkout's one build folder.
+ */
+function commitTreeOf(tree: string, places: Places): string | null {
+    const scratch = dirname(tree);
+    if (basename(tree) !== "tree" || !basename(scratch).startsWith(ATTEMPT_PREFIX)) return null;
+    const gitDir = gitIn(tree, ["rev-parse", "--absolute-git-dir"]);
+    if (gitDir === null || real(gitDir) !== join(scratch, "git")) return null;
+    const common = gitIn(tree, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+    if (common === null || basename(common) !== ".git") return null;
+    return places.checkouts.get(real(dirname(common))) ?? null;
+}
+
 /** Which known place the git working tree `tree` is, or null when it is none of them. */
 function placeOf(tree: string, places: Places): string | null {
     const checkout = places.checkouts.get(tree);
@@ -133,6 +151,8 @@ function placeOf(tree: string, places: Places): string | null {
     if (project !== undefined) return `${project}'s task worktree`;
     if (dirname(dirname(tree)) === places.runWorktrees) return "a no-mistakes run worktree";
     if (isReleaseClone(tree, places.toli)) return "the release dry run's clone";
+    const committing = commitTreeOf(tree, places);
+    if (committing !== null) return `the commit hook tree of ${committing}`;
     return null;
 }
 

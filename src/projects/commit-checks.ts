@@ -89,6 +89,12 @@ function renamedBack(ours: Rename[], theirs: Rename[], lines: Lines, sides: Side
     return back?.to ?? null;
 }
 
+/**
+ * The folder name prefix of an attempt's scratch folder in the temporary directory. A commit hook runs in its `tree`
+ * folder (staged), whose git directory is its `git` folder (linkStaged); src/fleet/build-place.ts knows that shape.
+ */
+export const ATTEMPT_PREFIX = "toli-index-";
+
 /** One commit attempt's private temporary index (GIT_INDEX_FILE), built and read without the shared one. */
 export class Attempt {
     readonly index: string;
@@ -98,7 +104,7 @@ export class Attempt {
     private readonly gitDir: string;
 
     constructor(readonly dir: string) {
-        this.scratch = mkdtempSync(join(tmpdir(), "toli-index-"));
+        this.scratch = mkdtempSync(join(tmpdir(), ATTEMPT_PREFIX));
         this.gitDir = join(this.scratch, "git");
         mkdirSync(this.gitDir);
         this.index = join(this.gitDir, "index");

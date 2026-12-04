@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFile
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { safeCommit } from "../src/projects/commit.ts";
+import { commitFrom } from "../src/projects/commit-from.ts";
 import { git, head, repo, useGitEnv } from "./commit-fixture.ts";
 import { tempDir } from "./helpers.ts";
 
@@ -37,7 +38,7 @@ describe("bin/toli commit runs the project's commit-msg hook", () => {
             dir,
             ".git/hooks",
             [
-                'git diff --cached --name-only > "$(git rev-parse --git-dir)/hook-saw"',
+                'git diff --cached --name-only > "$(git rev-parse --git-common-dir)/hook-saw"',
                 'if git diff --cached --name-only | grep -qx guard.txt && ! grep -q "^Quality-change:" "$1"; then',
                 '    echo "commit-msg: guard.txt changed; add a Quality-change: line" >&2',
                 "    exit 1",
@@ -285,5 +286,43 @@ describe("bin/toli commit runs the project's pre-commit hook", () => {
         writeFileSync(join(dir, "README.md"), "# app changed\n");
         const committed = safeCommit({ dir, paths: ["README.md"], message: "Change the readme" });
         expect(head(dir)).toBe(committed.sha);
+    });
+});
+
+// T1285: a --from commit is built on <base>, not on the checkout's HEAD; a hook that reads a file or diffs against HEAD
+// must judge that commit, not the checkout's branch and working tree.
+describe("bin/toli commit --branch <new> --from <base> runs the hooks on the new commit's tree", () => {
+    test("pre-commit and commit-msg read the commit's files and diff against <base>, not the checkout", () => {
+        const dir = repo({ "floors.toml": "floor a\n", "README.md": "# app\n" });
+        const base = head(dir);
+        git(dir, ["switch", "--quiet", "-c", "work"]);
+        writeFileSync(join(dir, "floors.toml"), "floor a\nfloor w\n");
+        git(dir, ["commit", "--quiet", "--all", "-m", "work: floor w"]);
+        // Like a coverage guard: each hook records what it reads at the top level, and what changed against HEAD.
+        for (const name of ["pre-commit", "commit-msg"])
+            installHook(
+                dir,
+                ".git/hooks",
+                name,
+                [
+                    'cd "$(git rev-parse --show-toplevel)"',
+                    `saw="$(git rev-parse --path-format=absolute --git-common-dir)/${name}-saw"`,
+                    'cat floors.toml > "$saw"',
+                    'git diff --cached --name-only HEAD >> "$saw"',
+                ].join("\n"),
+            );
+        writeFileSync(join(dir, "floors.toml"), "floor a\nfloor w\nhalf-edited by another jawan\n");
+        writeFileSync(join(dir, "README.md"), "# app fixed\n");
+        const work = head(dir);
+        const committed = commitFrom({ dir, branch: "wf/fix", from: "main", paths: ["README.md"], message: "Fix" });
+        expect(git(dir, ["rev-parse", `${committed.sha}^`])).toBe(base);
+        expect(git(dir, ["show", `${committed.sha}:floors.toml`])).toBe("floor a");
+        const saw = (name: string): string => readFileSync(join(dir, ".git", `${name}-saw`), "utf8");
+        expect({ preCommit: saw("pre-commit"), commitMsg: saw("commit-msg") }).toEqual({
+            preCommit: "floor a\nREADME.md\n",
+            commitMsg: "floor a\nREADME.md\n",
+        });
+        expect(head(dir)).toBe(work);
+        expect(git(dir, ["rev-parse", "--abbrev-ref", "HEAD"])).toBe("work");
     });
 });
