@@ -27,6 +27,7 @@ import {
 import { addInboxItem } from "../records/inbox.ts";
 import { placementRefusal } from "../records/placement.ts";
 import { parseShape } from "../records/task-shape.ts";
+import { withoutCredentials } from "./clone-url.ts";
 import { DEFAULT_PROJECT, type Delegation, delegationKey, parseDelegation } from "./delegation-receive.ts";
 import { probeMachine } from "./fleet-probe.ts";
 import { rankMachines, refusalOf, verifyOnlyText, type Work } from "./pick.ts";
@@ -293,7 +294,7 @@ export async function delegateCommand(argv: string[]): Promise<number> {
         ...(forTask === undefined ? {} : { fromTask: forTask }),
         ...(project === undefined ? {} : { project }),
         senderTasks,
-        ...(url ? { url } : {}),
+        ...(url ? { url: withoutCredentials(url) } : {}), // never a token to the peer (T5008)
         ...(note === undefined ? {} : { note }),
         shape,
         ...(verify ? { verify: true as const } : {}),

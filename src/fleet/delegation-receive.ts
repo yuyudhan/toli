@@ -19,6 +19,7 @@ import { applyUpdate, parseUpdate } from "../records/delegation-sync.ts";
 import { handBack } from "../records/handback.ts";
 import { addInboxItem } from "../records/inbox.ts";
 import { rewriteBriefIds, TASK_ID } from "./brief-ids.ts";
+import { withoutCredentials } from "./clone-url.ts";
 import { verifyOnlyText } from "./pick.ts";
 
 /** What travels to the target (JSON on `delegation receive`'s stdin). */
@@ -40,7 +41,7 @@ export type Delegation = {
     title: string;
     brief: string;
     project?: string;
-    /** The project's git URL as the delegator knows it, so the target's lead can clone it. */
+    /** The project's git URL as the delegator knows it, without credentials (clone-url.ts), for the target to clone. */
     url?: string;
     note?: string;
     shape?: Shape;
@@ -99,7 +100,8 @@ export function parseDelegation(text: string): Delegation {
     if (shape !== undefined && shape !== "ship" && shape !== "scout")
         throw new ToliError("delegation receive: shape must be ship or scout");
     const tier = parseOptionalTier(field("tier"));
-    const url = field("url");
+    const sent = field("url");
+    const url = sent === undefined ? undefined : withoutCredentials(sent);
     const note = field("note");
     const upstream = parseUpstream(Reflect.get(value, "upstream"), "delegation receive");
     const force = Reflect.get(value, "force");

@@ -20,6 +20,10 @@ one. See docs/releasing.md.
   ref's copy, as if never named; now it is absent from the merge commit, as with `git rm`. Conflicted paths deleted
   to resolve a modify/delete or delete/modify conflict were already recorded as deleted; a named path absent
   everywhere is still refused.
+- `bin/toli delegate --project <p>` no longer sends a credential in the project's git URL to the peer (T5008). A URL
+  registered as `https://<user>:<token>@host/...` went whole and landed in the receiving task's notes; now the
+  delegator drops an http(s) URL's userinfo and any other scheme's password, and the receiver does the same to what
+  an older delegator sends. ssh and scp-style URLs keep their user (docs/sardars.md).
 
 ## v0.8.0 - 2026-12-03
 

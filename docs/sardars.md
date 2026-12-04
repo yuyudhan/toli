@@ -286,7 +286,9 @@ task), T89 -> <machine>/T89`). Ids already qualified by a machine name stay, and
 
 The receiving lead dispatches its own jawans for the task as for any task (`task start`, `spawn --task`). A project
 not cloned there is its lead's to clone: the task's notes name `bin/toli project ensure <p> <url>` with the URL the
-delegator knows. Each delegation carries an id (`<from>-<timestamp>`, new on every `delegate` run); a
+delegator registered for it. No credential travels or shows: both sides drop the userinfo of an http(s) URL and the
+password of any other, while an ssh user (`ssh://git@host/p.git`, `git@host:p.git`) is the login and stays as it is.
+Each delegation carries an id (`<from>-<timestamp>`, new on every `delegate` run); a
 repeat of the same id returns the task already created, so a retried delivery never makes two tasks. So does the same
 work under a new id while the first task is still open: the same delegator, `--for` task, project, title and brief
 (a lead that ran `delegate` again), or the same title for the same `--for` task (a copy queued for the tick that lands
