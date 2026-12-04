@@ -279,6 +279,8 @@ describe("compact wake (Hide Sardar chatter)", () => {
             "Round done.\nNeeds Robin: power-cycle box8 (unreachable since 18:00Z).",
             "Round done.\nNeeds Robin: no rush, but approve T5 before Friday.",
             "Round done.\nNeeds Robin: nothing new, but please approve the release notes.",
+            "Round done.\nNeeds Robin: power-cycle box8.\nAlso please approve the release notes.",
+            "Round done, no Needs line.\nPlease approve the release notes.",
         ];
         expect(nothingNew.filter(marks)).toEqual([]);
         expect(real.filter((result) => !marks(result))).toEqual([]);
