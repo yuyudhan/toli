@@ -4,7 +4,8 @@ import { existsSync, rmSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { run } from "../core/util.ts";
 import { describe } from "./disk-state.ts";
-import { firstLine, THROWAWAY_IMAGE as REMOVER_IMAGE } from "./docker-volumes.ts";
+import { firstLine } from "./docker-volumes.ts";
+import { THROWAWAY_IMAGE as REMOVER_IMAGE } from "./throwaway-image.ts";
 
 /** Removing a 20 GB target can take minutes on a slow disk. */
 const REMOVER_TIMEOUT_MS = 900_000;

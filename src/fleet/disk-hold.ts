@@ -36,9 +36,24 @@ export const diskHoldText = (hold: DiskHold): string => `new jobs paused (since 
 export type InUse = { path: string; reason: string };
 
 /**
- * The end of a keeper run on `machine`: its `done` line (still under the floor, naming each build folder and
- * cargo-target Docker volume left in use, then `leftAlone`, the regrown folders left alone; `notMine`: free disk came
- * back before the keeper freed anything), then, unless a dry run, the hold settled (settleDiskHold) and its line.
+ * The volumes a keeper run could not look inside, as `docker volume <name> (<size>)` with why, listed like the folders
+ * in use: by the run's last line, the disk-full alert and a gate's low-disk refusal (disk-before-work.ts).
+ */
+export const uncheckedLeft = (report: KeepReport): InUse[] =>
+    report.uncheckedVolumes.map((volume) => ({
+        path: `docker volume ${volume.name} (${volume.sizeGB === null ? "size unknown" : gb(volume.sizeGB)})`,
+        reason: `could not look inside it: ${volume.reason}`,
+    }));
+
+/** `<path> (<why>), ...`: items left behind, as a keeper line or a gate's refusal names them. */
+export const leftText = (items: readonly InUse[]): string =>
+    items.map((left) => `${left.path} (${left.reason})`).join(", ");
+
+/**
+ * The end of a keeper run on `machine`: its `done` line (still under the floor, naming each Docker volume left
+ * unchecked, each build folder and cargo-target Docker volume left in use, then `leftAlone`, the regrown folders left
+ * alone; `notMine`: free disk came back before the keeper freed anything), then, unless a dry run, the hold settled
+ * (settleDiskHold) and its line.
  */
 export function endKeeperRun(
     machine: string,
@@ -49,31 +64,39 @@ export function endKeeperRun(
 ): void {
     const { freeAfterGB, floorGB, emergencyGB } = report;
     const volumesInUse = freeAfterGB < floorGB ? targetVolumesInUse(report.dockerVolumes) : [];
-    const inUse = [...report.inUseLeft, ...volumesInUse].map((left) => `${left.path} (${left.reason})`).join(", ");
-    const leftText = inUse === "" ? "" : `; left in use: ${inUse}`;
+    const unchecked = uncheckedLeft(report);
+    const inUse = leftText([...report.inUseLeft, ...volumesInUse]);
+    const inUseText = inUse === "" ? "" : `; left in use: ${inUse}`;
+    // A volume it could not look inside may hold idle build output: the line must not say nothing more is free.
+    const nothingMore =
+        unchecked.length === 0
+            ? "nothing more is rebuildable and free right now"
+            : `nothing more it could look at is rebuildable and free right now; left unchecked, kept whole: ${leftText(unchecked)}`;
     const freed = `free ${gb(report.freeBeforeGB)} -> ${gb(freeAfterGB)}`;
     say(
         freeAfterGB >= floorGB
             ? `done: ${freed}${notMine ? ", freed by another process meanwhile, not the keeper" : ""}`
-            : `done, still under the floor: ${freed}; nothing more is rebuildable and free right now${leftText}${leftAlone}`,
+            : `done, still under the floor: ${freed}; ${nothingMore}${inUseText}${leftAlone}`,
     );
     if (report.dryRun) return;
-    const held = settleDiskHold(machine, { freeGB: freeAfterGB, emergencyGB, floorGB }, report.inUseLeft, volumesInUse);
+    const disk = { freeGB: freeAfterGB, emergencyGB, floorGB };
+    const held = settleDiskHold(machine, disk, { inUseLeft: report.inUseLeft, volumesInUse, unchecked });
     if (held !== null) say(held);
 }
 
 /**
  * After a keeper run: under the emergency level with build folders in use left, hold new jobs (renewing a live hold;
- * a new one posts an inbox item naming the folders, and the cargo-target Docker volumes running containers use,
- * `volumesInUse`); over the emergency level, lift any hold. Returns the line for the keeper's log, or null when
- * nothing changed. A failed write is reported in the line, never thrown: disk never stops the keeper.
+ * a new one posts an inbox item naming the folders, the cargo-target Docker volumes running containers use,
+ * `volumesInUse`, and the Docker volumes it could not look inside, `unchecked`); over the emergency level, lift any
+ * hold. Returns the line for the keeper's log, or null when nothing changed. A failed write is reported in the line,
+ * never thrown: disk never stops the keeper.
  */
 function settleDiskHold(
     machine: string,
     disk: { freeGB: number; emergencyGB: number; floorGB: number },
-    inUseLeft: readonly InUse[],
-    volumesInUse: readonly InUse[],
+    left: { inUseLeft: readonly InUse[]; volumesInUse: readonly InUse[]; unchecked: readonly InUse[] },
 ): string | null {
+    const { inUseLeft, volumesInUse, unchecked } = left;
     if (disk.freeGB >= disk.emergencyGB) return releaseDiskHold(`free ${gb(disk.freeGB)} is over the emergency level`);
     if (inUseLeft.length === 0) return null;
     const live = currentDiskHold();
@@ -83,33 +106,45 @@ function settleDiskHold(
         since: live?.since ?? at.toISOString(),
         until: new Date(at.getTime() + DISK_HOLD_MINUTES * 60_000).toISOString(),
     };
+    if (unchecked.length > 0) hold.reason += ", besides docker volumes the keeper could not look inside";
     try {
         writeJsonAtomic(paths.diskHold(), hold);
     } catch (error) {
         return `new jobs not paused: cannot write ${paths.diskHold()} (${error instanceof Error ? error.message : String(error)})`;
     }
     if (live !== null) return null;
-    const list = (left: readonly InUse[]): string => left.map((item) => `- ${item.path}: ${item.reason}`).join("\n");
-    const volumes =
-        volumesInUse.length === 0
-            ? []
-            : [
-                  "",
-                  "Docker volumes of cargo build output that running containers use (never emptied while in use):",
-                  list(volumesInUse),
-              ];
+    const list = (items: readonly InUse[]): string => items.map((item) => `- ${item.path}: ${item.reason}`).join("\n");
+    const section = (title: string, items: readonly InUse[]): string[] =>
+        items.length === 0 ? [] : ["", title, list(items)];
+    const deleted =
+        unchecked.length === 0
+            ? "The keeper deleted every build folder nothing uses; these are in use, and a folder in use is never deleted:"
+            : "The keeper deleted every build folder nothing uses, but could not look inside some Docker volumes (below), " +
+              "which may still hold idle build output. These folders are in use, and a folder in use is never deleted:";
     const body = [
         `Free disk on ${machine} is ${gb(disk.freeGB)}, under the emergency level ${gb(disk.emergencyGB)} (floor ${gb(disk.floorGB)}).`,
-        "The keeper deleted every build folder nothing uses; these are in use, and a folder in use is never deleted:",
+        deleted,
         list(inUseLeft),
-        ...volumes,
+        ...section(
+            "Docker volumes of cargo build output that running containers use (never emptied while in use):",
+            volumesInUse,
+        ),
+        ...section(
+            "Docker volumes left unchecked: the keeper could not look inside them, so it kept them whole " +
+                "(free them by hand, or fix why and run `bin/toli disk keep`):",
+            unchecked,
+        ),
         "",
         "New jobs are paused: queued jawan runs stay queued, new ones queue, and no scheduled job starts. Running work",
         "goes on; as it ends, the keeper frees its folders and lifts the pause once free disk is over the emergency level.",
         "This machine's disk is its own lead's job: anything that is not rebuildable build output waits on the user.",
     ].join("\n");
+    const title =
+        unchecked.length === 0
+            ? `disk full on ${machine}: new jobs paused, only build folders in use left`
+            : `disk full on ${machine}: new jobs paused, build folders in use and ${unchecked.length} unchecked docker volume(s) left`;
     try {
-        addInboxItem(machine, `disk full on ${machine}: new jobs paused, only build folders in use left`, body);
+        addInboxItem(machine, title, body);
     } catch (error) {
         return `new jobs paused (${hold.reason}); inbox alert not posted: ${error instanceof Error ? error.message : String(error)}`;
     }

@@ -53,6 +53,32 @@ describe("a gate under the disk floor", () => {
         expect(runs(box)).toBe(0);
     });
 
+    // T1066: a build-cache volume the keeper could not look inside (no local busybox, and its pull failed) is named
+    // in the refusal with its size and why, as the keeper's last line names it.
+    test("names each docker volume the keeper could not look inside, with its size and why", () => {
+        const box = keeperBox();
+        lowDisk(box, 20, () => box.root);
+        box.stub(
+            "docker",
+            `case "$*" in
+info*) echo 29 ;;
+"volume ls -q") echo app_backend_cargo_target ;;
+"ps -aq --no-trunc") ;;
+"system df -v") printf 'Local Volumes space usage:\\n\\nVOLUME NAME LINKS SIZE\\napp_backend_cargo_target 0 18.6GB\\n\\n' ;;
+"image inspect"*) echo "Error: No such image: busybox:latest" >&2; exit 1 ;;
+pull*) echo "Error: offline" >&2; exit 1 ;;
+*) exit 1 ;;
+esac`,
+        );
+        const verify = recipe(box, "verify", "echo all green");
+        const refused = box.toli(["gate", "run", "app", "--recipe", verify], { env: REAL });
+        expect(refused.code).toBe(1);
+        expect(refused.stderr).toContain(
+            "; left unchecked, kept whole: docker volume app_backend_cargo_target (17.3 GB) (could not look inside it: no local busybox:latest image to look with)",
+        );
+        expect(runs(box)).toBe(0);
+    });
+
     test("starts once the keeper it runs first frees enough", () => {
         const box = keeperBox();
         const clone = lowDisk(box, 20, (dir) => join(dir, "target"));

@@ -173,6 +173,23 @@ it`; a done or dropped task's old jawan tag holds nothing, since that subagent l
     Docker answers (`docker cache volumes: skipped (daemon not reachable)`), never while a pull or build runs; a
     volume a stopped container still mounts waits for step 5.
 
+    The keeper pulls the throwaway image itself when it is missing (T1066: an emergency run kept two idle
+    cargo-target volumes, 30 GB, whole because `busybox:latest` had never been pulled on that machine). Just before a
+    run's first look inside a volume (step 1 or 5, only when Docker may be used: not while a pull or build runs), it
+    checks for the image and, when it is not local, pulls it once, at most 2 minutes for a few MB
+    (`docker pull --quiet busybox:latest`), logged as
+    `pulled busybox:latest (not local; the keeper looks inside docker volumes with it)`; a dry run says
+    `would pull ...`. A run with no volume to look at makes no Docker call for it. The containers that look inside or
+    empty a volume still never pull (`--pull never`): the pull comes before a look, never during a removal or
+    emptying. A pull that fails
+    (`could not pull busybox:latest (<why>): docker volumes the keeper must look inside stay unchecked`) leaves those
+    volumes whole, and a run that ends under the floor names each one it could not look inside, with its size,
+    instead of saying nothing more is free:
+    `done, still under the floor: ...; nothing more it could look at is rebuildable and free right now; left unchecked, kept whole: docker volume <name> (17.3 GB) (could not look inside it: <why>)`
+    (`--json`: `uncheckedVolumes`, each `name`, `sizeGB`, `reason`). The `disk full` alert names them too (see "When
+    only folders in use are left"), and so does a gate's low-disk refusal, in the same form
+    (`...; left unchecked, kept whole: docker volume <name> (17.3 GB) (could not look inside it: <why>)`).
+
     A `target/` in a main clone a live native jawan's open task records as its workspace (a task pinned to the clone,
     such as a release train, between two commands), or in a checkout where a held heavy-build slot's holder works
     (whatever target that build compiles into), stays while free space is over the emergency level
@@ -411,9 +428,10 @@ frees space at the existing steps: one no container mounts goes whole in step 1 
 `capacity.diskCacheVolumes`, as the default `target` and `cargo_target` do) or 5; one a stopped container holding
 only build output mounts goes whole with that container in step 5. One whose stopped container holds more (a bind
 mount of the sources beside the target volume, as a dev stack's backend usually does), which step 5 keeps, is then
-emptied in place, still under the emergency level only: a throwaway `busybox:latest` container (never pulled, no
-network) deletes everything in the volume, and the
-volume and its containers stay, so the stack starts as before and its next build fills the target again (`emptied
+emptied in place, still under the emergency level only: a throwaway `busybox:latest` container (`--pull never`, no
+network; the run pulls the image before its first look if it is missing, see step 1) deletes everything in the
+volume, and the volume and its containers stay, so the stack starts as before and its next build fills the target
+again (`emptied
 docker volume <name> (4.7 GB), freed X GB (step 5: idle cargo-target volume, emptied in place; container <c>
 (exited) keeps it)`). Just before, the keeper reads the containers again and looks inside the volume, read-only: a
 container that started meanwhile, a stopped database's container (its image as in step 5) or a volume without
@@ -428,7 +446,10 @@ A run that ends under the emergency level with build folders in use left pauses 
 `state/disk-hold.json` (why, since when, and until when: 30 minutes on, renewed by every keeper run that ends the same
 way) and, when the pause starts, posts one inbox item, `disk full on <machine>: new jobs paused, only build folders in
 use left`, naming each folder and what uses it (`new jobs paused until free disk is over the emergency level (...);
-alert posted to the inbox` in `logs/disk.log`; `--json`: `jobsPaused`). While it holds:
+alert posted to the inbox` in `logs/disk.log`; `--json`: `jobsPaused`). When the run also left Docker volumes it could
+not look inside (no local image to look with, say), the title ends `build folders in use and N unchecked docker
+volume(s) left`, the body no longer says every idle build output went, and it lists each such volume with its size and
+why under `Docker volumes left unchecked`. While it holds:
 
 - a new jawan run is queued, not started (`queued <run>: new jobs paused (since <time>): <why>; it starts once the
 disk keeper lifts the pause`); `bin/toli spawn --now` still starts one;

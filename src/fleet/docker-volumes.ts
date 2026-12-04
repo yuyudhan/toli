@@ -16,10 +16,9 @@ import { run } from "../core/util.ts";
 import { parseSize } from "./disk-caches.ts";
 import { GIB, gb } from "./disk-state.ts";
 import { dockerBusy } from "./docker-prune.ts";
+import { noThrowaway, THROWAWAY_IMAGE } from "./throwaway-image.ts";
 
 const DOCKER_LIST_TIMEOUT_MS = 120_000;
-/** Throwaway containers' image (a few MB, with `sh` and `rm`): looking inside a volume, removing root-owned files. */
-export const THROWAWAY_IMAGE = "busybox:latest";
 /** `docker system df -v` sizes every volume, which takes a while on a big one. */
 const DOCKER_DF_TIMEOUT_MS = 600_000;
 const DOCKER_REMOVE_TIMEOUT_MS = 600_000;
@@ -211,13 +210,6 @@ export type DockerApi = {
      */
     emptyVolume(name: string): string | null;
 };
-
-/** Why the throwaway image cannot run here (it is never pulled), or null when it can; `purpose` says for what. */
-function noThrowaway(purpose: string): string | null {
-    const image = ["docker", "image", "inspect", "--format", "{{.Id}}", THROWAWAY_IMAGE];
-    if (run(image, { timeoutMs: DOCKER_LIST_TIMEOUT_MS }).code === 0) return null;
-    return `no local ${THROWAWAY_IMAGE} image ${purpose} (never pulled)`;
-}
 
 /** `docker run` of a throwaway `sh` with no network, never pulling its image. */
 const THROWAWAY_RUN = ["docker", "run", "--rm", "--pull", "never", "--network", "none", "--entrypoint", "sh"];

@@ -7,7 +7,7 @@ import { paths } from "../core/paths.ts";
 import { dryRun as envDryRun } from "../jobs/os-scheduler.ts";
 import { floorText, type KeepReport, keepDisk } from "./disk.ts";
 import { diskAlertBeforeWork, diskKeepSetting } from "./disk-alert.ts";
-import { liftDiskHoldWhenFree } from "./disk-hold.ts";
+import { leftText, liftDiskHoldWhenFree, uncheckedLeft } from "./disk-hold.ts";
 import { describe, gb, keepDiskDetached, machineFloor } from "./disk-state.ts";
 import { measureVolume } from "./measure.ts";
 import { fallbackSweep } from "./stale-sweep.ts";
@@ -80,11 +80,13 @@ export function diskBeforeGate(say: (line: string) => void): string | null {
         try {
             const report = keepDisk();
             freeGB = report.freeAfterGB;
-            const left = report.inUseLeft.map((folder) => `${folder.path} (${folder.reason})`).join(", ");
+            const left = leftText(report.inUseLeft);
+            const unchecked = leftText(uncheckedLeft(report));
             keeper = !report.ran
                 ? `the disk keeper did not run: ${report.lines.at(-1) ?? "no reason given"}`
                 : `the disk keeper freed ${gb(Math.max(0, freeGB - volume.freeGB))} (logs/disk.log)` +
-                  (left === "" ? "" : `; build folders in use left: ${left}`);
+                  (left === "" ? "" : `; build folders in use left: ${left}`) +
+                  (unchecked === "" ? "" : `; left unchecked, kept whole: ${unchecked}`);
         } catch (error) {
             fallbackSweep(error, false, false);
             const after = measureVolume(paths.root());

@@ -146,9 +146,9 @@ describe("cargo-target docker volumes", () => {
  * A 200 GB disk with 1 GB free (emergency level 6 GB) and beta's target held by a cargo lock. Docker lists the
  * cargo-target volumes `app_backend_cargo_target` (140 GB, its stack running) and `web_target` (5 GB, its container
  * stopped beside a bind mount of the sources, so step 5 cannot remove it whole); emptying `web_target` brings free
- * disk to 10 GB. Every docker call is logged.
+ * disk to 10 GB. Every docker call is logged. Without `imageLocal` the throwaway image is not local and a pull fails.
  */
-function stackTree(box: Sandbox) {
+function stackTree(box: Sandbox, imageLocal = true) {
     box.ok(["init", "--name", "m1", "--role", "coordinator"]);
     const busy = realpathSync(withProject(box, "beta"));
     buildOutput(box, busy);
@@ -186,6 +186,7 @@ function stackTree(box: Sandbox) {
         `printf '%s\\n' "$*" >> "${log}"
 case "$*" in
 info*) echo 29 ;;
+${imageLocal ? "" : `"image inspect"*) echo "Error: No such image: busybox:latest" >&2; exit 1 ;;\npull*) echo "Error: offline" >&2; exit 1 ;;`}
 "volume ls -q") printf 'app_backend_cargo_target\\nweb_target\\n' ;;
 "ps -aq --no-trunc") printf 'c1\\nc2\\n' ;;
 "container inspect c1 c2") cat "${inspect}" ;;
@@ -261,6 +262,46 @@ describe("cargo-target docker volumes in the keeper", () => {
             release();
         }
     });
+
+    // T1066: with no image to look inside it with, an idle cargo-target volume stayed while the alert said the keeper
+    // had freed everything nothing uses.
+    keeperTest(
+        "the disk-full alert and the run's last line name a volume it could not look inside, with its size",
+        () => {
+            const box = keeperBox();
+            const { calls, release } = stackTree(box, false);
+            box.stub("df", `kb=1048576\n${dfLine(200)}`);
+            try {
+                const keep = ["disk", "keep", "--floor", "50", "--json"];
+                const report = JSON.parse(box.ok(keep, { env: { TOLI_DRY_RUN: "0" } })) as KeepReport;
+                const lines = report.lines.join("\n");
+                expect(lines).toContain("could not pull busybox:latest (Error: offline)");
+                expect(lines).toContain(
+                    "kept docker volume web_target whole: cannot look inside it (no local busybox:latest image to look with)",
+                );
+                expect(lines).toContain(
+                    "left unchecked, kept whole: docker volume web_target (4.7 GB) (could not look inside it: no local busybox:latest image to look with)",
+                );
+                expect(lines).not.toContain("nothing more is rebuildable and free right now");
+                const item = box
+                    .ok(["inbox", "list"])
+                    .split("\n")
+                    .find((line) => line.includes("disk full on m1"));
+                expect(item).toContain("1 unchecked docker volume(s) left");
+                const body = readFileSync(item?.split("\t").at(-1) ?? "", "utf8");
+                expect(body).toContain(
+                    "could not look inside some Docker volumes (below), which may still hold idle build output",
+                );
+                expect(body).not.toContain("The keeper deleted every build folder nothing uses; these are in use");
+                expect(body).toContain(
+                    "- docker volume web_target (4.7 GB): could not look inside it: no local busybox:latest image to look with",
+                );
+                expect(calls().filter((call) => call.startsWith("run ") || call.startsWith("volume rm"))).toEqual([]);
+            } finally {
+                release();
+            }
+        },
+    );
 
     keeperTest("with the keeper off the low-disk alert lists every one with its size and who uses it", () => {
         const box = keeperBox();

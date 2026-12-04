@@ -79,6 +79,7 @@ import { measureDisk, measureVolume } from "./measure.ts";
 import { freeRunWorktrees } from "./no-mistakes-runs.ts";
 import { removeTree } from "./remove-tree.ts";
 import { diskEmergencyGB } from "./resources.ts";
+import { keeperDocker, type UncheckedVolume } from "./throwaway-image.ts";
 
 export type KeepOptions = {
     /** Overrides the floor (capacity.diskKeepGB, capped at 15% of the disk); not capped itself. */
@@ -112,6 +113,7 @@ export type KeepReport = {
     inUseLeft: InUse[];
     /** Cargo-target Docker volumes found when the run started, with sizes and who uses them (docker-targets.ts). */
     dockerVolumes: TargetVolumeReport[];
+    uncheckedVolumes: UncheckedVolume[];
     /** True when new jobs are paused after this run: under the emergency level with only folders in use left. */
     jobsPaused: boolean;
     /** False when capacity.diskKeep is false (or invalid): toli deletes nothing on its own, only this run by hand. */
@@ -154,6 +156,7 @@ export function keepDisk(options: KeepOptions = {}): KeepReport {
         lastResort: false,
         inUseLeft: [],
         dockerVolumes: [],
+        uncheckedVolumes: [],
         jobsPaused: false,
         automatic: diskKeepSetting(machine) === true,
         lines: [],
@@ -214,7 +217,7 @@ export function keepDisk(options: KeepOptions = {}): KeepReport {
         say(`free ${gb(freeBeforeGB)} < ${floorText(report)}: freeing build output until free space is back there`);
         if (claim.kind === "unwritable")
             say(`cannot write ${paths.lock(KEEPER_LOCK)} (${claim.reason}): freeing without the keeper lock`);
-        const docker = sizesOnce(hostDocker); // `docker system df -v` is slow: the volume steps share its sizes.
+        const docker = keeperDocker(sizesOnce(hostDocker), report, say); // `docker system df -v` asked once per run.
         report.dockerVolumes = sayTargetVolumes(docker, say);
         const checkouts = projectCheckouts();
         const dirs = checkouts.flatMap(buildDirs).sort((a, b) => a.mtimeMs - b.mtimeMs);
