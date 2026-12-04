@@ -13,7 +13,15 @@ import type { Cancelled } from "../jobs/outbox-admin.ts";
 import { sendingItems } from "../jobs/outbox-queue.ts";
 import { compareVersions, parseVersion } from "../release/release.ts";
 import { loadIdentity } from "./identity.ts";
-import { type Introduction, type IntroOp, introId, pinExpiry, signIntroduction, subjectOf } from "./introduce.ts";
+import {
+    type Introduction,
+    type IntroOp,
+    introId,
+    parseIntroduction,
+    pinExpiry,
+    signIntroduction,
+    subjectOf,
+} from "./introduce.ts";
 import {
     type Actor,
     activePeer,
@@ -39,8 +47,11 @@ export function grantList(value: string | undefined): Permission[] {
     return PERMISSIONS.filter((permission) => grants.includes(permission));
 }
 
-/** One box an introduction went to: the certificate for it, and the roster entry for it sent to the subject. */
-type Sent = { id: string; rosterId: string; at: number } | { skipped: string; at: number };
+/**
+ * One box an introduction went to: the certificate for it, the roster entry for it sent to the subject, and once it
+ * was delivered, what the box's reply says it applied (`renewed; it may: talk, share`).
+ */
+type Sent = { id: string; rosterId: string; at: number; applied?: string } | { skipped: string; at: number };
 
 type Introduced = {
     fingerprint: string;
@@ -184,9 +195,34 @@ export function rosterFor(subject: Peer): Introduction[] {
         .map((box) => certify("introduce", subject, box, terms));
 }
 
-/** Where one introduction is: delivered and applied, waiting, refused (with the reason), or never sent. */
+/**
+ * What a box's reply to a delivered introduction says it applied: its status and, from a toli that reports it, what
+ * the pin may do there now (src/peer/introduce.ts ends every pin note with `; it may: ...`).
+ */
+function appliedOf(stdout: string): string | null {
+    const line = stdout.trim().split("\n").at(-1) ?? "";
+    const status = /^(\w+) /.exec(line)?.[1];
+    if (status === undefined) return null;
+    const may = line.lastIndexOf("; it may: ");
+    return may < 0 ? status : `${status}${line.slice(may)}`;
+}
+
+/** The outbox hook for a delivered `introduction`: keep the box's reply on the books, for `--status`. */
+export function noteIntroductionReply(item: OutboxItem, stdout: string): void {
+    const cert = parseIntroduction(JSON.parse(item.body));
+    const applied = appliedOf(stdout);
+    if (cert === null || applied === null) return;
+    updateLedger((ledger) => {
+        for (const entry of Object.values(ledger))
+            for (const sent of Object.values(entry.boxes))
+                if ("id" in sent && sent.id === cert.id) sent.applied = applied;
+    });
+}
+
+/** Where one introduction is: what the box replied it applied, delivered, waiting, refused (with the reason), or never sent. */
 function stateOf(sent: Sent): string {
     if ("skipped" in sent) return sent.skipped;
+    if (sent.applied !== undefined) return sent.applied;
     const file = `${sent.id}.json`;
     const queued = existsSync(join(paths.outboxDir(), file)) || sendingItems().some((entry) => entry.file === file);
     if (queued) return `queued ${waited(now().getTime() - sent.at)}`;

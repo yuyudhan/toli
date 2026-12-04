@@ -15,7 +15,14 @@ import {
     signIntroduction,
 } from "../src/peer/introduce.ts";
 import { newPeer } from "../src/peer/pair.ts";
-import { GRANTS, INTRODUCED_GRANTS, INTRODUCER_PERMISSION, PERMISSIONS, type Peer } from "../src/peer/store.ts";
+import {
+    GRANTS,
+    INTRODUCED_GRANTS,
+    INTRODUCER_PERMISSION,
+    PERMISSIONS,
+    type Peer,
+    type Permission,
+} from "../src/peer/store.ts";
 import { inProcess, type Sandbox } from "./helpers.ts";
 import { type PeerBox, peerBox, pin, sender } from "./peer-fixture.ts";
 
@@ -275,6 +282,39 @@ describe("applyIntroduction accepts", () => {
             "renewed",
         );
         expect(peerNamed(recv.box, "mac")?.notAfter).toBe("2031-01-01T00:00:00.000Z");
+    });
+
+    test("a re-introduction by the pin's introducer replaces its grants, and says what it applied", () => {
+        const { recv, coord } = fleetBox();
+        const mac = sender();
+        const again = (grants: Permission[]) =>
+            apply(recv.box, certificate(coord, recv.fingerprint, subjectOf(mac, "mac"), { grants }));
+        again([...INTRODUCED_GRANTS]);
+        const wider = again([...PERMISSIONS]);
+        expect([wider.status, wider.changed]).toEqual(["renewed", true]);
+        expect(wider.note).toEndWith("it may: talk, delegate, share, answer, status");
+        expect(peerNamed(recv.box, "mac")?.allow).toEqual([...PERMISSIONS]);
+        expect(again(["talk"]).note).toEndWith("it may: talk");
+        expect(peerNamed(recv.box, "mac")?.allow).toEqual(["talk"]);
+    });
+
+    test("a re-introduction keeps grants this machine's owner set, and another introducer's grants never apply", () => {
+        const { recv, coord } = fleetBox();
+        const other = sender();
+        addPin(recv.box, { name: "coord2", key: other.key, fingerprint: other.fingerprint, allow: [...GRANTS] });
+        const mac = sender();
+        const again = (by: Identity, from = "coord") =>
+            apply(
+                recv.box,
+                certificate(by, recv.fingerprint, subjectOf(mac, "mac"), { grants: [...PERMISSIONS] }),
+                from,
+            );
+        apply(recv.box, certificate(coord, recv.fingerprint, subjectOf(mac, "mac")));
+        expect(again(other, "coord2").status).toBe("upgraded");
+        expect(peerNamed(recv.box, "mac")?.allow).toEqual([...INTRODUCED_GRANTS]);
+        recv.box.ok(["peer", "deny", "mac", "share", "--why", "no shares from mac"]);
+        expect(again(coord).note).toEndWith("it may: talk, answer, status");
+        expect(peerNamed(recv.box, "mac")?.allow).toEqual(["talk", "answer", "status"]);
     });
 
     test("revoke drops a pin its introducer made", () => {

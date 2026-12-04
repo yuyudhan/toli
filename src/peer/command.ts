@@ -162,6 +162,7 @@ function grant(argv: string[], allow: boolean): void {
             throw new ToliError(`${name} was introduced here by another machine: an introduced peer cannot introduce`);
         const others = peer.allow.filter((entry) => entry !== permission);
         peer.allow = allow ? GRANTS.filter((entry) => entry === permission || others.includes(entry)) : others;
+        if (peer.pairedBy === "introduced") peer.grantsSetHere = true;
         return peer.allow;
     });
     peerLog(`${allow ? "allowed" : "denied"} ${name} ${permission} by ${actorText(actor)}: ${actor.why}`);

@@ -432,9 +432,11 @@ grants it by hand. `doctor` warns on a worker where no peer holds it (`peer-intr
 introduced can never be granted it. `peer set --introducer-cap talk,share,...` sets the most an introduced machine may
 do here (default: all five). On the coordinator, `bin/toli peer introduce <peer> --fleet --why "..."` (or `--to
 <box,...>`, `--grants ...`) introduces a machine to every box that granted it `introduce`, for a machine the boxes
-cannot reach and that cannot reach them; `--status <peer>` shows `pinned`, `queued <age>`, `refused: <reason>` or
-`needs upgrade` per box. A box on a toli older than 0.7.4 (as its pairing or announce said) gets nothing; `bin/toli
-peer introduce --emit-trust-script <peer>` prints the `peer trust` lines that pin both ways by hand meanwhile.
+cannot reach and that cannot reach them. It prints the grants it asked for, not what any box applied: `--status
+<peer>` shows, per box, what its reply says it applied (`renewed; it may: talk, share`), `pinned` for a delivery with
+no such reply, `queued <age>`, `refused: <reason>` or `needs upgrade`. A box on a toli older than 0.7.4 (as its
+pairing or announce said) gets nothing; `bin/toli peer introduce --emit-trust-script <peer>` prints the `peer trust`
+lines that pin both ways by hand meanwhile.
 
 **The certificate.** Canonical JSON signed by the introducer's identity key: `id`, `op` (`introduce`, `refresh` or
 `revoke`), `introducer` and `audience` fingerprints, the subject (name, person, key, fingerprint, certificate and its
@@ -454,10 +456,13 @@ the reason (the introducer cancels it; the box's inbox says why):
 - `notAfter` has not passed (with a day's slack).
 
 The pin gets the grants cut to `peer.introducerCap`, `introducedBy`, `introId`, `notAfter` and the introducer as its
-relay. A pin of the same key already here keeps its permissions: a hand-made `peer trust` pin is taken over (its
-certificate filled in), one this machine paired itself is only filled in and stays its own. An introduced pin past
-its `notAfter` is refused like a revoked one; `peer list` shows its expiry and `doctor` warns 14 days ahead
-(`peer-expiry`).
+relay. Introducing a pin of the same key again (a new `--grants`, a renewal, a roster push) by the introducer that
+made it replaces its permissions with the certificate's, cut to the cap, so it widens or narrows them; once this
+machine's owner set that pin's permissions with `peer allow|deny`, they stay the owner's. Any other pin of the same
+key keeps its permissions: a hand-made `peer trust` pin is taken over (its certificate filled in), one this machine
+paired itself is only filled in and stays its own. The box's reply ends with what the pin may do there now. An
+introduced pin past its `notAfter` is refused like a revoked one; `peer list` shows its expiry and `doctor` warns 14
+days ahead (`peer-expiry`).
 
 **Keeping it current.** The introducer's tick runs `bin/toli peer introduce --sync`: a box added to the fleet (or
 upgraded since it was skipped) gets the introduction and the subject its roster entry; a subject's rotated key goes

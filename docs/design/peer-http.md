@@ -16,7 +16,7 @@ saved in `state/outbox/<id>.json`). On the target it runs as `bin/toli <delivery
 | kind              | remote command                          | sent by                                                                                                                                                                                                                   |
 | ----------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `inbox`           | `inbox add --from <m> --title <t>`      | `talk` (src/fleet/talk.ts), queue offers and asks (src/fleet/queues.ts), job results, prune reports and alerts (`queueOutbox`, untargeted, to the coordinator)                                                            |
-| `delegation`      | `delegation receive`                    | `delegate` (src/fleet/delegate.ts), which needs the printed answer back (`onOutboxDelivered`)                                                                                                                             |
+| `delegation`      | `delegation receive`                    | `delegate` (src/fleet/delegate.ts), which needs the printed answer back (`onOutboxDelivered`, src/jobs/outbox-delivered.ts)                                                                                               |
 | `update` / `link` | `delegation update` / `delegation link` | the owner's reports (src/records/delegation-report.ts) and `task link` (src/records/delegation-sync.ts)                                                                                                                   |
 | `share`           | `share receive`                         | `share` and share answers (src/fleet/share.ts)                                                                                                                                                                            |
 | `answer`          | `task answer <id> <answer> --from <m>`  | `task answer <owner>/T<n>`, **queued only for pull-only owners**. For every other owner, `forwardAnswer` (src/records/fleet-tasks.ts:220) runs a direct, unqueued ssh call, and an unreachable owner makes that call fail |
@@ -284,7 +284,7 @@ answer when it is back, instead of the call failing.
 - The receiver applies them in order and stops at the first item it `deferred` (rate limit or receiver full) or that
   failed. Order holds per sender, as in pull.ts today.
 - Each receipt removes its item from the outbox. Then `onOutboxDelivered` runs with the receipt's `stdout`, so a
-  delegation's answer is recorded as today.
+  delegation's answer is recorded as today and an introduction's (what the box applied) goes on the introducer's books.
 - A lost receipt means the item is resent, and the receiver returns `duplicate` with the stored receipt: **exactly
   once**.
 - **Pull** for machines without a listener uses the same envelopes and receipts over `POST /v1/outbox/pending` and

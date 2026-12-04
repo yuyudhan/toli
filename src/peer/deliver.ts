@@ -193,9 +193,9 @@ export async function flushAll(onDelivered?: OnDelivered): Promise<Flush[]> {
     return flushes;
 }
 
-/** The delegate's hook, loaded lazily: src/fleet/delegate.ts imports the outbox, which may load this module. */
+/** The outbox hook, loaded lazily: it reaches src/fleet/delegate.ts, which imports the outbox, which may load this module. */
 export async function delegationHook(): Promise<OnDelivered> {
-    const { onOutboxDelivered } = await import("../fleet/delegate.ts");
+    const { onOutboxDelivered } = await import("../jobs/outbox-delivered.ts");
     return (item, stdout) => onOutboxDelivered({ item, stdout });
 }
 

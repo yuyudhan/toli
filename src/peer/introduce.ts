@@ -5,7 +5,8 @@
 // its id is remembered 30 days, so a replay is a duplicate; and what it grants is cut to `peer.introducerCap`. An
 // introduced peer is never itself an introducer, and its pin expires at `notAfter` unless the introducer renews it.
 //
-//   introduce   pin the subject, or upgrade a pin of the same key (fills an empty certificate, addresses, relay)
+//   introduce   pin the subject, or upgrade a pin of the same key (fills an empty certificate, addresses, relay; a pin
+//               this introducer made takes the certificate's grants unless this machine's owner set its permissions)
 //   refresh     the same, and with `replaces` equal to the pinned fingerprint, take the subject's rotated key
 //   revoke      revoke a pin this introducer made; a peer this machine paired itself is never touched
 import { randomBytes } from "node:crypto";
@@ -254,6 +255,25 @@ function reachable(subject: Subject): string[] {
     return subject.cert === "" ? [] : subject.addrs;
 }
 
+/**
+ * A pin this introducer made by introduction takes the certificate's grants (cut to the cap): they replace what it had,
+ * so a re-introduction widens or narrows it. One this machine's owner paired or trusted, or whose permissions the owner
+ * set since (`peer allow|deny`), keeps its own. Returns whether the permissions changed.
+ */
+function applyGrants(existing: Peer, cert: Introduction, mine: boolean): boolean {
+    if (!mine || existing.pairedBy !== "introduced" || existing.grantsSetHere === true) return false;
+    const grants = cappedGrants(cert.grants);
+    if (grants.length === existing.allow.length && grants.every((grant) => existing.allow.includes(grant)))
+        return false;
+    existing.allow = grants;
+    return true;
+}
+
+/** `; it may: talk, share`: what the pin may do here now, the end of every pin note (the introducer reads it back). */
+function mayNote(peer: Peer): string {
+    return `; it may: ${peer.allow.join(", ") || "nothing"}`;
+}
+
 /** Introduce or refresh: pin the subject, or upgrade, renew or rotate its pin. */
 function pinSubject(cert: Introduction, sender: Peer, peers: Peer[]): Applied {
     const { subject } = cert;
@@ -277,18 +297,20 @@ function pinSubject(cert: Introduction, sender: Peer, peers: Peer[]): Applied {
                 addrs: subject.cert === "" ? [] : subject.addrs.length > 0 ? subject.addrs : existing.addrs,
                 ...stamp,
             });
+            applyGrants(existing, cert, mine);
             return {
                 status: "rotated",
                 peer: subject.name,
-                note: `${subject.name}'s new key pinned ${through}`,
+                note: `${subject.name}'s new key pinned ${through}${mayNote(existing)}`,
                 changed: true,
             };
         }
-        // The same key: fill what is missing; its permissions stay what this machine's owner set. A pin this machine
-        // made by pairing (a certificate it checked itself) stays its own: never stamped, so the introducer can
-        // neither expire nor revoke it. A hand-made `peer trust` pin (no certificate) is taken over.
+        // The same key: fill what is missing. Its permissions become the certificate's when this introducer made the
+        // pin (applyGrants); otherwise they stay what this machine's owner set. A pin this machine made by pairing (a
+        // certificate it checked itself) stays its own: never stamped, so the introducer can neither expire nor revoke
+        // it. A hand-made `peer trust` pin (no certificate) is taken over, its permissions still the owner's.
         const handMade = existing.cert === "" && existing.introducedBy === undefined;
-        let changed = handMade;
+        let changed = applyGrants(existing, cert, mine) || handMade;
         if (existing.cert === "" && subject.cert !== "") {
             existing.cert = subject.cert;
             existing.certSig = subject.certSig;
@@ -304,7 +326,7 @@ function pinSubject(cert: Introduction, sender: Peer, peers: Peer[]): Applied {
         return {
             status,
             peer: subject.name,
-            note: `${subject.name} (already pinned here) ${status} ${through}`,
+            note: `${subject.name} (already pinned here) ${status} ${through}${mayNote(existing)}`,
             changed,
         };
     }
@@ -335,7 +357,7 @@ function pinSubject(cert: Introduction, sender: Peer, peers: Peer[]): Applied {
     return {
         status: "pinned",
         peer: subject.name,
-        note: `${subject.name} (${subject.fingerprint.slice(0, 16)}) pinned ${through}; it may: ${peer.allow.join(", ") || "nothing"}`,
+        note: `${subject.name} (${subject.fingerprint.slice(0, 16)}) pinned ${through}${mayNote(peer)}`,
         changed: true,
     };
 }

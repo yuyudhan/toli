@@ -54,7 +54,7 @@ export function introduceCommand(argv: string[]): void {
     out(
         [
             ...lines,
-            `${subject} may do on each box: ${grants.join(", ")}. The minute tick delivers them (bin/toli peer flush --all sends now); bin/toli peer introduce --status ${subject} shows where each one is.`,
+            `asked for on each box: ${grants.join(", ")}; each box applies them under its own cap and keeps permissions its owner set, and says what it applied when the item lands. The minute tick delivers them (bin/toli peer flush --all sends now); bin/toli peer introduce --status ${subject} shows each box's state and what it applied.`,
         ].join("\n"),
     );
 }

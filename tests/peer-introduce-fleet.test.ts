@@ -5,10 +5,12 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { OutboxItem } from "../src/jobs/outbox.ts";
+import { onOutboxDelivered } from "../src/jobs/outbox-delivered.ts";
 import { canonicalJson, type Identity, verifySignature } from "../src/peer/identity.ts";
 import type { Introduction } from "../src/peer/introduce.ts";
 import { GRANTS, type Peer } from "../src/peer/store.ts";
-import type { Sandbox } from "./helpers.ts";
+import { inProcess, type Sandbox } from "./helpers.ts";
 import { type PeerBox, peerBox, sender } from "./peer-fixture.ts";
 
 type Item = { kind?: string; title: string; body: string; to?: { name: string } };
@@ -117,6 +119,35 @@ describe("peer introduce --fleet", () => {
         expect(status).toContain("b1\tpinned");
         expect(status).toContain("b2\trefused: chirags-mac is pinned here with another key; that one stays");
         expect(status).toContain("b3\tneeds upgrade");
+    });
+
+    test("the output never claims the asked grants were applied; --status shows what each box's reply says it applied", () => {
+        const { coord } = introducer();
+        const printed = coord.box.ok([
+            "peer",
+            "introduce",
+            "chirags-mac",
+            "--to",
+            "b1,b2",
+            "--grants",
+            "talk,delegate",
+        ]);
+        expect(printed).not.toContain("may do on each box");
+        expect(printed).toContain("asked for on each box: talk, delegate");
+        const dir = join(coord.box.root, "state", "outbox");
+        const [b1] = outbox(coord.box).filter(({ item }) => item.to?.name === "b1");
+        if (b1 === undefined) throw new Error("no item for b1");
+        // b1 applied it under a cap without delegate: its reply (the item's stdout) says so.
+        renameSync(join(dir, `${b1.id}.json`), join(dir, "..", "gone.json"));
+        inProcess(coord.box.root, () =>
+            onOutboxDelivered({
+                item: b1.item as OutboxItem,
+                stdout: "renewed chirags-mac: chirags-mac (already pinned here) renewed through coord; it may: talk\n",
+            }),
+        );
+        const status = coord.box.ok(["peer", "introduce", "--status", "chirags-mac"]);
+        expect(status).toContain("b1\trenewed; it may: talk");
+        expect(status).toMatch(/^b2\tqueued /m);
     });
 
     test("--sync introduces the subject to a box that joined the fleet since", () => {

@@ -70,6 +70,11 @@ export type Peer = {
     introId?: string;
     /** When an introduced pin expires (ISO time), unless its introducer renews it first. */
     notAfter?: string;
+    /**
+     * This machine's owner set an introduced pin's permissions (`peer allow|deny`): a later introduction of the same
+     * key keeps them instead of applying its own grants (src/peer/introduce.ts).
+     */
+    grantsSetHere?: true;
 };
 
 /** Whether an introduced pin is past its `notAfter`: its messages are refused until its introducer renews it. */

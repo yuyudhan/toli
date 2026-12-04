@@ -82,12 +82,8 @@ export function acceptDelegation(delegation: Delegation, stdout: string): string
     return id;
 }
 
-/**
- * The outbox hook (the minute tick's delivery, or a pull's acknowledgement): a queued delegation that landed is
- * recorded here and wakes this lead.
- */
-export function onOutboxDelivered({ item, stdout }: Delivered): void {
-    if (item.kind !== "delegation") return;
+/** A queued delegation that landed (src/jobs/outbox-delivered.ts): recorded here, and it wakes this lead. */
+export function onDelegationDelivered({ item, stdout }: Delivered): void {
     const delegation = parseDelegation(item.body);
     const id = acceptDelegation(delegation, stdout);
     const existing = ACCEPTED.exec(stdout)?.[2] === "existing";
