@@ -117,26 +117,38 @@ function needsYou(title: string, item: string, names: string[], jobResult: boole
         "\\blet me know which\\b",
         "\\bwhich one do you want\\b",
     ];
-    if (new RegExp(asks.join("|"), "i").test(body)) return true;
+    // The job result convention: the opening word is the verdict; context may follow it.
+    const from = `(\\s+from (you|the user|${name}))?`;
+    const nothingNew = new RegExp(
+        `^${from}\\s*[:-]\\s*(none\\b|nothing\\b|unchanged\\b|not repeated\\b|n/a(?!\\w)|no\\s*([.;,]|$))`,
+        "i",
+    );
+    const needsPhrase = new RegExp(`decision needed|\\bneeds (you|your decision|${name})\\b`, "gi");
+    // A job result whose Needs lines all say nothing new is read for asks on those lines alone: its report around
+    // them (`tasks held for <user>`) describes, it does not ask.
+    const needsLines = jobResult ? body.split("\n").filter((line) => line.search(needsPhrase) !== -1) : [];
+    const quiet =
+        needsLines.length > 0 &&
+        needsLines.every((line) =>
+            [...line.matchAll(needsPhrase)].every((match) =>
+                nothingNew.test(line.slice(match.index + match[0].length)),
+            ),
+        );
+    const askText = quiet ? needsLines.join("\n") : body;
+    if (new RegExp(asks.join("|"), "i").test(askText)) return true;
     // Options to choose from (`Options:`, `(a) ... (b)`, `1 = ... 2 =`, a numbered list) with a recommendation.
     const choices = /\boptions?\s*:|\(a\)[\s\S]*?\(b\)|\b1\s*=[\s\S]*?\b2\s*=|^\s*1[.)]\s[\s\S]*?^\s*2[.)]\s/im;
     const pick = /\b(i recommend|recommended|my pick)\b/i;
-    if (choices.test(body) && pick.test(body)) return true;
+    if (choices.test(askText) && pick.test(askText)) return true;
     // What may follow the phrase in a negated line: who it is from (`from <user>`), then the negation (for `Decision
     // needed: none`), then at most a parenthetical and a full stop. A parenthetical that names the user or holds a
     // `pick`, `but`, `see` or a task id carries an ask of its own, so it does not count as part of the negation.
-    const from = `(\\s+from (you|the user|${name}))?`;
     const aside = `\\((?![^)\\n]*(\\b(pick|but|see)\\b|\\b${name}\\b|\\bT\\d+\\b))[^)\\n]*\\)`;
     const tail = `\\s*(${aside})?\\s*[.!]?\\s*$`;
     const negatedBefore = new RegExp(`^${from}${tail}`, "i");
     const negation = "(none|nothing( new| more| further)?|no|n/a)";
     const negatedAfter = new RegExp(`^\\s*(\\(0\\)|${from}\\s*[:-]\\s*${negation}${tail})`, "i");
-    // The job result convention: the opening word is the verdict; context may follow it.
-    const nothingNew = new RegExp(
-        `^${from}\\s*[:-]\\s*(none\\b|nothing\\b|unchanged\\b|not repeated\\b|n/a(?!\\w)|no\\s*([.;,]|$))`,
-        "i",
-    );
-    for (const match of body.matchAll(new RegExp(`decision needed|\\bneeds (you|your decision|${name})\\b`, "gi"))) {
+    for (const match of body.matchAll(needsPhrase)) {
         const before = body.slice(0, match.index).split("\n").at(-1) ?? "";
         const after = body.slice(match.index + match[0].length).split("\n", 1)[0] ?? "";
         const negated =

@@ -271,6 +271,9 @@ describe("compact wake (Hide Sardar chatter)", () => {
             "Staging v0.1.78 ok. No new tag.\nNeeds Robin: nothing new (see bin/toli needs --table).",
             "Round done.\nNeeds Robin: not repeated (T4645 still held).",
             "Round done.\n**Decision needed:** n/a, see the report.",
+            "Needs Robin: none new.\n\n- Placed: nothing new. 15 queued tasks are all held for Robin, rail-owned or blocked; none movable.",
+            "Round done.\nNeeds Robin: nothing new.",
+            "Round done.\nNeeds Robin: none (box4 still parked).",
         ];
         const real = [
             "Round done.\nNeeds Robin: power-cycle box8 (unreachable since 18:00Z).",
