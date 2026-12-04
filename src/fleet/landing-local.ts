@@ -30,9 +30,36 @@ const BUNDLE = /\.bundle$/;
 const PATCH = /\.(patch|diff|mbox)$/;
 /** A sha-like token in a task note, or a branch-like one (a word with a `/`). */
 const NOTE_REF = /\b[0-9a-f]{7,40}\b|[A-Za-z0-9._-]+\/[A-Za-z0-9._/-]+/g;
-/** A note that records a verify pass: `verified: ...` (docs/verify-brief-template.md) or a `PASS` verdict. */
-export const VERIFIED = /^(?:[\w.-]+\/T\d+: )?(?:verified\b|.*\bPASS\b)/;
+/** A pass verdict: `verified: ...` (docs/verify-brief-template.md) or a `PASS` verdict. */
+const PASS = /^(?:verified\b|.*\bPASS\b)/;
+/** A note mirrored from one of the task's delegations (src/records/delegation-sync.ts): `<machine>/T<n>: ...`. */
+const MIRRORED = /^([\w.-]+\/T\d+): /;
+/** A note that records a handback or drop, whatever its reason quotes. */
+const CLOSED = /^(?:[\w.-]+\/T\d+:? )?(?:handed (?:the work )?back\b|dropped\b)/;
+/** Quoted text in a note: words it reports, not a verdict it gives. */
+const QUOTED = /(?<!\w)(?:"[^"]*"|'[^']*'|`[^`]*`|“[^”]*”|‘[^’]*’)(?!\w)/g;
 const RETIRED = /^retired:/i;
+
+/** Whether `note` gives a verify pass, own or mirrored: not a handback or drop, and not one that only quotes `PASS`. */
+export function isPassNote(note: string): boolean {
+    return !CLOSED.test(note) && PASS.test(note.replace(MIRRORED, "").replace(QUOTED, ""));
+}
+
+/**
+ * A done task's own verify pass: its last pass note, one mirrored from a delegation counting only when that delegation
+ * is done and was not handed back. A dropped or handed-back task gave none.
+ */
+function passNote(task: Task): string | null {
+    if (task.status !== "done") return null;
+    const own = task.notes.findLast((note) => {
+        if (!isPassNote(note)) return false;
+        const fid = MIRRORED.exec(note)?.[1];
+        if (fid === undefined) return true;
+        const state = task.delegates?.[fid];
+        return state?.status === "done" && state.handedBack === undefined;
+    });
+    return own ?? null;
+}
 
 /** A done or dropped task's recorded work, judged against its project's integration branch. */
 export type LandingTask = {
@@ -172,7 +199,7 @@ function localWork(project: string, dir: string): { local: LocalWork[]; dirty: L
 
 /** The task's notes that verify or retire it, and the refs its notes name (c). */
 function taskRecord(task: Task): LandingTask {
-    const verified = [...task.notes].reverse().find((note) => VERIFIED.test(note)) ?? null;
+    const verified = passNote(task);
     const retired = [...task.notes].reverse().find((note) => RETIRED.test(note)) ?? null;
     const refs = new Set<string>();
     for (const note of [verified, retired]) for (const match of note?.matchAll(NOTE_REF) ?? []) refs.add(match[0]);

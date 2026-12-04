@@ -55,6 +55,19 @@ describe("lead rail", () => {
         expect(box.ok(["peer", "status"])).toContain("release rail: no");
         expect(box.toli(["lead", "rail", "maybe"]).stderr).toContain("usage: toli lead rail [on|off]");
     });
+
+    test("the landing rail of a project is a release rail for it, alongside the lead rail mark", () => {
+        const box = sandbox();
+        box.ok(["init", "--name", "m1", "--role", "coordinator"]);
+        withProject(box, "app");
+        withProject(box, "web");
+        box.ok(["project", "set", "web", "--integration-branch", "main", "--rail", "m2"]);
+        expect(resourcesQueue(box).rail).toBeUndefined();
+        box.ok(["project", "set", "app", "--integration-branch", "main", "--rail", "m1"]);
+        expect(resourcesQueue(box).rail).toEqual(["app"]);
+        box.ok(["lead", "rail", "on", "--project", "web"]);
+        expect(resourcesQueue(box).rail).toEqual(["app", "web"]);
+    });
 });
 
 describe("pick and fleet queues pass a rail over for builds and verifies", () => {

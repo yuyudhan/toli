@@ -10,7 +10,7 @@ import { declinedProjects } from "./declines.ts";
 import { currentFull, type Full } from "./full.ts";
 import type { Placement } from "./placement.ts";
 import { localPlacement } from "./placement-local.ts";
-import { type Rail, railSetting, railText } from "./rail.ts";
+import { publishedRail, type Rail, railText } from "./rail.ts";
 
 /**
  * The machine's work queue: its own backlog's queued, active and held tasks, and its jawans. `depth` is the work
@@ -22,9 +22,10 @@ import { type Rail, railSetting, railText } from "./rail.ts";
  * a machine with a running jawan or a live agent is working, never idle (src/fleet/oversight.ts).
  * Machines rank by `depth` per jawan slot (src/fleet/pick.ts). `full`: its lead takes no more work. `declines`: the
  * projects its lead takes no work of at all (`lead decline`, src/fleet/declines.ts), present only when there are any.
- * `rail`: it is a release rail (`lead rail`, src/fleet/rail.ts) and takes no builds or verifies, of every project
- * (true) or the listed ones; absent when it is none. `offerable`: the ids of the waiting tasks another lead may take
- * off it (`movable`), each also in `openWork`; held tasks are never among them.
+ * `rail`: it is a release rail (`lead rail`, or the landing rail of a project, src/fleet/rail.ts publishedRail) and
+ * takes no builds or verifies, of every project (true) or the listed ones; absent when it is none. `offerable`: the
+ * ids of the waiting tasks another lead may take off it (`movable`), each also in `openWork`; held tasks are never
+ * among them.
  * The placement fields (src/fleet/placement.ts) are absent from machines on an older toli.
  */
 export type Queue = {
@@ -117,7 +118,7 @@ export function localQueue(tasks: Task[] = loadBacklog().tasks): Queue {
     const jawansQueued = runs.filter((entry) => entry.status === "queued").length;
     const full = currentFull();
     const declines = declinedProjects();
-    const rail = railSetting();
+    const rail = publishedRail();
     return {
         queued,
         slotWaits,

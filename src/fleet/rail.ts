@@ -1,11 +1,12 @@
 // `bin/toli lead rail on|off [--project <p>]...`: this machine is a release rail (docs/fleet.md "Release rails"): it
 // cuts and ships releases and takes no builds or verifies, for every project or only the listed ones. The mark is
-// `lead.rail` in config/machine.json (true, or the project names) and travels in `resources --json` (`queue.rail`), so
-// `pick`, `fleet queues`' suggestion and the other leads' balancing offers pass this machine over for ship work of
-// those projects (builds and verifies), and `bin/toli delegate` to it warns unless `--rail-ok`. Scout work, release
-// work sent with `--rail-ok`, and talk still reach it. Each lead sets only its own machine's mark.
+// `lead.rail` in config/machine.json (true, or the project names); with every project this machine is the landing rail
+// of (`project set <p> --rail <this machine>`) it travels in `resources --json` (`queue.rail`), so `pick`, `fleet
+// queues`' suggestion, the landing guard's verifier choice and the other leads' balancing offers pass this machine
+// over for ship work of those projects (builds and verifies), and `bin/toli delegate` to it warns unless `--rail-ok`.
+// Scout work, release work sent with `--rail-ok`, and talk still reach it. Each lead sets only its own machine's mark.
 import { Args } from "../core/args.ts";
-import { machineSettings } from "../core/config.ts";
+import { hasMachine, loadMachine, machineSettings } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
 import {
     isJsonObject,
@@ -17,6 +18,7 @@ import {
     withLock,
     writeJsonAtomic,
 } from "../core/util.ts";
+import { loadProjects } from "../projects/projects.ts";
 
 /** A release rail for every project (true) or for the listed projects. */
 export type Rail = true | string[];
@@ -31,6 +33,21 @@ export function railSetting(): Rail | null {
     if (!Array.isArray(raw) || !raw.every((name) => typeof name === "string" && name !== ""))
         throw new ToliError("config/machine.json lead.rail must be true or a list of project names");
     return raw.length === 0 ? null : raw;
+}
+
+/**
+ * The rail this machine publishes (`queue.rail`): its `lead rail` mark, widened by every project whose landing rail
+ * (`project set <p> --rail`) it is, since the machine that lands a project's work is that project's release rail.
+ */
+export function publishedRail(): Rail | null {
+    const mark = railSetting();
+    if (mark === true || !hasMachine()) return mark;
+    const self = loadMachine().name;
+    const landing = loadProjects()
+        .filter((project) => project.landing?.rail === self)
+        .map((project) => project.name);
+    const names = [...new Set([...(mark ?? []), ...landing])].sort();
+    return names.length === 0 ? null : names;
 }
 
 /**

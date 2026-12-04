@@ -236,8 +236,10 @@ below and the placement checks above, nothing is locked or refused because a mac
 A machine that cuts and ships releases and takes no builds or verifies is a release rail. Its lead marks it with
 `bin/toli lead rail on` (every project) or `on --project <p>` (repeatable: only those projects); `off` ends the
 mark, `off --project <p>` drops projects from it. The mark is `lead.rail` in its `config/machine.json` (`true` or the
-project names) and travels with its queue (`queue.rail` in `resources --json`); `resources`, `fleet status` and
-`fleet queues` show `release rail` or `release rail for <p>, <q>`, and `peer status` prints `release rail:`.
+project names). A machine is also a release rail for every project whose landing rail it is (`bin/toli project set <p>
+--rail <machine>` on it, "Landing guard" below): the machine that lands a project's work is that project's release
+rail. Both travel with its queue (`queue.rail` in `resources --json`); `resources`, `fleet status` and `fleet queues`
+show `release rail` or `release rail for <p>, <q>`, and `peer status` prints the `lead rail` mark as `release rail:`.
 
 For ship work (builds, and verify work, which is ship work's check) of a project it is a rail for:
 
@@ -246,7 +248,8 @@ For ship work (builds, and verify work, which is ship work's check) of a project
 - The balancing between leads never offers it such a task: a rail for every project gets no offer at all and no
   `fleet queues` suggestion, and asks no one for work when its queue is empty; a rail for some projects is offered
   only other projects' work and scout work, and its own ask names the projects it takes no builds or verifies of.
-- `delegate`'s next-machine hint (the verify-only refusal's `next by queue`) never names it.
+- `delegate`'s next-machine hint (the verify-only refusal's `next by queue`) never names it, and the landing guard
+  never picks it, or the project's landing rail, to verify that project's work.
 - An explicit `bin/toli delegate <rail> ...` still sends the work, and prints a warning naming the next machine by
   queue; `--rail-ok` sends it without the warning (release work handed to the rail on purpose).
 
@@ -981,11 +984,13 @@ What it does, once per tip sha (a moved tip acts again), at most `oversight.land
 per run, oldest first, for work older than `oversight.landingGraceHours` (default 4) since it was pushed or its task
 done:
 
-- A branch or task with a verify pass on record (a done task's note `verified: ...` or one with `PASS`, naming the
-  branch or tip, or the task that made it) is offered to the rail with `bin/toli talk <rail> "landing offer: <project>
-<branch> <sha> verify PASS by <machine>: <evidence> ..."`.
-- Without one, a verify goes to a machine other than its owner (`bin/toli delegate <machine> ... --verify`, the brief
-  in `data/projects/<p>/briefs/landing-verify-*.md`), which records its verdict with `task done --note "verified: ..."`
+- A branch or task with a verify pass on record (a done task's own note `verified: ...` or one with `PASS`, naming the
+  branch or tip, or the task that made it; a handback or drop note, a `PASS` only inside quotes, a dropped task or a
+  delegation's copied note unless that delegation is done count as none) is offered to the rail with
+  `bin/toli talk <rail> "landing offer: <project> <branch> <sha> verify PASS by <machine>: <evidence> ..."`.
+- Without one, a verify goes to a machine other than its owner and the project's rail (`bin/toli delegate <machine>
+... --verify`, the brief in `data/projects/<p>/briefs/landing-verify-*.md`), which records its verdict with
+  `task done --note "verified: ..."`
   or `--note "verify GAPS ..."`. Once that task is done or dropped in the verifier's task list as last copied here
   (`state/fleet-tasks/<machine>.json`, refreshed by `bin/toli task list --fleet`), a pass is offered as above and
   anything else (gaps, no verdict, a drop) settles the tip: it is no longer named (`verify-returned` in `--json`).

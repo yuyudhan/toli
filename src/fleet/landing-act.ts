@@ -98,11 +98,14 @@ async function openPrs(project: string): Promise<Set<string> | string> {
     }
 }
 
-/** A machine other than the owner and this one to verify `project`'s work: the lightest queue first (src/fleet/pick.ts). */
-function verifier(entries: FleetEntry[], project: string, owner: string | null): string | null {
-    const others = entries.filter((entry) => !entry.local && entry.machine !== owner);
-    // A verify is no ship work: a machine verify-only for the project takes it, so it is ranked as scout work.
-    return rankMachines(others, { name: project, urlKnown: true, shape: "scout" }).machine;
+/**
+ * A machine other than the owner, this one and the project's rail to verify `project`'s work: the lightest queue first
+ * (src/fleet/pick.ts). A verify is ship work, so a release rail for the project (`queue.rail`) is passed over too; a
+ * machine verify-only for the project takes it.
+ */
+function verifier(entries: FleetEntry[], project: string, owner: string | null, rail: string | null): string | null {
+    const others = entries.filter((entry) => !entry.local && entry.machine !== owner && entry.machine !== rail);
+    return rankMachines(others, { name: project, urlKnown: true, shape: "ship", verify: true }).machine;
 }
 
 /** The action `item` needs next, or the status that says why none is taken. */
@@ -275,7 +278,7 @@ export async function runLanding(
             item,
             project,
             prs.get(item.project),
-            () => verifier(entries, item.project, item.owner),
+            () => verifier(entries, item.project, item.owner, project?.rail ?? null),
             self,
         );
         if (typeof plan === "string") {

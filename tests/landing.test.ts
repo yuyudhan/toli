@@ -48,6 +48,31 @@ describe("landing guard", () => {
         );
     });
 
+    test("a handback, drop or quote of 'verify PASS' text is no verify pass: only a done task's own verdict is", () => {
+        const box = landingFleet();
+        const clone = alpha(box);
+        const tip = pushBranch(box, clone, "toli/m2/T5-feature", [["a.txt", "a\n", "Add a"]]);
+        const at = `toli/m2/T5-feature@${tip.slice(0, 9)}`;
+        // A verify handed back (dropped) with a reason that quotes the pass it is not.
+        box.ok(["task", "add", "alpha", "verify FAML-92"]);
+        box.ok(["task", "note", "T1", `handed back to m2: verify PASS of ${at} is m3's T9, not mine`]);
+        box.ok(["task", "drop", "T1"]);
+        // The delegator's copy of that handback on its own task, which is done.
+        box.ok(["task", "add", "alpha", "verify FAML-93"]);
+        box.ok(["task", "done", "T2", "--note", `m2/T7: handed back to m1: verify PASS of ${at} is not mine`]);
+        // A done task's own note that only quotes the words.
+        box.ok(["task", "add", "alpha", "read the handback"]);
+        box.ok(["task", "done", "T3", "--note", `m2 sent 'verify PASS' text for ${at}: not a pass`]);
+
+        const misread = check(box, 5, ["--dry-run"]);
+        expect(misread.actions.filter((action) => action.includes("offer"))).toEqual([]);
+
+        box.ok(["task", "add", "alpha", "verify feature"]);
+        box.ok(["task", "done", "T4", "--note", `verified: ${at} PASS: tests green`]);
+        const passed = check(box, 6, ["--dry-run"]);
+        expect(passed.actions).toEqual([`would offer alpha ${at} to m1`]);
+    });
+
     test("a branch squash-merged into main, or whose ticket main names, is not flagged", () => {
         const box = landingFleet();
         const clone = alpha(box);
@@ -87,6 +112,17 @@ describe("landing guard", () => {
         expect(named.lines).toContain(
             `landing: alpha (no branch)@${sha.slice(0, 9)} owner m1/T1 verify delegated to m2 13 h ago, rail m1`,
         );
+    });
+
+    test("a verify never goes to the project's rail: with no other machine, none goes", () => {
+        const box = landingFleet();
+        const clone = alpha(box);
+        box.ok(["project", "set", "alpha", "--rail", "m2"]);
+        const sha = doneWork(box, clone);
+
+        const report = check(box, 5, ["--dry-run"]);
+        expect(report.items).toMatchObject([{ ref: "(no branch)", sha, status: "no-verifier", task: "m1/T1" }]);
+        expect(report.actions).toEqual([]);
     });
 
     test("a local branch that lives only in a worktree is named, and its machine told once", () => {

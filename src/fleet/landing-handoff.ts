@@ -8,7 +8,7 @@ import { loadBacklog, type Task } from "../records/backlog.ts";
 import { cachedTasks } from "../records/fleet-tasks.ts";
 import { type LandingItem, sameSha } from "./landing.ts";
 import type { LandingState } from "./landing-act.ts";
-import { VERIFIED } from "./landing-local.ts";
+import { isPassNote } from "./landing-local.ts";
 
 /** A verify's gaps verdict (docs/verify-brief-template.md, the landing verify brief): `verify GAPS <ref>@<sha>: ...`. */
 const GAPS = /^(?:[\w.-]+\/T\d+: )?verify GAPS\b/;
@@ -43,7 +43,7 @@ export function verifyBack(tasks: readonly Task[], machine: string, self: string
         if (task.verify === true && task.delegatedBy?.machine === self && task.title === title)
             if (last === undefined || task.createdAt > last.createdAt) last = task;
     if (last === undefined || (last.status !== "done" && last.status !== "dropped")) return null;
-    const verdict = last.notes.findLast((note) => GAPS.test(note) || VERIFIED.test(note));
+    const verdict = last.notes.findLast((note) => GAPS.test(note) || isPassNote(note));
     const passed = last.status === "done" && verdict !== undefined && !GAPS.test(verdict) ? verdict : null;
     return { id: `${machine}/${last.id}`, at: last.doneAt ?? last.updatedAt, passed };
 }
