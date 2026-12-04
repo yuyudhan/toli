@@ -160,6 +160,16 @@ the turn's wake stays in `state/lead/pending.md` and new wake items stay queued.
 one inbox item, `lead paused until <reset> (rate/usage limit)`, per limit. After the reset the next pass runs one turn
 with the whole backlog. A limit with a shorter or no named reset fails the turn as before, and the next pass retries.
 
+### A broken login
+
+A headless lead turn whose omp fails to sign in (`No API key found for <provider>`, an `authentication_error`, an
+expired or revoked sign-in) pauses the lead the same way, in the same `state/job-limits.json` entry for its model.
+No turn starts for 10 minutes; then one turn tries again. While that one still fails the pause starts over, and the
+service posts one inbox item per outage, `lead paused: omp sign-in failed`, with the failing line and the fix
+(`/login` in omp, or the provider key to set in the login shell profile). The first turn that gets through lifts the
+pause and delivers the whole backlog; the next outage is posted again. Jobs are not held by it: each run records its
+own `failed: auth` result ([jobs.md](jobs.md#a-broken-login)).
+
 ### A Sardar session that grows too big
 
 An interactive session left open for days keeps its whole conversation in memory, and a machine that runs out ends

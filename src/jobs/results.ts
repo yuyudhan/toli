@@ -53,7 +53,7 @@ export function listResults(after = ""): JobResult[] {
             const finished = Date.parse(/^- finished: (\S+)$/m.exec(text)?.[1] ?? "");
             const resultStamp = Number.isNaN(finished) ? file.slice(0, STAMP_LENGTH) : stamp(new Date(finished));
             if (resultStamp <= after) continue;
-            const status = /^- status: (\S+)$/m.exec(text)?.[1] ?? "unknown";
+            const status = /^- status: (.+)$/m.exec(text)?.[1] ?? "unknown";
             const quiet = /^- quiet: yes$/m.test(text);
             results.push({ job, file, path, stamp: resultStamp, status, quiet, unseen: !quiet && resultStamp > acked });
         }

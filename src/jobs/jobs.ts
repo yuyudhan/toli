@@ -17,6 +17,7 @@ import {
     writeTextAtomic,
 } from "../core/util.ts";
 import { currentStop } from "../fleet/full.ts";
+import { type AuthFailure, authFailure } from "../harness/auth-output.ts";
 import { parseOptionalTier, type Tier } from "../harness/models.ts";
 import { requireKnownProject } from "../projects/builtin.ts";
 import { list } from "./list.ts";
@@ -31,9 +32,10 @@ export type JobShape = "scout" | "ship";
 export type Via = "session" | "headless";
 /**
  * A run's recorded status; `timed-out`: a headless run stopped at its job's deadline (`maxMinutes`); `unfinished`: a
- * headless run that exited 0 without `job finish` and whose final message states no verdict (src/jobs/verdict.ts).
+ * headless run that exited 0 without `job finish` and whose final message states no verdict (src/jobs/verdict.ts);
+ * `failed: auth`: a run that stopped on a broken login (src/harness/auth-output.ts), its result naming the fix.
  */
-export type RunStatus = "ok" | "failed" | "timed-out" | "unfinished";
+export type RunStatus = "ok" | "failed" | "timed-out" | "unfinished" | "failed: auth";
 
 export type JobConfig = {
     name: string;
@@ -185,9 +187,22 @@ export function beginJob(name: string, via: Via): BegunRun {
     return { runId, prompt: buildPrompt(job, runId, via, machine) };
 }
 
-/** Record a run's result, clear running, and forward it to the coordinator on a worker unless it is a quiet ok run. */
-export function finishJob(name: string, runId: string, body: string, status: RunStatus, quiet = false): string {
-    const silent = quiet && status === "ok";
+/**
+ * Record a run's result, clear running, and forward it to the coordinator on a worker unless it is a quiet ok run.
+ * A run whose result (or, from runHeadless, whose output) shows a broken login is recorded as `failed: auth` with its
+ * fix. One auth outage raises one result: while the job's previous run failed on auth too, the next is recorded quiet
+ * (never a wake, never forwarded) until a run gets past it.
+ */
+export function finishJob(
+    name: string,
+    runId: string,
+    body: string,
+    reported: RunStatus,
+    quiet = false,
+    auth: AuthFailure | null = reported === "timed-out" ? null : authFailure(body, 0),
+): string {
+    const status: RunStatus = auth === null ? reported : "failed: auth";
+    let silent = quiet && status === "ok";
     const machine = loadMachine();
     const at = now();
     const { path, run: finished } = updateJobState((state) => {
@@ -199,6 +214,18 @@ export function finishJob(name: string, runId: string, body: string, status: Run
             );
         }
         const resultPath = newResultPath(name, running.startedAt);
+        // The same outage as the last run's: kept in the history, not raised again.
+        const repeated = auth !== null && jobState.lastStatus === "failed: auth";
+        if (repeated) silent = true;
+        const authLines =
+            auth === null
+                ? []
+                : [
+                      `Sign-in failed: ${auth.line}`,
+                      `Fix: ${auth.fix}; the next run that gets past it clears this.`,
+                      ...(repeated ? ["The job's previous run failed on this sign-in too: not raised again."] : []),
+                      "",
+                  ];
         const header = [
             `# job ${name}`,
             "",
@@ -209,10 +236,11 @@ export function finishJob(name: string, runId: string, body: string, status: Run
             `- started: ${running.startedAt}`,
             `- finished: ${at.toISOString()}`,
             `- status: ${status}`,
+            ...(auth === null ? [] : [`- fix: ${auth.fix}`]),
             ...(running.retry ? ["- retry: yes"] : []),
             ...(silent ? ["- quiet: yes"] : []),
         ].join("\n");
-        writeTextAtomic(resultPath, `${header}\n\n${body.trimEnd()}\n`);
+        writeTextAtomic(resultPath, `${header}\n\n${[...authLines, body.trimEnd()].join("\n")}\n`);
         // Written when it arrived by toli's clock (now()), the one `after` stamps are on: listResults skips by it.
         utimesSync(resultPath, at, at);
         delete jobState.running;

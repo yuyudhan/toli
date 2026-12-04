@@ -2,10 +2,12 @@
 // `other/claude-sonnet-5-5` already names its provider or account). A scheduled job whose model is paused skips its
 // due runs until the reset, with one inbox notice per job, and runs again by itself after it (src/jobs/tick.ts). A
 // manual `toli job run` is never skipped, and a run on the model that gets through lifts the pause early. The lead
-// service's headless turns record and honour the same pauses on the lead's model (src/fleet/lead.ts).
+// service's headless turns record and honour the same pauses on the lead's model (src/fleet/lead.ts), and pause the
+// same way on a broken login (`No API key`, an expired sign-in: noteAuth), probing it with one turn per AUTH_PROBE_MS.
 import type { Machine } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
 import { now, readJson, withLock, writeJsonAtomic } from "../core/util.ts";
+import type { AuthFailure } from "../harness/auth-output.ts";
 import { type Harness, harnessConfig } from "../harness/harness.ts";
 import { hitLimit, limitReset } from "../harness/limit-output.ts";
 import { modelCatalog } from "../harness/model-catalog.ts";
@@ -25,6 +27,8 @@ export type LimitPause = {
     error: string;
     /** Jobs already told they are paused until `until`. */
     noticed: string[];
+    /** A broken login, not a limit: `until` is when one turn tries it again, and `fix` what the user runs. */
+    auth?: { fix: string };
 };
 
 type LimitsFile = { limits: LimitPause[] };
@@ -96,6 +100,34 @@ export function noteLimit(
     return { at, reset, pause };
 }
 
+/** How long a lead whose login is broken waits before one turn tries it again; a turn that gets through resumes it. */
+export const AUTH_PROBE_MS = 10 * 60_000;
+
+/**
+ * After a headless attempt on `model` that stopped on a broken login: pause the model for `probeMs`, keeping the
+ * outage's start and who was told of it when an earlier failure of the same outage paused it already (expired or not),
+ * so one outage posts one notice. The pause lifts when a run on the model gets through (noteLimit).
+ */
+export function noteAuth(model: string | null, failure: AuthFailure, probeMs = AUTH_PROBE_MS): LimitPause {
+    const at = now();
+    return withLock(paths.lock("job-limits"), () => {
+        const pauses = loadPauses();
+        const earlier = pauses.find((entry) => isFor(entry, "omp", model) && entry.auth !== undefined);
+        const pause: LimitPause = {
+            harness: "omp",
+            model,
+            until: new Date(at.getTime() + probeMs).toISOString(),
+            at: earlier?.at ?? at.toISOString(),
+            error: failure.line.slice(0, LIMIT_ERROR_CHARS),
+            noticed: earlier?.noticed ?? [],
+            auth: { fix: failure.fix },
+        };
+        const kept = pauses.filter((entry) => !isFor(entry, "omp", model) && new Date(entry.until) > at);
+        writeJsonAtomic(paths.jobLimits(), { limits: [...kept, pause] });
+        return pause;
+    });
+}
+
 /**
  * Run `attempt` on the job's model; one that stops on a rate/usage limit retries once on the model limitPlan names,
  * never waiting (the tick runs every minute). Returns the last attempt, its model, and the run's fallback note.
@@ -132,12 +164,13 @@ export async function attemptWithinLimits(
 
 /**
  * The pause that keeps `job` from its due runs at `at`, or null: its model hit a limit that resets later, and the
- * retry it would get (a same-tier alternative or an allowed lower tier) is no way round it.
+ * retry it would get (a same-tier alternative or an allowed lower tier) is no way round it. A lead's broken-login
+ * pause never holds a job: its run records the failure itself (`failed: auth`, one raised result per outage).
  */
 export function limitPauseFor(job: JobConfig, at: Date): LimitPause | null {
     const choice = jobModel(job);
     const pause = activePause("omp", choice.model, at);
-    if (pause === null) return null;
+    if (pause === null || pause.auth !== undefined) return null;
     const plan = limitPlan(
         { harness: "omp", model: choice.model, tier: choice.tier, work: job.shape },
         new Date(pause.until),

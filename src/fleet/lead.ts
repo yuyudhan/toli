@@ -9,7 +9,7 @@ import { now, out, printJson, readJson, ToliError, withLock, writeJsonAtomic, wr
 import { brokerText, brokerWait } from "../harness/broker.ts";
 import { liveSession } from "../harness/session.ts";
 import { sessionFile } from "../jawans/launch.ts";
-import { activePause, claimNotice, type LimitPause } from "../jobs/limit-pause.ts";
+import { AUTH_PROBE_MS, activePause, claimNotice, type LimitPause } from "../jobs/limit-pause.ts";
 import { receivingNow } from "../peer/receiving.ts";
 import { ensureListener } from "../peer/supervise.ts";
 import { addInboxItem } from "../records/inbox.ts";
@@ -85,8 +85,8 @@ function claimTurn(): Claim | null {
 
 /**
  * Close the turn record; a successful turn consumed the pending text, a failed one, or one that stopped on a
- * rate/usage limit, leaves it for the next pass. A turn omp could not start for its auth broker is no turn: it is not
- * counted, and its wake waits for the broker.
+ * rate/usage limit or a broken login, leaves it for the next pass. A turn omp could not start for its auth broker is
+ * no turn: it is not counted, and its wake waits for the broker.
  */
 function finishTurn(end: TurnEnd): void {
     withLock(leadLock(), () => {
@@ -100,7 +100,7 @@ function finishTurn(end: TurnEnd): void {
             pid: null,
             ompPid: null,
         } satisfies LeadState);
-        if (end.code === 0 && end.limit === null) rmSync(paths.leadPending(), { force: true });
+        if (end.code === 0 && end.limit === null && end.auth === null) rmSync(paths.leadPending(), { force: true });
     });
 }
 
@@ -108,13 +108,27 @@ function finishTurn(end: TurnEnd): void {
 const LEAD_NOTICE = "(lead)";
 
 /**
- * The lead's turns wait for `pause` to end: the first time for this limit, post one inbox item about it (it reaches the
- * lead with the backlog when the pause ends) and return the one line to log; null when that was done already.
+ * The lead's turns wait for `pause` to end: the first time for this limit or login outage, post one inbox item about it
+ * (it reaches the lead with the backlog when the pause ends) and return the one line to log; null when that was done
+ * already.
  */
 function noticeLeadPause(pause: LimitPause): string | null {
     if (!claimNotice(pause, LEAD_NOTICE)) return null;
-    const local = new Date(pause.until).toLocaleString("en-GB", { timeZoneName: "short" });
     const model = pause.model ?? "its default model";
+    if (pause.auth !== undefined) {
+        const body = [
+            `${pause.harness} on ${model} could not sign in at ${pause.at}: ${pause.error}`,
+            `Fix: ${pause.auth.fix}.`,
+            `This machine's lead runs no headless turn meanwhile: one turn tries again every ${AUTH_PROBE_MS / 60_000} minutes, and the first that gets through resumes the lead. Wake items stay queued and arrive together in that turn.`,
+            "",
+            "```text",
+            pause.error,
+            "```",
+        ].join("\n");
+        const path = addInboxItem(machineName(), `lead paused: ${pause.harness} sign-in failed`, body);
+        return `lead turns paused on a broken login (${pause.harness} ${model}): ${pause.auth.fix}; one turn tries again every ${AUTH_PROBE_MS / 60_000} min; wake items stay queued; notice ${path}`;
+    }
+    const local = new Date(pause.until).toLocaleString("en-GB", { timeZoneName: "short" });
     const body = [
         `${pause.harness} on ${model} hit a rate/usage limit at ${pause.at} that resets at ${local} (${pause.until}).`,
         "This machine's lead runs no headless turn until then; wake items stay queued and arrive together in one turn after it.",
@@ -129,14 +143,15 @@ function noticeLeadPause(pause: LimitPause): string | null {
 
 /**
  * One headless turn when one is due; returns the log line for it, or null when the pass had nothing to do. While the
- * lead's model is paused on a rate/usage limit (src/jobs/limit-pause.ts) no turn is claimed, so its wake items stay.
+ * lead's model is paused on a rate/usage limit or a broken login (src/jobs/limit-pause.ts) no turn is claimed, so its
+ * wake items stay.
  */
 async function headlessPass(): Promise<string | null> {
     const paused = activePause("omp", leadModel(), now());
     if (paused !== null) return noticeLeadPause(paused);
     const claim = claimTurn();
     if (claim === null) return null;
-    let end: TurnEnd = { code: 1, broker: null, limit: null };
+    let end: TurnEnd = { code: 1, broker: null, limit: null, auth: null };
     try {
         end = await runTurn(claim);
     } finally {
@@ -144,6 +159,10 @@ async function headlessPass(): Promise<string | null> {
     }
     if (end.broker !== null)
         return `lead turn ${claim.turn} not run: ${brokerText(end.broker)}; its wake stays in ${paths.leadPending()}`;
+    if (end.auth !== null) {
+        const notice = noticeLeadPause(end.auth);
+        return `lead turn ${claim.turn} failed to sign in; ${notice ?? `lead turns stay paused on it until ${end.auth.until}`}; its wake stays in ${paths.leadPending()}`;
+    }
     if (end.limit?.pause) {
         const notice = noticeLeadPause(end.limit.pause);
         return `lead turn ${claim.turn} hit a rate/usage limit; ${notice ?? `lead turns paused until ${end.limit.pause.until}`}; its wake stays in ${paths.leadPending()}`;

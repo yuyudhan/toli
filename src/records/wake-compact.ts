@@ -187,7 +187,11 @@ function parse(item: WakeItem, names: string[]): Parsed {
         title,
         lead: leadParagraph(item.body),
         peer: OTHER_MACHINE_VIA.test(item.body),
-        needsYou: kindNeedsYou(item, title) ?? needsYou(title, item.body, names, item.kind === "job"),
+        // A job result recorded `failed: auth` (src/jobs/jobs.ts finishJob) always needs the user, who alone can sign
+        // in again; a repeat of the same outage is recorded quiet and never reaches a wake.
+        needsYou:
+            ((item.kind === "job" || FORWARDED_JOB.test(title)) && /^- status: failed: auth$/m.test(item.body)) ||
+            (kindNeedsYou(item, title) ?? needsYou(title, item.body, names, item.kind === "job")),
     };
 }
 
@@ -208,7 +212,7 @@ function itemText(parsed: Parsed): string {
     if (MESSAGE.test(parsed.title)) return `${parsed.source} message: ${summary(parsed, messageWords(parsed))}`;
     const job = FORWARDED_JOB.exec(parsed.title);
     if (job !== null) {
-        const status = /^- status: (\S+)$/m.exec(parsed.item.body)?.[1];
+        const status = /^- status: (.+)$/m.exec(parsed.item.body)?.[1];
         const kind = `job ${job[1]}${status === undefined ? "" : ` (${status})`}`;
         return `${parsed.source} ${kind}: ${summary(parsed, parsed.lead)}`;
     }

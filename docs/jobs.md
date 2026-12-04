@@ -157,6 +157,18 @@ the job runs once to catch up and carries on as usual; a run on the model that g
 `bin/toli job run <name>` always runs. The run that hit the limit still posts its failed result, and a limit that
 names no reset pauses nothing: the next due run tries again.
 
+## A broken login
+
+A run whose output says its sign-in failed is recorded `failed: auth`, whatever its exit code: omp's `No API key
+found for <provider>`, a provider's `authentication_error` or `401 Unauthorized`, or a tool's `sign-in expired`,
+`token has expired`, `not logged in` or `signed out`, in a failed run's output tail or the first lines of a clean
+run's final message (or a `job finish` result). The result opens with the failing line and a `- fix:` header line
+with the command that fixes it (`run tracker login`, `/login` in omp, or the provider key to set), and the wake marks
+it `[needs you]`. One outage raises one result: while the job's previous run failed on a login too, the next is
+recorded quiet (in `job results`, never a wake and never forwarded). The first run that gets past it clears that,
+so the next outage is raised again. A jawan run whose output says the same is recorded `failed`, its outcome naming
+the line and the fix.
+
 ## Auth broker down
 
 A headless run whose omp stops at startup because its auth broker is unreachable (`Auth broker at <host:port>

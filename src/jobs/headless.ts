@@ -10,6 +10,7 @@ import { runCombined } from "../core/run-combined.ts";
 import { NO_USER_TMUX } from "../core/tmux-env.ts";
 import { now, ToliError, warn } from "../core/util.ts";
 import { registerRun, removeRun, stallMinutes } from "../fleet/resources.ts";
+import { authFailure } from "../harness/auth-output.ts";
 import { brokerText, noteOmpRun } from "../harness/broker.ts";
 import { choiceText } from "../harness/models.ts";
 import { headlessOmpArgs } from "../harness/omp-args.ts";
@@ -157,12 +158,18 @@ export async function runHeadless(job: JobConfig, begun: BegunRun): Promise<stri
     // An agent that exited 0 without `job finish` still printed its final message: that is the result (T4714).
     const derived =
         stillRunning && !timedOut && !stalled && result.code === 0 ? deriveResult(job.prompt, result.stdout) : null;
+    // A run that stopped on a broken login says so in its output's tail, or its final message opens with it.
+    const auth =
+        stillRunning && !timedOut && !stalled
+            ? authFailure(result.code === 0 ? result.stdout : result.output, result.code)
+            : null;
     const failed =
         timedOut ||
         stalled ||
         result.code !== 0 ||
+        auth !== null ||
         derived?.status === "unfinished" ||
-        (!stillRunning && loadJobState()[name]?.lastStatus === "failed");
+        (!stillRunning && loadJobState()[name]?.lastStatus?.startsWith("failed") === true);
     // A failed or unfinished run's session stays for the resume command omp printed; `bin/toli prune` removes it later.
     const session = failed ? sessionFile(sessionDir) : null;
     if (session === null) rmSync(sessionDir, { recursive: true, force: true });
@@ -178,10 +185,12 @@ export async function runHeadless(job: JobConfig, begun: BegunRun): Promise<stri
     const capture = ["```text", result.output.trimEnd(), "```"];
     if (derived !== null) {
         const message = result.stdout.trim();
+        const status = auth === null ? derived.status : "failed: auth";
+        const why = auth === null ? derived.why : "it opens with a sign-in failure";
         const note =
             message === ""
                 ? "omp exited 0 without calling `bin/toli job finish` and printed no final message: result unfinished."
-                : `omp exited 0 without calling \`bin/toli job finish\`; toli recorded its final message above as the result, ${derived.status}: ${derived.why}.`;
+                : `omp exited 0 without calling \`bin/toli job finish\`; toli recorded its final message above as the result, ${status}: ${why}.`;
         const body = [
             ...(message === "" ? [] : [message, ""]),
             note,
@@ -191,13 +200,13 @@ export async function runHeadless(job: JobConfig, begun: BegunRun): Promise<stri
             ...capture,
             ...resume,
         ].join("\n");
-        const path = finishJob(name, begun.runId, body, derived.status);
-        return `job ${name} ${begun.runId}: ${ran}, exit 0 without job finish, result ${derived.status} from its final message, ${path}`;
+        const path = finishJob(name, begun.runId, body, derived.status, false, auth);
+        return `job ${name} ${begun.runId}: ${ran}, exit 0 without job finish, result ${status} from its final message, ${path}`;
     }
     const lead = timedOut
         ? `Timed out: omp was still running at this job's deadline of ${maxMinutes} min (maxMinutes in config/jobs.json) and was stopped without calling \`bin/toli job finish\`; captured output follows.`
         : `omp exited ${result.code} without calling \`bin/toli job finish\`; captured output follows.`;
     const body = [lead, `Model: ${ran}.`, "", ...capture, ...resume].join("\n");
-    const path = finishJob(name, begun.runId, body, timedOut ? "timed-out" : "failed");
-    return `job ${name} ${begun.runId}: ${ran}, ${timedOut ? "timed out" : `exit ${result.code}`}, result ${path}`;
+    const path = finishJob(name, begun.runId, body, timedOut ? "timed-out" : "failed", false, auth);
+    return `job ${name} ${begun.runId}: ${ran}, ${timedOut ? "timed out" : `exit ${result.code}`}${auth === null ? "" : " on a broken login"}, result ${path}`;
 }

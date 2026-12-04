@@ -8,12 +8,13 @@ import { paths } from "../core/paths.ts";
 import { addressName } from "../core/persona.ts";
 import { NO_USER_TMUX } from "../core/tmux-env.ts";
 import { now, withLock, writeJsonAtomic } from "../core/util.ts";
+import { authFailure } from "../harness/auth-output.ts";
 import { type BrokerOutage, noteOmpRun } from "../harness/broker.ts";
 import { leadGuidance, userWordRule } from "../harness/guidance.ts";
 import { harnessConfig } from "../harness/harness.ts";
 import { resolveModel } from "../harness/models.ts";
 import { headlessOmpFlags } from "../harness/omp-args.ts";
-import { type LimitHit, noteLimit } from "../jobs/limit-pause.ts";
+import { type LimitHit, type LimitPause, noteAuth, noteLimit } from "../jobs/limit-pause.ts";
 import type { LeadDispatch } from "./dispatch.ts";
 import { currentFull, currentStop, fullText, LEAD_TURN_ENV, STOP_RULE, stopText } from "./full.ts";
 import { type LeadState, leadLock, readLeadState } from "./lead-state.ts";
@@ -156,10 +157,11 @@ async function runOmp(claim: Claim, resume: string | null): Promise<{ code: numb
 }
 
 /**
- * How a turn ended: omp's exit code, the broker outage when omp stopped at startup on its auth broker, and the
- * rate/usage limit it stopped on (with the pause on the lead's model a far reset records).
+ * How a turn ended: omp's exit code, the broker outage when omp stopped at startup on its auth broker, the rate/usage
+ * limit it stopped on (with the pause on the lead's model a far reset records), and the pause a broken login (`No API
+ * key`, an expired sign-in) records on the lead's model.
  */
-export type TurnEnd = { code: number; broker: BrokerOutage | null; limit: LimitHit | null };
+export type TurnEnd = { code: number; broker: BrokerOutage | null; limit: LimitHit | null; auth: LimitPause | null };
 
 /**
  * Run the claimed turn. A conversation omp cannot resume because the model it is pinned to is gone
@@ -184,5 +186,8 @@ export async function runTurn(claim: Claim): Promise<TurnEnd> {
 
 function ended(run: { code: number; output: string }): TurnEnd {
     const broker = noteOmpRun(run.output, run.code);
-    return { code: run.code, broker, limit: broker === null ? noteLimit(leadModel(), run, LEAD_PAUSE_MIN_MS) : null };
+    if (broker !== null) return { code: run.code, broker, limit: null, auth: null };
+    const failure = run.code === 0 ? null : authFailure(run.output, run.code);
+    if (failure !== null) return { code: run.code, broker, limit: null, auth: noteAuth(leadModel(), failure) };
+    return { code: run.code, broker, limit: noteLimit(leadModel(), run, LEAD_PAUSE_MIN_MS), auth: null };
 }

@@ -21,6 +21,7 @@ import { paths } from "../core/paths.ts";
 import { now, warn } from "../core/util.ts";
 import { capacityFor, DEFAULT_STALL_MINUTES, registerRun, removeRun } from "../fleet/resources.ts";
 import { stopOrphanedGates } from "../forge/gate-owner.ts";
+import { authFailure } from "../harness/auth-output.ts";
 import { harnessConfig } from "../harness/harness.ts";
 import { hitLimit, limitReset, parseUsage } from "../harness/limit-output.ts";
 import { modelCatalog } from "../harness/model-catalog.ts";
@@ -35,7 +36,14 @@ import { autoResume } from "./continue.ts";
 import { LIMIT_STOP, signalDeathText } from "./death.ts";
 import { ensureNodePreloadStub, jawanEnv, machineFakeVideoFile } from "./env.ts";
 import { startQueued } from "./launch.ts";
-import { deadlineSection, hasReport, onlyHarnessErrors, usedTimeLimit, withoutMcpConnectWarnings } from "./limits.ts";
+import {
+    answerLines,
+    deadlineSection,
+    hasReport,
+    onlyHarnessErrors,
+    usedTimeLimit,
+    withoutMcpConnectWarnings,
+} from "./limits.ts";
 import {
     modelApiHost,
     NETWORK_REASON,
@@ -287,6 +295,11 @@ export async function superviseRun(id: string): Promise<void> {
             result.error === null && !timedOut && !last.stalled && signalled === null
                 ? networkFault(last.output, result.code)
                 : null;
+        // A harness or tool whose login is broken: its output tail says so, or a clean exit's answer opens with it.
+        const auth =
+            result.error === null && !timedOut && !last.stalled && signalled === null
+                ? authFailure(result.code === 0 ? answerLines(output).join("\n") : last.output, result.code)
+                : null;
         let finished = updateRun(id, (run) => {
             const exit = run.status === "killed" ? killedExit(result) : result;
             run.exitCode = exit.code;
@@ -313,10 +326,13 @@ export async function superviseRun(id: string): Promise<void> {
             // harness errors (a 429, an API error) did not, whatever its exit code.
             const errorOnly = onlyHarnessErrors(output);
             run.status =
-                (result.code === 0 && !timedOut && !errorOnly) || (last.stalled && reported) ? "done" : "failed";
+                ((result.code === 0 && !timedOut && !errorOnly) || (last.stalled && reported)) && auth === null
+                    ? "done"
+                    : "failed";
             if (result.error !== null) run.error = result.error;
             else if (timedOut) run.error = `timed out after ${(run.maxMinutes ?? 0) + KILL_GRACE_MINUTES} minutes`;
             else if (signalled !== null) run.error = signalled;
+            else if (auth !== null) run.error = `auth: ${auth.line}; fix: ${auth.fix}`;
             else if (run.status === "failed" && hitLimit(last.output, result.code)) run.error = LIMIT_STOP;
             else if (run.status === "failed" && fault !== null) run.error = networkFaultError(fault);
             else if (errorOnly) run.error = "the harness printed only errors, no report";
