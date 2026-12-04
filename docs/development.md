@@ -43,8 +43,11 @@ bin/toli commit app -m "Merge feature" --merge feature --resolved -- allow.txt  
    `<commit>:<file>:<rule>:<line>` entry when that commit holds exactly the found lines, a `<file>:<rule>:<line>`
    entry at that line when the file held exactly them in a commit (reachable from the parent or the merged commit)
    whose `.gitleaksignore` gained the entry as a whole line; another secret at an ignored place is refused, so a merge
-   bringing an ignored sample key lands); changes a file that holds a whole merge conflict (a start, separator and end
-   marker of one length, in that order, as git writes them; see conflict markers below); stages a `Cargo.lock` or
+   bringing an ignored sample key lands; on a merge, a finding a parent reachable from a remote-tracking ref, as last
+   fetched, holds at the same path as the same lines is already on the remote and not refused, while one only an
+   unpublished branch or the conflict resolution brings is); changes a file that holds a whole merge conflict (a
+   start, separator and end marker of one length, in that order, as git writes them; see conflict markers below);
+   stages a `Cargo.lock` or
    `bun.lock` that does not parse (merge markers, a TOML or JSONC error, a `[[package]]` the parser dropped; for a
    `Cargo.lock` also `cargo metadata --locked`, run in a copy of the staged tree, so the crates a merge adds count);
    or exactly undoes a hunk of one of the last 20 commits that touched

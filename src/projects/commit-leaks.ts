@@ -25,6 +25,37 @@ function holds(attempt: Attempt, commit: string, file: string, line: number, fou
     return known.length === found.length && known.every((text, at) => text === found[at]);
 }
 
+/** Whether `commit` is reachable from a remote-tracking ref, as last fetched: already on a remote. */
+function published(attempt: Attempt, commit: string): boolean {
+    const refs = attempt.git([
+        "for-each-ref",
+        "--count=1",
+        "--format=%(refname)",
+        "--contains",
+        commit,
+        "refs/remotes",
+    ]);
+    return refs.code === 0 && refs.stdout.trim() !== "";
+}
+
+/**
+ * Whether `found` (a finding's lines in the staged set) is in `file` at one of `parents` that is `published`, as a run
+ * of whole lines anywhere in it: on a merge commit gitleaks diffs the staged set against the first parent only, so it
+ * reports what the other parents brought as if the merge added it. A secret a published parent holds verbatim at the
+ * same path is on the remote already, and refusing the merge protects nothing. One only the resolution writes, or one
+ * only an unpublished branch holds (committed past this scan, never reviewed), still refuses.
+ */
+function inherited(attempt: Attempt, parents: string[], file: string, found: string[]): boolean {
+    return parents.some((parent) => {
+        const known = blobLines(attempt, `${parent}:${file}`);
+        if (known === null) return false;
+        let holding = false;
+        for (let at = 0; !holding && at + found.length <= known.length; at++)
+            holding = found.every((text, offset) => known[at + offset] === text);
+        return holding && published(attempt, parent);
+    });
+}
+
 /** The entries of a `.gitleaksignore`'s lines: trimmed, without blanks and `#` comments. */
 function ignoreEntries(lines: string[]): string[] {
     return lines.map((line) => line.trim()).filter((line) => line !== "" && !line.startsWith("#"));
@@ -63,11 +94,13 @@ function addingCommits(attempt: Attempt, roots: string[], entry: string): string
  * staged scan. A `<commit>:<file>:<rule>:<line>` entry covers the leak when that commit holds exactly the leak's lines
  * there (wherever they start now). A `<file>:<rule>:<line>` entry covers it at that very line when the file held
  * exactly the leak's lines in a commit reachable from `roots` (the parent, and a merged commit) that added the entry;
- * with no such commit, nothing was reviewed.
+ * with no such commit, nothing was reviewed. On a merge (more than one root), a leak a published parent already holds
+ * at the same path (`inherited`) is not one the commit adds.
  */
 function fingerprinted(attempt: Attempt, leak: Leak, ignore: string[], roots: string[]): boolean {
     const found = blobLines(attempt, `:${leak.File}`)?.slice(leak.StartLine - 1, leak.EndLine) ?? [];
     if (found.length !== leak.EndLine - leak.StartLine + 1) return false;
+    if (roots.length > 1 && inherited(attempt, roots, leak.File, found)) return true;
     return ignore.some((entry) => {
         const [, commit, keyedFile, keyedRule, keyedLine] = COMMIT_FINGERPRINT.exec(entry) ?? [];
         if (commit !== undefined)
