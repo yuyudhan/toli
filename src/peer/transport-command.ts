@@ -7,6 +7,7 @@ import { out, printJson, ToliError } from "../core/util.ts";
 import { parseResources } from "../fleet/fleet-probe.ts";
 import { queueText, slotText } from "../fleet/queue.ts";
 import type { Resources } from "../fleet/resources.ts";
+import { statusTasksText } from "../fleet/status-tasks.ts";
 import { QUICK_MS, type Stat } from "./client.ts";
 import { askStatus, delegationHook, type Flush, flushAll, flushPeer, type OnDelivered } from "./deliver.ts";
 import { type PeerPull, pullPeers } from "./pull-peers.ts";
@@ -89,7 +90,8 @@ export function statsCommand(argv: string[]): void {
 
 /**
  * `peer ask <peer> status [--json]`: that machine's `resources --json`, over HTTPS (its `status` permission). The text
- * names its jawans (spawn runs and native subagents) against its slots, as `fleet queues` does.
+ * names its jawans (spawn runs and native subagents) against its slots, as `fleet queues` does, then its open tasks
+ * with their titles (src/fleet/status-tasks.ts).
  */
 export async function askCommand(argv: string[]): Promise<void> {
     const args = new Args(argv, { booleans: ["json"] });
@@ -116,6 +118,7 @@ export async function askCommand(argv: string[]): Promise<void> {
             `load ${status.load1} on ${status.cpus} cpus, ${status.memAvailableMB} MB memory free, ${status.diskFreeGB} GB disk free`,
             `runs ${status.activeRuns} of ${status.maxRuns}${status.activeJobs === undefined ? "" : `, jobs ${status.activeJobs}`}${queue === null ? "" : `, ${slotText(queue, status.maxRuns)}, ${queueText(queue)}`}`,
             ...(status.reasons.length > 0 ? [`why not: ${status.reasons.join("; ")}`] : []),
+            ...statusTasksText(status.tasks),
         ].join("\n"),
     );
 }

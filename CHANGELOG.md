@@ -29,6 +29,13 @@ one. See docs/releasing.md.
   each of its own non-loopback addresses and, on macOS, asks the application firewall about the Bun it runs: an
   address that refuses, or a firewall blocking bun or all incoming connections, is a `peer-inbound` warning
   (`inbound unreachable, probably a firewall`) with the macOS or Linux fix (docs/peers.md "The listener").
+- A peer that cannot be reached now says why in words (T5042). `peer add`, `peer ping` and `peer list` turn errors
+  such as `socket disconnected before secure TLS connection` or `unknown certificate verification error` into a cause
+  (an older toli there, a changed certificate or fingerprint, a host asleep or off the VPN, a blocked port, or a pin
+  that needs pairing again) and the next step; `--verbose` adds the raw error. `peer list` shows each active peer as
+  `reachable`, `degraded`, `unreachable` or `unknown`, with when it was last seen, instead of only `active`, and
+  `peer ask <peer> status` names the peer's open tasks with their titles (at most 10, secrets masked) (docs/peers.md
+  "Plain causes").
 
 ## v0.8.0 - 2026-12-03
 

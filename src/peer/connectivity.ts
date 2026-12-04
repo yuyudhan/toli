@@ -297,7 +297,8 @@ function whyText(link: PeerLink): string {
     return `: ${diagnosis(link.lastError.kind)}${link.seenBy === undefined ? "" : `; ${link.seenBy.machine} saw it up ${agoText(link.seenBy.at)}`}`;
 }
 
-function agoText(iso: string | null, at: Date = now()): string {
+/** `12 s ago`, `3 min ago`, or `never` for no time at all. */
+export function agoText(iso: string | null, at: Date = now()): string {
     if (iso === null) return "never";
     const ms = at.getTime() - Date.parse(iso);
     return ms < 60_000 ? `${Math.max(0, Math.round(ms / 1000))} s ago` : `${waited(ms)} ago`;

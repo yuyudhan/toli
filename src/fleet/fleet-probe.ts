@@ -27,6 +27,7 @@ import { parsePlacement } from "./placement.ts";
 import type { Queue } from "./queue.ts";
 import type { Rail } from "./rail.ts";
 import { type FleetEntry, localResources, type Resources } from "./resources.ts";
+import { parseStatusTasks } from "./status-tasks.ts";
 
 /** state/fleet-seen.json: per machine, the last `resources` snapshot a probe got from it. */
 type Seen = Record<string, Resources>;
@@ -214,6 +215,7 @@ export function parseResources(text: string): Resources {
         };
     }
     const verifyOnly = fields.get("verifyOnly") === undefined ? undefined : strings("verifyOnly");
+    const tasks = parseStatusTasks(fields.get("tasks"));
     return {
         machine: str("machine"),
         platform: str("platform"),
@@ -233,6 +235,7 @@ export function parseResources(text: string): Resources {
         at: str("at"),
         queue,
         ...(verifyOnly === undefined ? {} : { verifyOnly }),
+        ...(tasks === undefined ? {} : { tasks }),
     };
 }
 

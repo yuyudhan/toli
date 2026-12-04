@@ -105,9 +105,8 @@ export function subagentJawans(
     return agents.size;
 }
 
-/** This machine's queue, from its own backlog and jawan run records. */
-export function localQueue(): Queue {
-    const tasks = loadBacklog().tasks;
+/** This machine's queue, from its own backlog (`tasks`, read here when not given) and jawan run records. */
+export function localQueue(tasks: Task[] = loadBacklog().tasks): Queue {
     const count = (status: string): number => tasks.filter((task) => task.status === status).length;
     const runs = listRuns();
     const waiting = waitingTasks(tasks, runs);

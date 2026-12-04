@@ -15,6 +15,7 @@ import { loadMachine } from "../core/config.ts";
 import { codeRoot, paths } from "../core/paths.ts";
 import { isJsonObject, now, out, printJson, readJson } from "../core/util.ts";
 import type { Pullers } from "../jobs/pull.ts";
+import { causeText, plainCause } from "./cause.ts";
 import { controlEnvelope, postPeer, Unreachable } from "./client.ts";
 import {
     type Attempt,
@@ -134,16 +135,28 @@ export async function heartbeatRound(only: readonly string[] = []): Promise<stri
     return recordRound(machine, results, pullers, now(), only.length > 0);
 }
 
-/** `peer ping [<peer>...] [--json]`: a heartbeat round now (all peers, or the named ones), then the table. */
+/**
+ * `peer ping [<peer>...] [--json] [--verbose]`: a heartbeat round now (all peers, or the named ones), then the table,
+ * then for each peer this round could not reach the plain cause and the next step (src/peer/cause.ts); `--verbose`
+ * adds each one's raw error.
+ */
 export async function pingCommand(argv: string[]): Promise<void> {
-    const args = new Args(argv, { booleans: ["json"] });
+    const args = new Args(argv, { booleans: ["json", "verbose"] });
     const only = args.positional;
     for (const name of only) requirePeer(name);
     const changes = await heartbeatRound(only);
+    const table = readConnectivity();
     if (args.bool("json")) {
-        printJson(readConnectivity());
+        printJson(table);
         return;
     }
     for (const change of changes) out(`changed: ${change}`);
-    for (const line of connectivityText(readConnectivity())) out(line);
+    for (const line of connectivityText(table)) out(line);
+    const verbose = args.bool("verbose");
+    for (const [name, link] of Object.entries(table.peers)) {
+        if (link.status === "up" || link.lastError === null || (only.length > 0 && !only.includes(name))) continue;
+        const cause = plainCause(link.lastError.detail, name);
+        if (cause !== null) out(`${name}: ${causeText(cause, link.lastError.detail, verbose, "  ")}`);
+        else if (verbose) out(`${name}: raw: ${link.lastError.detail}`);
+    }
 }

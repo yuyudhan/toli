@@ -14,6 +14,7 @@ import { measureDisk, measureLoad, measureMemory } from "./measure.ts";
 import type { OutsideBuild } from "./outside-builds.ts";
 import { availabilityLine } from "./pick.ts";
 import { localQueue, type Queue, subagentJawans } from "./queue.ts";
+import { type StatusTasks, statusTasks } from "./status-tasks.ts";
 
 /** The machine's load thresholds (capacityFor); every other CapacityConfig key has a reader of its own. */
 export type Capacity = Required<
@@ -95,6 +96,8 @@ export type Resources = {
     /** The work queue that ranks machines; null from a machine on a toli older than queue ranking. */
     queue: Queue | null;
     verifyOnly?: string[];
+    /** Its open tasks with their titles, bounded and masked (src/fleet/status-tasks.ts); absent from an older toli. */
+    tasks?: StatusTasks;
 };
 
 /** A unit of work counted as load on this machine: `state/runs/<runId>.json`; `job` names a scheduled job's run. */
@@ -236,7 +239,8 @@ export function localResources(): Resources {
     const memory = measureMemory();
     const disk = measureDisk(paths.root());
     const outside = buildsOutsideSlots();
-    const queue = localQueue();
+    const tasks = loadBacklog().tasks;
+    const queue = localQueue(tasks);
     const active = countActiveRuns();
     const snapshot: Omit<Measured, "subagents"> = {
         cpus: cpuCount,
@@ -269,6 +273,7 @@ export function localResources(): Resources {
         models: modelTotalsToday(),
         queue,
         verifyOnly: projects.filter((project) => project.role === "verify-only").map((project) => project.name),
+        tasks: statusTasks(tasks),
     };
 }
 

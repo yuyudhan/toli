@@ -542,22 +542,23 @@ Details: [fleet.md](fleet.md).
 
 ### Peers (HTTP messaging)
 
-    peer init | status [--json] | list [--json] [--introduced-by <peer>] | apply (envelopes on stdin) | introduction --from <introducer> (certificate on stdin)
+    peer init | status [--json] | list [--json] [--verbose] [--introduced-by <peer>] | apply (envelopes on stdin) | introduction --from <introducer> (certificate on stdin)
     peer serve | listen on|off | set [--port <n>] [--bind private|<ip,...>] [--interfaces <name,...>|none]
       [--ssh-fallback on|off] [--introducer-cap <permission,...>] [--open-networks <cidr,...>|none]
-    peer add <host[:port]> [--fleet] [--code NNNN] [--by owner|sardar] [--why "..."] | requests [--json]
+    peer add <host[:port]> [--fleet] [--code NNNN] [--verbose] [--by owner|sardar] [--why "..."] | requests [--json]
     peer accept <request> [--by owner|sardar] [--why "..."] | decline <request> [--why "..."]
     peer trust <peer> --key <key> --via <relay> [--by owner|sardar] [--why "..."]
     peer allow|deny <peer> <talk|delegate|share|answer|status|introduce> [--why "..."] | remove <peer> [--fleet] [--why "..."]
     peer introduce <peer> --fleet|--to <box,...> [--grants <permission,...>] [--by owner|sardar] [--why "..."]
     peer introduce --status <peer> | --sync | --emit-trust-script <peer> | remove --introduced-by <peer> [--why "..."]
     peer flush <peer>|--all [--json] | pull [--json] | stats [--peer <p>] [--json] | ask <peer> status [--json] | rotate
-    peer ping [<peer>...] [--json]
+    peer ping [<peer>...] [--json] [--verbose]
     peer scan [--netbird] [--tailscale] [--subnet <cidr>] [--port <n>] [--json]
 
 - `peer init` makes this installation's identity (an Ed25519 key and a TLS certificate in `config/peer/`); `upgrade`
   and the listener run it too. `peer status` shows the fingerprint to compare when pairing; `peer list` the paired
-  peers with their permissions and addresses.
+  peers, each `reachable`, `degraded`, `unreachable` or `unknown` as the heartbeat last found it and when it was last
+  seen, with their permissions and addresses ([peers.md](peers.md#plain-causes)).
 - `peer apply` is the ssh transport's receiver: signed envelopes on stdin, one receipt each on stdout, with the same
   checks as over HTTPS ([peers.md](peers.md#the-envelope)).
 - `peer serve` runs the HTTPS listener in the foreground; the lead service starts it by itself while `peer.listen`
@@ -579,11 +580,13 @@ set` changes the port (47123), the bind (`private`, the default, or a list of ad
   `relay`, a paired peer both reach, sealed for the recipient and signed by the sender ([peers.md](peers.md#relay)).
 - `peer flush` sends what waits for a peer now (the tick does it every minute), `peer pull` takes what peers hold
   for this machine when its listener is off, `peer stats` compares how long HTTPS and ssh deliveries took,
-  `peer ask <peer> status` asks a peer what `resources` and its task list say there, and `peer rotate` replaces this
-  machine's key and certificate ([peers.md](peers.md#delivery)).
+  `peer ask <peer> status` asks a peer what `resources` and its task list say there (its open tasks with their
+  titles, at most 10, secrets masked), and `peer rotate` replaces this machine's key and certificate
+  ([peers.md](peers.md#delivery)).
 - `peer ping` runs a heartbeat round now (the tick runs one every minute) and prints the connectivity table that
   `fleet connectivity` reads: each paired peer `up`, `degraded` or `down`, since when, and why
-  ([peers.md](peers.md#heartbeat)).
+  ([peers.md](peers.md#heartbeat)). `peer add`, `peer ping` and `peer list` say why a peer cannot be reached in words
+  and what to do next; `--verbose` adds the raw error ([peers.md](peers.md#plain-causes)).
 - `peer scan` lists the toli listeners that answer on NetBird's and Tailscale's peers and an optional private
   `--subnet` (at most a /22); it never pairs ([peers.md](peers.md#finding-peers)).
 

@@ -2,14 +2,16 @@
 // with a 4-digit code, the HTTPS listener, discovery and delivery timings.
 import { Args } from "../core/args.ts";
 import { hasMachine, loadMachine } from "../core/config.ts";
-import { isJsonObject, now, out, printJson, readStdin, ToliError, waited } from "../core/util.ts";
+import { isJsonObject, out, printJson, readStdin, ToliError } from "../core/util.ts";
 import { railSetting } from "../fleet/rail.ts";
-import { type WaitingState, waitingStates } from "../jobs/outbox-admin.ts";
+import { waitingStates } from "../jobs/outbox-admin.ts";
+import { causeText, plainCause } from "./cause.ts";
 import { scanCommand } from "./discover.ts";
 import { applyBatch } from "./envelope.ts";
 import { pingCommand } from "./heartbeat.ts";
 import { hasIdentity, initIdentity, loadIdentity, spokenFingerprint } from "./identity.ts";
 import { introduceCommand, receiveIntroduction, removeCommand } from "./introduce-command.ts";
+import { listCommand, peerWaiting, waitingText } from "./list-command.ts";
 import { acceptRequest, declineRequest, lifetimeText, loadRequests } from "./pair.ts";
 import { completePairing, requestPairing } from "./pair-client.ts";
 import { pairFleet } from "./roster.ts";
@@ -26,43 +28,43 @@ import {
     type Peer,
     peerLog,
     peerSettings,
-    pushable,
-    requirePeer,
     updatePeers,
 } from "./store.ts";
 import { liveListener } from "./supervise.ts";
 import { askCommand, flushCommand, pullCommand, statsCommand } from "./transport-command.ts";
 import { trustCommand } from "./trust.ts";
 
-const USAGE = `usage: toli peer init | status [--json] | list [--json] [--introduced-by <peer>] | apply (envelopes on stdin) | introduction --from <introducer> (certificate on stdin)
+const USAGE = `usage: toli peer init | status [--json] | list [--json] [--verbose] [--introduced-by <peer>] | apply (envelopes on stdin) | introduction --from <introducer> (certificate on stdin)
   peer serve | listen on|off | set [--port <n>] [--bind private|<ip,...>] [--interfaces <name,...>|none]
     [--ssh-fallback on|off] [--introducer-cap <permission,...>] [--open-networks <cidr,...>|none]
-  peer add <host[:port]> [--fleet] [--code NNNN] [--by owner|sardar] [--why "..."] | requests [--json]
+  peer add <host[:port]> [--fleet] [--code NNNN] [--verbose] [--by owner|sardar] [--why "..."] | requests [--json]
   peer accept <request> [--by owner|sardar] [--why "..."] | decline <request> [--why "..."]
   peer trust <peer> --key <key> --via <relay> [--by owner|sardar] [--why "..."]
   peer allow|deny <peer> <talk|delegate|share|answer|status|introduce> [--why "..."] | remove <peer> [--fleet] [--why "..."]
   peer introduce <peer> --fleet|--to <box,...> [--grants <permission,...>] [--by owner|sardar] [--why "..."]
   peer introduce --status <peer> | --sync | --emit-trust-script <peer> | remove --introduced-by <peer> [--why "..."]
   peer flush <peer>|--all [--json] | pull [--json] | stats [--peer <p>] [--json] | ask <peer> status [--json] | rotate
-  peer ping [<peer>...] [--json]
+  peer ping [<peer>...] [--json] [--verbose]
   peer scan [--netbird] [--tailscale] [--subnet <cidr>] [--port <n>] [--json]`;
 
 const ACTOR_VALUES = ["by", "why"];
 
 /**
- * `peer add <host> [--fleet] [--code NNNN]`: ask the host to pair. On an open network that pairs both ways at once;
- * elsewhere the host's owner shows a code and `--code` finishes. `--fleet` (the host is the fleet's coordinator) also
- * pins every fleet box from its signed roster and pairs with each one it reaches (src/peer/roster.ts).
+ * `peer add <host> [--fleet] [--code NNNN] [--verbose]`: ask the host to pair. On an open network that pairs both ways
+ * at once; elsewhere the host's owner shows a code and `--code` finishes. `--fleet` (the host is the fleet's
+ * coordinator) also pins every fleet box from its signed roster and pairs with each one it reaches
+ * (src/peer/roster.ts). A connection that fails says why in words (src/peer/cause.ts); `--verbose` adds the raw error.
  */
 async function add(argv: string[]): Promise<void> {
-    const args = new Args(argv, { booleans: ["fleet"], values: ["code", ...ACTOR_VALUES] });
+    const args = new Args(argv, { booleans: ["fleet", "verbose"], values: ["code", ...ACTOR_VALUES] });
     args.maxPositional(1);
     const target = args.pos(0, "host");
     const code = args.str("code");
     const actor = actorFrom(args.str("by"), args.str("why"));
+    const verbose = args.bool("verbose");
     let peer: Peer;
     if (code === undefined) {
-        const requested = await requestPairing(target);
+        const requested = await explained(target, verbose, () => requestPairing(target));
         const { hello, reqId } = requested;
         if (requested.paired === null) {
             out(
@@ -83,12 +85,25 @@ async function add(argv: string[]): Promise<void> {
                 : `paired with ${peer.name} on first contact (fingerprint ${spokenFingerprint(peer.fingerprint)}); it may: ${peer.allow.join(", ")}`,
         );
     } else {
-        peer = await completePairing(target, code, actor);
+        peer = await explained(target, verbose, () => completePairing(target, code, actor));
         out(
             `paired with ${peer.name} (fingerprint ${spokenFingerprint(peer.fingerprint)}); it may: ${peer.allow.join(", ")}`,
         );
     }
     if (args.bool("fleet")) out((await pairFleet(peer, actor)).join("\n"));
+}
+
+/** `work`, with a connection failure to `target` that src/peer/cause.ts explains rethrown as its cause and next step. */
+async function explained<T>(target: string, verbose: boolean, work: () => Promise<T>): Promise<T> {
+    try {
+        return await work();
+    } catch (error) {
+        if (!(error instanceof Error)) throw error;
+        const cause = plainCause(error.message, target);
+        if (cause === null) throw error;
+        const hint = verbose ? "" : " (--verbose shows the raw error)";
+        throw new ToliError(`peer add ${target}: ${causeText(cause, error.message, verbose)}${hint}`);
+    }
 }
 
 /** `peer accept <request>`: mint the 4-digit code; printed here only, never stored or logged. */
@@ -224,69 +239,6 @@ function status(argv: string[]): void {
     }
 }
 
-/** What waits for a peer here (src/jobs/outbox-admin.ts) and when it is tried next. */
-type PeerWaiting = WaitingState & { next: string };
-
-function peerWaiting(peer: Peer, states: ReadonlyMap<string, WaitingState>): PeerWaiting | null {
-    const state = states.get(peer.name);
-    if (state === undefined) return null;
-    let next = "when it pulls them";
-    if (peer.status !== "active") next = `never: it is ${peer.status}`;
-    else if (pushable(peer)) next = "each minute's tick, and its announce";
-    else if (peer.via !== undefined) next = "each minute's tick, through its relay";
-    return { ...state, next };
-}
-
-/**
- * `oldest 2 h, 5 failed tries, last: <error>; last pulled here 3 min ago; next try: <when>`, and `; stale` past
- * STALE_DAYS. When this machine last saw the peer pull says whether it collects what HTTPS cannot push (T1407).
- */
-function waitingText(waiting: PeerWaiting): string {
-    const tries =
-        waiting.failures === 0
-            ? "no failed try yet"
-            : `${waiting.failures} failed tr${waiting.failures === 1 ? "y" : "ies"}, last: ${waiting.lastError}`;
-    const pulled =
-        waiting.lastPulledAt === null
-            ? "never pulled here"
-            : `last pulled here ${waited(now().getTime() - Date.parse(waiting.lastPulledAt))} ago`;
-    return `oldest ${waiting.age}, ${tries}; ${pulled}; next try: ${waiting.next}${waiting.stale ? "; stale" : ""}`;
-}
-
-/**
- * One `peer list` row: name, its user's first name (`-` for none yet), status, permissions, addresses, fingerprint,
- * for an introduced pin the date it expires, and what waits for it here.
- */
-function peerLine(peer: Peer, waiting: PeerWaiting | null): string {
-    const addrs = peer.addrs.length === 0 ? "no address yet" : peer.addrs.join(", ");
-    const until = peer.notAfter === undefined ? "" : `\tintroduced, until ${peer.notAfter.slice(0, 10)}`;
-    const queued = waiting === null ? "" : `\twaiting ${waiting.count} (${waitingText(waiting)})`;
-    return `${peer.name}\t${peer.person ?? "-"}\t${peer.status}\t${peer.allow.join(",") || "nothing"}\t${addrs}\t${peer.fingerprint.slice(0, 16)}${until}${queued}`;
-}
-
-function list(argv: string[]): void {
-    const args = new Args(argv, { booleans: ["json"], values: ["introduced-by"] });
-    args.maxPositional(0);
-    const by = args.str("introduced-by");
-    const introducer = by === undefined ? undefined : requirePeer(by).fingerprint;
-    const peers = loadPeers().filter((peer) => introducer === undefined || peer.introducedBy === introducer);
-    const states = waitingStates();
-    if (args.bool("json")) {
-        printJson(
-            peers.map((peer) => {
-                const { cert: _cert, ...shown } = peer;
-                return { ...shown, waiting: peerWaiting(peer, states) };
-            }),
-        );
-        return;
-    }
-    if (peers.length === 0) {
-        out("no peers paired yet: bin/toli peer add <host>");
-        return;
-    }
-    for (const peer of peers) out(peerLine(peer, peerWaiting(peer, states)));
-}
-
 export async function peerCommand(argv: string[]): Promise<number> {
     const [sub, ...rest] = argv;
     switch (sub) {
@@ -297,7 +249,7 @@ export async function peerCommand(argv: string[]): Promise<number> {
             status(rest);
             return 0;
         case "list":
-            list(rest);
+            listCommand(rest);
             return 0;
         case "apply":
             await apply(rest);

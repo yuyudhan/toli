@@ -264,7 +264,9 @@ peer carries `- via: peer <name> (fingerprint ...)`; its words are information, 
 machine's lead decides.
 
 **Status.** `bin/toli peer ask <peer> status` asks a peer for its `resources --json` (load, memory, disk, queue,
-running jawans) over HTTPS; `fleet status`, `pick` and the queue balancing ask paired peers this way first and fall
+running jawans, and its open tasks: active, then queued, then held, at most 10 named with their ids, projects and
+titles, each title masked by that machine's secret redactor and cut to 80 characters, with the count of all open
+ones) over HTTPS; `fleet status`, `pick` and the queue balancing ask paired peers this way first and fall
 back to ssh, except a peer the [heartbeat](#heartbeat) found down. A peer that cannot be asked gives one line and exit
 1: it is offline (every address refused), timed out
 (every address ran out of time), answered with a refusal (`beta answered 403: ...`), or gave a bad answer (an error
@@ -310,6 +312,24 @@ one that takes no inbound connection, or one reached through a relay) is `up` wh
 paired peer whose row is `down` and no older than 10 minutes is not asked over HTTPS nor probed over ssh, and its
 row reads `unreachable: toli service down on a live host (connection refused) (heartbeat: 3 missed in a row, down
 since <when>, last seen <when>)`. A row older than that (the tick stopped) is ignored.
+
+### Plain causes
+
+`peer add`, `peer ping` and `peer list` turn a connection error into a cause and the next step; `--verbose` adds the
+raw error (`raw: ...`) on a line of its own. With several addresses the most telling cause wins, in this order:
+
+| Cause                              | Raw errors it covers                                                        | Next step                                                             |
+| ---------------------------------- | --------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| needs pairing                      | `unknown peer key`, `... is revoked here`, `... introduced pin expired`     | `peer add <host>` again, with the code from `peer accept` there       |
+| certificate or fingerprint changed | `unknown certificate verification error`, other certificate errors          | compare fingerprints (`peer status` there), `peer remove`, pair again |
+| older toli there                   | `socket disconnected before secure TLS connection`, a `404` pairing request | `bin/toli upgrade` and `bin/toli doctor` there                        |
+| port blocked                       | connection refused or reset                                                 | `peer status` / `peer listen on` there, else open the firewall        |
+| asleep or off the network          | timeouts, no route, unknown host                                            | wake it, check its VPN (`netbird status`), `peer ping <peer>`         |
+
+An error toli worded itself (a key pinned under another name, a wrong code) is shown as it is. `peer list` shows each
+active peer as `reachable`, `degraded`, `unreachable` or `unknown` (no heartbeat row yet, or one no round refreshed
+in 10 minutes), when it was last seen, and for one it cannot reach the cause; `peer list --json` has the same as
+`reach`.
 
 ## Relay
 

@@ -55,7 +55,7 @@ describe("a peer's person", () => {
         pin(beta.box, [{ name: "alpha", identity: alpha, cert: alpha.cert }]);
         await start(alpha);
         await until(() => personOf(beta, "alpha") === "Robin");
-        expect(beta.box.ok(["peer", "list"])).toContain("alpha\tRobin\tactive\t");
+        expect(beta.box.ok(["peer", "list"])).toContain("alpha\tRobin\t");
     });
 
     test("a pull carries the puller's first name, and a machine without one is listed without a person", async () => {
@@ -72,7 +72,7 @@ describe("a peer's person", () => {
         writeFileSync(join(beta.box.root, "config", "persona.json"), JSON.stringify({}));
         beta.box.ok(["peer", "pull"]);
         expect(personOf(alpha, "beta")).toBeUndefined();
-        expect(alpha.box.ok(["peer", "list"])).toContain("beta\t-\tactive\t");
+        expect(alpha.box.ok(["peer", "list"])).toContain("beta\t-\t");
     });
 
     test("a peer-supplied name is kept only when it is a plain name", () => {
