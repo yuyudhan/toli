@@ -813,9 +813,15 @@ Nothing may sit idle silently, away mode (`/afk`) included. Two checks run from 
   recorded at all. A task delegated with `--for` counts as active with the fleet id as its jawan. A native harness
   subagent is stale once its harness reported its end or it died with its lead session; one recorded outside a
   lead session is stale too once it stopped reporting it running or never reported it running (docs/harnesses.md
-  "Jawan slots"). A lapsed report from a live lead session never makes it stale (T1820). The
-  digest's Next block lists stale tasks first, with the run's last report line and any answer recorded since; every
-  tick posts newly stale ones to the inbox once per ended run, so the lead gets a `[toli wake]` naming them. A task
+  "Jawan slots"). A lapsed report from a live lead session never makes it stale (T1820). A subagent recorded outside
+  a lead session whose reporting omp exited without its end died with that session: `fleet check` lists it as `died
+with its lead session (omp pid <pid> is gone, no end reported, no live run)` with a re-dispatch command that names
+  its recorded workspace to keep (it may hold uncommitted work on a detached HEAD). The tick does not restart it
+  (only on an idle machine, as for one that stopped reporting) and never deletes that worktree (T5047). The digest's Next block lists stale tasks first, with the run's last report line and
+  any answer recorded since that the task waits on: its own, a hold whose `--blocks` names it, a hold escalated from
+  one of its delegations, or one its last report line names (never another task's answer merely in the same
+  project); every tick posts newly stale ones to the inbox once per ended run, so the lead gets a `[toli wake]` naming
+  them. A task
   answered less than the grace minutes ago is not stale: its lead dispatches it in the turn that recorded the answer
   (`task
 answer` posts no wake of its own; only an answer forwarded from another machine's lead does). Recording a new jawan

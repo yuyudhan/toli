@@ -53,24 +53,31 @@ export type StaleTask = {
     /**
      * `none`: no jawan recorded; `ended`: its recorded run finished (or its native subagent reported its end); `gone`:
      * its spawn run's record is missing; `session`: its native subagent's lead session (`session`) is no longer
-     * running, so the subagent died with it; `parked`: its native subagent stopped running but the omp that ran it
-     * (`session`) still runs and can revive it, so it is the lead's to wake, never toli's to re-dispatch; `silent`: its
-     * native subagent stopped reporting running, or never did (`evidence` null); `waiting`: deliberately waits on
-     * `waitingOn` (`task wait`), so it needs no re-dispatch.
+     * running, so the subagent died with it; `orphaned`: no lead session was recorded with it, but the omp that
+     * reported it running (`session`) is gone and it reported no end, so it died with that session too (the lead lists
+     * it for a re-dispatch; toli never restarts it on its own); `parked`: its native subagent stopped running but the
+     * omp that ran it (`session`) still runs and can revive it, so it is the lead's to wake, never toli's to
+     * re-dispatch; `silent`: its native subagent stopped reporting running, or never did (`evidence` null); `waiting`:
+     * deliberately waits on `waitingOn` (`task wait`), so it needs no re-dispatch.
      */
-    reason: "none" | "ended" | "gone" | "session" | "parked" | "silent" | "waiting";
-    /** The pid of the lead session a `session` task's subagent died with, or a `parked` one waits in; null otherwise. */
+    reason: "none" | "ended" | "gone" | "session" | "orphaned" | "parked" | "silent" | "waiting";
+    /**
+     * The pid of the lead session a `session` or `orphaned` task's subagent died with, or a `parked` one waits in; null
+     * otherwise.
+     */
     session: number | null;
+    /** The task's recorded workspace (its clone or worktree), which may hold a dead jawan's uncommitted work. */
+    workspace: string | null;
     /** What a `waiting` task waits on; null otherwise. */
     waitingOn: string | null;
     /**
      * When the run ended (`gone`: when the task last changed; `session`: when the agent was recorded; `parked`: when it
-     * stopped running; `silent`: its last report, else when it was recorded); null for `none`.
+     * stopped running; `silent`, `orphaned`: its last report, else when it was recorded); null for `none`.
      */
     endedAt: string | null;
     /** The run's last report line (its outcome inbox item or remote output), when there is one. */
     lastLine: string | null;
-    /** The file that shows the run ended (or a `silent` agent's last report), relative to the toli root. */
+    /** The file that shows the run ended (or a `silent` or `orphaned` agent's last report), relative to the toli root. */
     evidence: string | null;
     answers: StaleAnswer[];
     /** Another task its run worked on, with that task's live run: still listed, as that run's brief may not cover it. */
@@ -132,17 +139,24 @@ export function mentions(text: string | null | undefined, id: string): boolean {
 }
 
 /**
- * Answers recorded after `since` that `task` may be waiting on: its own, its project's, or one naming it. Answers from
- * before `answeredAt` was recorded fall back to the task's last change.
+ * Answers recorded after `since` that `task` may be waiting on: its own, a hold that names it in what it blocks, a
+ * hold escalated from one of its delegations (`task escalate`), or one its run's last report line names. Another
+ * task's answer in the same project is not one of them (T5047: an unrelated answer was listed as the one it waited
+ * on). Answers from before `answeredAt` was recorded fall back to the task's last change.
  */
 function answersSince(task: Task, tasks: Task[], since: string, lastLine: string | null): StaleAnswer[] {
+    const delegations = new Set([
+        ...(task.delegatedTo ?? []),
+        ...(task.slices ?? []),
+        ...Object.keys(task.delegates ?? {}),
+    ]);
     return tasks
         .flatMap((entry) => {
             const at = entry.answeredAt ?? entry.updatedAt;
             const related =
                 entry.id === task.id ||
-                entry.project === task.project ||
                 mentions(entry.blocks, task.id) ||
+                (entry.heldFrom !== undefined && delegations.has(entry.heldFrom)) ||
                 mentions(lastLine, entry.id);
             return entry.answer !== undefined && entry.status !== "held" && at > since && related
                 ? [{ id: entry.id, answer: entry.answer, at }]
@@ -199,6 +213,7 @@ export function staleTasks(tasks: Task[], input: StaleInput): StaleTask[] {
         const base = {
             waitingOn: null,
             session: null,
+            workspace: task.workspace?.path ?? null,
             id: task.id,
             project: task.project,
             title: task.title,
@@ -268,6 +283,14 @@ export function staleTasks(tasks: Task[], input: StaleInput): StaleTask[] {
                         lastLine: null,
                         evidence: null,
                     };
+                else if (agent.state === "orphaned")
+                    end = {
+                        reason: "orphaned",
+                        session: agent.pid,
+                        endedAt: agent.since,
+                        lastLine: null,
+                        evidence: agent.evidence,
+                    };
                 else if (agent.state === "silent")
                     end = { reason: "silent", endedAt: agent.since, lastLine: null, evidence: agent.evidence };
                 else {
@@ -314,6 +337,8 @@ function howEnded(task: StaleTask, at: Date): string {
             return `its run ${task.agent} has no record left (task last changed ${when})`;
         case "session":
             return `its agent ${task.agent} died with its session ${task.session ?? "?"} (dispatched ${when})`;
+        case "orphaned":
+            return `its agent ${task.agent} died with its lead session (omp pid ${task.session ?? "?"} is gone, no end reported, no live run) since ${when}${evidence}`;
         case "parked":
             return `its agent ${task.agent} is parked in its lead session (omp pid ${task.session ?? "?"}) since ${when}${evidence}`;
         case "silent":
@@ -348,7 +373,12 @@ export function redispatchCommand(task: StaleTask): string {
     const brief = briefPath(task.project, task.id) ?? "<file>";
     if (task.reason === "none")
         return `dispatch one and record it (bin/toli task start ${task.id} --agent <id>, or bin/toli spawn --task ${task.id} --brief ${brief}), or hold/drop it`;
-    return `re-dispatch it now (bin/toli spawn --task ${task.id} --brief ${brief}, or bin/toli task start ${task.id} --agent <id>), or hold/drop/done it`;
+    const redispatch = `re-dispatch it now (bin/toli spawn --task ${task.id} --brief ${brief}, or bin/toli task start ${task.id} --agent <id>), or hold/drop/done it`;
+    // A subagent killed with its lead session can leave its worktree on a detached HEAD with uncommitted work: the
+    // re-dispatch picks it up there, and nothing deletes it.
+    if ((task.reason === "session" || task.reason === "orphaned") && task.workspace !== null)
+        return `${redispatch}; keep its workspace ${task.workspace}, which may hold its uncommitted work (git -C ${task.workspace} status first; never delete or reset it)`;
+    return redispatch;
 }
 
 /** The task's brief under data/projects/<p>/briefs (`T<n>.md`, else `T<n>-*.md`), relative to the root; else null. */

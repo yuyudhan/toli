@@ -85,7 +85,9 @@ function limitBackoff(run: JawanRun, runs: JawanRun[]): number {
 function deathOf(task: StaleTask, runs: JawanRun[], at: Date, idleMinutes: number | null): Death | null {
     if (task.reason === "session")
         return { how: `its agent ${task.agent ?? "?"} died with its lead session ${task.session ?? "?"}`, run: null };
-    if (task.reason === "silent" && idleMinutes !== null)
+    // An `orphaned` subagent (its reporting omp gone, no lead session recorded) is the lead's: the fleet check lists it
+    // for a re-dispatch and its worktree stays as it is (T5047); only an idle machine treats it as dead, as before.
+    if ((task.reason === "silent" || task.reason === "orphaned") && idleMinutes !== null)
         return {
             how: `its agent ${task.agent ?? "?"} stopped reporting, and this machine shows no agent activity for ${idleMinutes} min`,
             run: null,

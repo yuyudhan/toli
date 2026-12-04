@@ -173,20 +173,23 @@ export function agentSessionGone(task: Pick<Task, "agent" | "agentSession">): bo
 }
 
 /**
- * A native subagent's state. `session`: the lead session that recorded it is gone. `ended`: it reported its end after
- * it was recorded; `omp` is the omp that reported it while that omp still runs: an omp subagent that stops running
- * (finished its turn, waits on a verify, or failed on its harness) stays parked in that session, which can revive it,
- * so only its omp's exit makes it dead (null then, or for a report naming no omp, T1243). `live`: the lead session
- * that recorded it is alive and it reported no end (T1820: a lapsed report, or none, says nothing about a subagent
- * whose harness cannot be seen reporting it); with no recorded session, it reported running within
- * AGENT_REPORT_TIMEOUT_MS from a running omp, or within `graceMinutes` on its own activity (a report naming no pid),
- * or, with no report since it was recorded, it was recorded less than `graceMinutes` ago.
- * `silent`, with no recorded session: it stopped reporting at `since` (`evidence`: its report), or never reported
- * and was recorded at `since`, the grace minutes ago or more.
+ * A native subagent's state. `session`: the lead session that recorded it is gone. `orphaned`, with no recorded
+ * session: the omp that reported it running (`pid`, its lead session) is gone and it reported no end, so it died with
+ * that session (`since`: its last report, `evidence`: the report). `ended`: it reported its end after it was recorded;
+ * `omp` is the omp that reported it while that omp still runs: an omp subagent that stops running (finished its turn,
+ * waits on a verify, or failed on its harness) stays parked in that session, which can revive it, so only its omp's
+ * exit makes it dead (null then, or for a report naming no omp, T1243). `live`: the lead session that recorded it is
+ * alive and it reported no end (T1820: a lapsed report, or none, says nothing about a subagent whose harness cannot be
+ * seen reporting it); with no recorded session, it reported running within AGENT_REPORT_TIMEOUT_MS from a running
+ * omp, or within `graceMinutes` on its own activity (a report naming no pid), or, with no report since it was
+ * recorded, it was recorded less than `graceMinutes` ago. `silent`, with no recorded session: it stopped reporting at
+ * `since` (`evidence`: its report) from an omp that still runs or on its own activity, or never reported and was
+ * recorded at `since`, the grace minutes ago or more.
  */
 export type AgentState =
     | { state: "live" }
     | { state: "session"; pid: number }
+    | { state: "orphaned"; pid: number; since: string; evidence: string }
     | { state: "ended"; at: string; evidence: string; omp: number | null }
     | { state: "silent"; since: string; evidence: string | null };
 
@@ -242,7 +245,12 @@ export function agentState(task: Task & { agent: string }, at: Date, graceMinute
     if (session !== undefined && session.agent === task.agent) return { state: "live" };
     if (file !== null && report !== null && report.endedAt === undefined) {
         if (freshReport(report, at, graceMinutes)) return { state: "live" };
-        if (Date.parse(report.at) >= Date.parse(recorded)) return { state: "silent", since: report.at, evidence: file };
+        if (Date.parse(report.at) >= Date.parse(recorded)) {
+            // Its omp reported it running and then exited without its end: it died with that lead session.
+            if (report.pid !== undefined && !pidAlive(report.pid))
+                return { state: "orphaned", pid: report.pid, since: report.at, evidence: file };
+            return { state: "silent", since: report.at, evidence: file };
+        }
     }
     if (at.getTime() - Date.parse(recorded) < graceMinutes * 60_000) return { state: "live" };
     return { state: "silent", since: recorded, evidence: null };

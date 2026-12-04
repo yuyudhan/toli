@@ -35,6 +35,8 @@ export function taskLiveness(task: Task, runs: JawanRun[], at: Date): Liveness {
             return verdict(true, `agent ${agent} runs`);
         case "session":
             return verdict(false, `agent ${agent} died with its lead session ${state.pid}`);
+        case "orphaned":
+            return verdict(false, `agent ${agent} died with its lead session ${state.pid} (no end reported)`);
         case "ended":
             return verdict(false, `agent ${agent} ended at ${state.at}`);
         case "silent":

@@ -15,7 +15,7 @@ const DEAD = "j-20260304-080000-bbbb";
 const ORPHANED =
     "the supervisor exited without recording an outcome: no cause found in the journal or the logs; its harness (pid 999999) is gone too";
 
-/** T1 on alpha, worked by run DEAD (recorded with `fields`), and T2's answer recorded after it ended. */
+/** T1 on alpha, worked by run DEAD (recorded with `fields`), and the answer to T2's hold, which blocks T1, recorded after it ended. */
 function deadTask(box: Sandbox, fields: Record<string, unknown>): void {
     box.ok(["task", "add", "alpha", "build the report page"]);
     box.ok(["task", "add", "alpha", "pick the database"]);
@@ -32,6 +32,8 @@ function deadTask(box: Sandbox, fields: Record<string, unknown>): void {
             "pg => postgres",
             "--option",
             "lite => sqlite",
+            "--blocks",
+            "T1's report page",
         ],
         {
             now: START,
@@ -225,6 +227,8 @@ describe("the tick re-dispatches a task whose jawan died, once", () => {
                 "pg => postgres",
                 "--option",
                 "lite => sqlite",
+                "--blocks",
+                "T1's report page",
             ],
             {
                 now: START,

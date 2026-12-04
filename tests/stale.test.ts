@@ -112,6 +112,8 @@ describe("active tasks with no live run", () => {
                 "45 => 45 ms",
                 "--option",
                 "20 => 20 ms",
+                "--blocks",
+                "T1's integration",
             ],
             {
                 now: START,
