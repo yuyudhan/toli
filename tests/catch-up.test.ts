@@ -43,6 +43,18 @@ describe("catch-up scan", () => {
         expect(runs(box)).toHaveLength(1);
     });
 
+    test("the brief forbids signalling any process the jawan did not start (T1476)", () => {
+        const { box, origin } = machine();
+        release(box, origin, "v1.0.0");
+        box.ok(["catch-up", "scan"]);
+        const brief = readFileSync(join(box.root, "data", "projects", "alpha", "briefs", "catch-up-v1.0.0.md"), "utf8");
+        const rule = brief.slice(brief.indexOf("## Processes")).replace(/\s+/g, " ");
+        expect(rule).toContain("Never send signals");
+        expect(rule).toContain("any process you did not start yourself");
+        expect(rule).toContain("poll that pid alone (`ps -p <pid>`)");
+        expect(rule).toContain("signal only the process group of the command you launched, found from its own pid");
+    });
+
     test("a held checkout is skipped and tried again on a later scan", () => {
         const { box, clone, origin } = machine();
         runRecord(box, "j-20261120-080100-bbbb", { cwd: clone, project: "alpha" });

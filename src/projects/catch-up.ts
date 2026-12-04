@@ -199,6 +199,16 @@ function writeBrief(
             "Do nothing else: no other branch, no rebase, reset (but the `undo` line), stash or conflict resolution; a",
             "conflict stays with its owner.",
             "",
+            "## Processes",
+            "",
+            "Never send signals (STOP, CONT, TERM, KILL, ...) to omp, claude, tmux, terminals, the lead, or any process you",
+            "did not start yourself (AGENTS.md rule 2): another jawan's build, check or push is not yours, whatever it",
+            "holds. To wait for your own push, run it in the foreground and let it finish; started in the background,",
+            "note its pid (`$!`) and poll that pid alone (`ps -p <pid>`). To stop your own push or hook, signal only",
+            "the process group of the command you launched, found from its own pid (`ps -o pgid= -p <pid>`, then",
+            "`kill -TERM -- -<pgid>`, and only when that group is not your own shell's). Anything else in the way goes",
+            "in the report.",
+            "",
         ].join("\n"),
     );
     return file;

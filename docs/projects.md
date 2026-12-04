@@ -420,7 +420,9 @@ commits behind main between releases.
   starts one catch-up jawan through the normal `bin/toli spawn` path (queued while every jawan slot is busy; on a
   machine whose `lead.dispatch` is `subagents`, the brief goes to the lead's inbox instead). While that run is live
   no second one starts, whatever new tag appears; each branch is handed to one run per release. A machine marked
-  full starts none until it is not. state/catch-up.json keeps what was handed out.
+  full starts none until it is not. state/catch-up.json keeps what was handed out. The brief's `## Processes` section
+  holds the jawan to rule 2: it signals no process it did not start, waits on its own push by its own pid, and stops
+  its own push or hook only through that command's process group.
 - **One merge run per release.** Whichever source starts it, at most one queued or live run merges a tag on a project
   clone (a run with the project, or one whose `--cwd` is in the clone). A brief merges a tag when a line of it, the
   title included, says merge (merges, merged, merging) and names the tag as a whole release name (`v1.2.3`, never
