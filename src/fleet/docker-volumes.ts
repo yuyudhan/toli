@@ -1,21 +1,22 @@
 // The disk keeper's Docker volume steps (src/fleet/disk.ts). Step 1's unused build caches, named by an exact rule,
 // are cache-volumes.ts; it shares DockerApi and the removal loop (freeVolumes) here. Step 5, under the emergency level only,
-// after every idle build folder and Docker's build cache (step 3) and before any build folder in use: Docker volumes
-// of rebuildable build output that no running container uses: a compose stack's cargo `target/` or `node_modules`
-// cache, rebuilt by its next build. A volume counts as build output only when its name says so (ends in `target`,
-// or holds `cargo` or `node_modules`) or a container mounts it at such a place (`.../target`, `.../node_modules`, a
-// `cargo` folder), and never when its name or any mount point looks like data (a database, uploads, backups: DATA
-// below), whatever else matches. Largest first, re-checking free disk after each volume and stopping once it is over
-// the emergency level. Stopped containers that still mount the volume are removed first (`docker rm`, never `-v`:
-// their other volumes stay), since Docker refuses to remove a volume a container references, but only a container
-// that holds nothing but build output: every mount a named build-output volume (no bind mount, no anonymous or
-// data-looking volume) and an image that is no database or data store (DATA_IMAGE). Any other stopped user keeps the
-// volume, which is then skipped. A running, paused or just-created container keeps its volumes. Like the prune,
-// neither step runs while a pull, build or compose up runs. Every Docker call goes through DockerApi (hostDocker).
+// after every idle build folder, Docker's build cache (step 1) and unused images (step 3), and before any build folder
+// in use: Docker volumes of rebuildable build output that no running container uses: a compose stack's cargo
+// `target/` or `node_modules` cache, rebuilt by its next build. A volume counts as build output only when its name
+// says so (ends in `target`, or holds `cargo` or `node_modules`) or a container mounts it at such a place (`.../target`,
+// `.../node_modules`, a `cargo` folder), and never when its name or any mount point looks like data (a database,
+// uploads, backups: DATA below), whatever else matches. Largest first, re-checking free disk after each volume and
+// stopping once it is over the emergency level. Stopped containers that still mount the volume are removed first
+// (`docker rm`, never `-v`: their other volumes stay), since Docker refuses to remove a volume a container
+// references, but only a container that holds nothing but build output: every mount a named build-output volume (no
+// bind mount, no anonymous or data-looking volume) and an image that is no database or data store (DATA_IMAGE). Any
+// other stopped user keeps the volume, which is then skipped. A running, paused or just-created container keeps its
+// volumes. Like the prunes, neither step runs while a pull, build or compose up runs. Every Docker call goes through
+// DockerApi (hostDocker).
 import { run } from "../core/util.ts";
 import { parseSize } from "./disk-caches.ts";
 import { GIB, gb } from "./disk-state.ts";
-import { dockerBusy } from "./docker-prune.ts";
+import { dockerBusy, dockerUnreachable } from "./docker-prune.ts";
 import { noThrowaway, THROWAWAY_IMAGE } from "./throwaway-image.ts";
 
 const DOCKER_LIST_TIMEOUT_MS = 120_000;
@@ -214,14 +215,16 @@ export type DockerApi = {
 /** `docker run` of a throwaway `sh` with no network, never pulling its image. */
 const THROWAWAY_RUN = ["docker", "run", "--rm", "--pull", "never", "--network", "none", "--entrypoint", "sh"];
 
+/** Why Docker may not be used now: `unreachable` (dockerUnreachable's answer), else a pull or build that runs, or null. */
+export function unavailableWith(unreachable: string | null): string | null {
+    if (unreachable !== null) return unreachable;
+    const busy = dockerBusy();
+    return busy === null ? null : `${busy} is running`;
+}
+
 /** The host's `docker` CLI. */
 export const hostDocker: DockerApi = {
-    unavailable() {
-        const info = run(["docker", "info", "--format", "{{.ServerVersion}}"], { timeoutMs: 20_000 });
-        if (info.code !== 0) return info.code === 127 ? "not installed" : "daemon not reachable";
-        const busy = dockerBusy();
-        return busy === null ? null : `${busy} is running`;
-    },
+    unavailable: () => unavailableWith(dockerUnreachable()),
     volumes() {
         const listed = run(["docker", "volume", "ls", "-q"], { timeoutMs: DOCKER_LIST_TIMEOUT_MS });
         if (listed.code !== 0) return `docker volume ls failed, exit ${listed.code}`;

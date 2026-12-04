@@ -3,9 +3,10 @@
 // emptied), it deletes rebuildable output only, cheapest to rebuild first and oldest first within each step, until
 // free space is back at the floor:
 //   0. a `<target>.toli-wipe-<ms>` folder a killed keeper renamed aside and never deleted (cargo-lock.ts), whole;
-//   1. build output finished no-mistakes runs left in their worktrees (no-mistakes-runs.ts), then Docker build-cache
-//      volumes no container mounts (docker-volumes.ts), then stale artifacts out of the `target/` folders of checkouts
-//      nothing uses (stale-sweep.ts: entries of `<profile>/{deps,build,.fingerprint,incremental}` unused for
+//   1. Docker's build cache, whole, unless a pull or build runs (docker-prune.ts), then build output finished
+//      no-mistakes runs left in their worktrees (no-mistakes-runs.ts), then Docker build-cache volumes no container
+//      mounts (docker-volumes.ts), then stale artifacts out of the `target/` folders of checkouts nothing uses
+//      (stale-sweep.ts: entries of `<profile>/{deps,build,.fingerprint,incremental}` unused for
 //      capacity.diskSweepStaleMinutes), re-measuring after each, then whole `target/` folders of those checkouts only
 //      if free disk is still under the floor (no running jawan or live subagent in it, no process working there, no
 //      live build compiling into it: a cargo or rustc, a held heavy-build slot or a running gate, live-builds.ts); a
@@ -14,7 +15,7 @@
 //   2. `node_modules/` and `dist/` of those idle checkouts, except a project main clone's `node_modules/` (builds run
 //      there between jobs and cannot reinstall dependencies themselves; cargo rebuilds a wiped `target/` on its own).
 //      One deleted within 6 h that grew back to under 2 GB (du read in full) stays over the emergency level (T2122);
-//   3. Docker build cache and unused images, not while a pull or build runs and not every minute (docker-prune.ts);
+//   3. unused images, not while a pull or build runs and not every minute (docker-prune.ts);
 //   4. sccache past min(its own cap, capacity.sccacheCapGB), then Go's build cache unless a go build is live;
 // Under the emergency level (max(5 GB, 3% of the disk), at most the floor) it goes on, re-checking free disk after
 // each item and stopping once it is over that level:
@@ -71,16 +72,15 @@ import {
     pauseHold,
     releaseKeeper,
 } from "./disk-state.ts";
-import { pruneDocker } from "./docker-prune.ts";
-import { freeIdleVolumes, sayTargetVolumes, sizesOnce, type TargetVolumeReport } from "./docker-targets.ts";
-import { hostDocker } from "./docker-volumes.ts";
+import { pruneBuildCache, pruneDocker } from "./docker-prune.ts";
+import { freeIdleVolumes, hostKeeperDocker, sayTargetVolumes, type TargetVolumeReport } from "./docker-targets.ts";
 import { HELD_TRIM_STEP, keeperSweep } from "./keeper-sweep.ts";
 import { targetsInUse } from "./live-builds.ts";
 import { measureDisk, measureVolume } from "./measure.ts";
 import { freeRunWorktrees } from "./no-mistakes-runs.ts";
 import { removeTree } from "./remove-tree.ts";
 import { diskEmergencyGB } from "./resources.ts";
-import { keeperDocker, type UncheckedVolume } from "./throwaway-image.ts";
+import type { UncheckedVolume } from "./throwaway-image.ts";
 
 export type KeepOptions = {
     /** Overrides the floor (capacity.diskKeepGB, capped at 15% of the disk); not capped itself. */
@@ -211,7 +211,7 @@ export function keepDisk(options: KeepOptions = {}): KeepReport {
         const begin = (step: string, what: string, levelGB = floorGB): void => {
             if (free() < levelGB) sayNow(`starting ${step}: ${what} (free ${gb(free())})`);
         };
-        const docker = keeperDocker(sizesOnce(hostDocker), report, say); // `docker system df -v` asked once per run.
+        const { docker, reach } = hostKeeperDocker(report, say); // `docker info` and `system df -v` once per run.
         report.dockerVolumes = sayTargetVolumes(docker, say);
         const checkouts = projectCheckouts();
         const dirs = checkouts.flatMap(buildDirs).sort((a, b) => a.mtimeMs - b.mtimeMs);
@@ -316,7 +316,13 @@ export function keepDisk(options: KeepOptions = {}): KeepReport {
         const simulate = (size: number): void => {
             simulated += size;
         };
-        begin("step 1", "build output of finished no-mistakes runs, idle build-cache volumes, idle targets");
+        const cacheFreed = (freedGB: number): void => {
+            simulate(freedGB);
+            if (freedGB > 0) log.open();
+        };
+        begin("step 1", "Docker build cache, build output of finished no-mistakes runs, idle volumes and targets");
+        // 1, first: Docker's build cache, which nothing on disk refers to (T1293); a dry run counts its size as freed.
+        if (!enough()) cacheFreed(pruneBuildCache(reach(), dryRun, say));
         freeRunWorktrees({ dryRun, checkouts, enough, remove, say });
         // 1, before any checkout's build folder: Docker volumes of build caches no container uses, running or stopped
         // (T2232: a release lane's 120 GB target went twice while an unused 112 GB cargo-target volume stayed).
@@ -340,16 +346,10 @@ export function keepDisk(options: KeepOptions = {}): KeepReport {
         // 1, still under the floor: held targets trimmed between builds (T3133), others a live build holds swept (T1041).
         for (const dir of dirs.filter((held) => held.kind === "target"))
             if (!enough()) sweep(dir.path, HELD_TRIM_STEP, holdOf(dir, sweepHolders, false) === null ? "live" : "trim");
-        // 3 and 4: machine-wide caches.
-        begin("steps 3 and 4", "Docker build cache and images, compiler caches");
-        if (!enough()) {
-            const freeNow = free();
-            pruneDocker({ dryRun, freeGB: freeNow, emergency: freeNow < report.emergencyGB }, say);
-        }
-        shrinkCompilerCaches({ machine, dryRun, enough, say }, (freedGB) => {
-            simulate(freedGB);
-            if (freedGB > 0) log.open();
-        });
+        begin("steps 3 and 4", "Docker images, compiler caches");
+        if (!enough())
+            pruneDocker({ dryRun, freeGB: free(), emergencyGB: report.emergencyGB, unreachable: reach() }, say);
+        shrinkCompilerCaches({ machine, dryRun, enough, say }, cacheFreed);
         // 5: under the emergency level only, Docker volumes of idle build output, before any build folder in use:
         // the incident that made this a step lost a push gate's target while a stopped stack's 23 GB target volume
         // stayed. Only until free disk is over the emergency level, like 6 and 7.

@@ -12,6 +12,7 @@
 import { CARGO_TARGET_MARKERS } from "./cache-volumes.ts";
 import type { InUse } from "./disk-hold.ts";
 import { gb } from "./disk-state.ts";
+import { dockerUnreachable } from "./docker-prune.ts";
 import {
     ANONYMOUS,
     type BuildVolumeContext,
@@ -22,18 +23,36 @@ import {
     freeBuildVolumes,
     hostDocker,
     liveContainer,
+    unavailableWith,
 } from "./docker-volumes.ts";
+import { keeperDocker, type UncheckedVolume } from "./throwaway-image.ts";
 
-/** `docker` whose volumeSizes asks Docker once (`docker system df -v` takes a while on a big volume) and reuses it. */
-export function sizesOnce(docker: DockerApi): DockerApi {
+/**
+ * The host's `docker` for one keeper run. Whether Docker answers at all is asked once (`reach`, also handed to the
+ * prunes), since every `docker info` costs seconds on a starved disk; whether a pull or build runs, at every step.
+ * Volume sizes are asked once too: `docker system df -v` takes a while on a big volume. Looks inside volumes go
+ * through throwaway-image.ts keeperDocker, which pulls the throwaway image when missing and records what stayed
+ * unchecked in `report`.
+ */
+export function hostKeeperDocker(
+    report: { dryRun: boolean; uncheckedVolumes: UncheckedVolume[] },
+    say: (line: string) => void,
+): { docker: DockerApi; reach: () => string | null } {
+    let unreachable: string | null | undefined;
+    const reach = (): string | null => {
+        if (unreachable === undefined) unreachable = dockerUnreachable();
+        return unreachable;
+    };
     let sizes: Map<string, number> | null = null;
-    return {
-        ...docker,
+    const host: DockerApi = {
+        ...hostDocker,
+        unavailable: () => unavailableWith(reach()),
         volumeSizes() {
-            sizes ??= docker.volumeSizes();
+            sizes ??= hostDocker.volumeSizes();
             return sizes;
         },
     };
+    return { docker: keeperDocker(host, report, say), reach };
 }
 
 /** A volume name that says cargo build output: it holds `cargo_target` or ends in `_target`. */

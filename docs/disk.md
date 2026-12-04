@@ -81,8 +81,10 @@ nothing on its own; `bin/toli disk keep` run by hand still works as below, and s
 disk only alerts: before a jawan start and in every tick toli reads free disk, and when it is under 10 GB (or the
 emergency level, when that is higher) it posts one inbox item, at most once per machine every 6 hours
 (`state/disk-alert.stamp`), titled `disk low on <machine>`, naming the biggest build folders (those of no-mistakes
-run worktrees too, each with its run and status) and every cargo-target Docker volume with its size and who uses it
-(see "Cargo targets in Docker volumes") so that machine's own
+run worktrees too, each with its run and status), every cargo-target Docker volume with its size and who uses it
+(see "Cargo targets in Docker volumes") and, under `Caches (reported only, nothing deleted)`, what the keeper would
+take from sccache, Go's build cache and Docker's build cache (`would run docker builder prune -af: build cache
+35.92GB (22.4GB reclaimable)`; nothing is pruned) so that machine's own
 lead decides what goes ([sardars.md](sardars.md#each-machines-disk-is-its-own-leads-job)); it is not forwarded to the
 coordinator. The tick posts it from a detached `bin/toli disk alert`, so sizing the
 folders never holds the tick up; `bin/toli disk alert` by hand posts it at once. Any value but `true` or `false` also
@@ -126,9 +128,18 @@ it got (T1430).
    as in step 1 (`deleted <path>, freed X GB (step 0: leftover of an interrupted target wipe)`, or `kept <path>: ...`
    with the reason).
 
-1. Build output finished no-mistakes runs left in their worktrees, then Docker volumes of build caches no container
-   uses, then stale artifacts out of the `target/` folders of project checkouts that nothing uses, then those whole
-   `target/` folders, only while free space is still under the floor. A checkout is all registered projects'
+1. Docker's build cache first, whole: `docker builder prune -af`, build cache only (never volumes, images or
+   containers), when Docker is reachable and the cache holds anything (`docker system df`). Nothing on disk refers to
+   it and the next build refills what it needs, so it goes before any checkout's build output; a run that swept
+   targets back to the floor used to stop there and never reach Docker, while the cache grew to 35.9 GB (T1293). The
+   line says what it reclaimed (`ran docker builder prune -af: reclaimed 35.92GB`), an empty cache says `docker build
+cache: empty, nothing to prune`, and a dry run prunes nothing and reports the size instead, counting it as freed
+   (`would run docker builder prune -af: build cache 35.92GB (22.4GB reclaimable)`). Never while a `docker pull`,
+   `build`, `buildx`, `compose up` or `load` runs (as in step 3: `docker build cache: skipped (pid N `docker buildx
+   build ...` is running; ...)`). No docker, or a daemon this account cannot reach, says nothing here (step 3 says
+   it). Then build output finished no-mistakes runs left in their worktrees, then Docker volumes of build caches no
+   container uses, then stale artifacts out of the `target/` folders of project checkouts that nothing uses, then those
+   whole `target/` folders, only while free space is still under the floor. A checkout is all registered projects'
    clones plus their git worktrees. Nothing uses it when no
    running jawan works in it (or, for a main clone, on its project), no live native subagent's open task records it as
    its workspace (a jawan between two commands runs no process there; `skipped <dir>: T<n>'s jawan <id> works in
@@ -337,9 +348,9 @@ them (never sudo)`).
     idle folder (`(step 1: idle target, under the emergency level)`), and it never counts toward pausing new jobs. A
     folder in use is never deleted, whatever its size.
 
-3. Docker: `docker builder prune -af`, then `docker image prune -f` (dangling images only); under the emergency level
-   (see 6) `docker image prune -af`, every image no container uses. This step never touches volumes or containers
-   (step 5 removes idle build-output volumes). A prune
+3. Docker: `docker image prune -f` (dangling images only); under the emergency level (see 6) `docker image prune -af`,
+   every image no container uses. Docker's build cache already went in step 1. This step never touches volumes or
+   containers (step 5 removes idle build-output volumes). A prune
    deletes what a pull or build in flight has fetched but not yet tagged or started (a `lease does not exist` or
    `lchown ... no such file` failure of `docker pull`), and an unused image a minute-old pull just left is gone before
    its container starts, so Docker is pruned only when it is due (`state/disk-docker-prune.json` holds when, free
@@ -397,9 +408,9 @@ volume <name>: container <c> uses it (running)`). A stopped (`exited` or `dead`)
    `clickhouse`, `redis`, `elasticsearch`, `opensearch`, `minio`, `rabbitmq`, `kafka`, `zookeeper`, `cassandra`,
    `etcd`, `vault`, a registry and the like). Otherwise the volume is skipped whole (`kept docker volume <name>:
 stopped container <c> mounts it and its image postgres:16 keeps data`, `... it also has a bind mount <path> at
-<dest>`) and the keeper moves on. Like step 3 it never runs while a `docker pull`, `build`,
+<dest>`) and the keeper moves on. Like steps 1 and 3 it never runs while a `docker pull`, `build`,
    `buildx`, `compose up` or `load` runs (`docker volumes: skipped (pid N ... is running)`). Docker's build cache
-   already went in step 3. On macOS Docker Desktop keeps volumes in its VM disk image, so the host may get the space
+   already went in step 1. On macOS Docker Desktop keeps volumes in its VM disk image, so the host may get the space
    back only later; the keeper logs what free space actually gained. Then, still under the emergency level, a
    cargo-target volume that only stopped containers mount and that could not go whole is emptied in place (see
    "Cargo targets in Docker volumes").
@@ -410,7 +421,7 @@ stopped container <c> mounts it and its image postgres:16 keeps data`, `... it a
    and `~/.cache/ms-playwright` on Linux; `playwright install` fetches them again), unless a process holds a file in
    them open (`free X GB is under the emergency level Y GB: deleting Playwright's browsers; build folders in use
 stay`, `deleted <path>, freed X GB (step 6: last resort)`); `--json` sets `lastResort`. Docker's build cache
-   already went in step 3, its idle build volumes in step 5. Build output in use stays even here, as does a folder a
+   already went in step 1, its idle build volumes in step 5. Build output in use stays even here, as does a folder a
    live container mounts (see "What it never deletes"). A run that still ends under the floor names every folder it
    left in use and every cargo-target Docker volume a running container uses (`left in use: <path> (<why>), ...,
 docker volume <name> (<size>) (container <c> (running) uses it)`, `--json`: `inUseLeft` for the folders).
