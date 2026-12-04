@@ -5,7 +5,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { STATUS_TASKS_MAX, STATUS_TITLE_MAX, statusTasks } from "../src/fleet/status-tasks.ts";
+import {
+    parseStatusTasks,
+    STATUS_TASKS_MAX,
+    STATUS_TITLE_MAX,
+    statusTasks,
+    statusTasksText,
+} from "../src/fleet/status-tasks.ts";
 import { plainCause } from "../src/peer/cause.ts";
 import type { Connectivity, PeerLink } from "../src/peer/connectivity.ts";
 import type { Task } from "../src/records/backlog.ts";
@@ -162,6 +168,20 @@ describe("peer list", () => {
         const out = alpha.box.ok(["peer", "list"], { now: NOW });
         expect(out).toStartWith("beta\t-\tunknown (heartbeat stopped 1 h ago)\tlast seen 1 h ago\t");
     });
+
+    test("an error no cause fits falls back to the heartbeat's words, the raw line only with --verbose", () => {
+        const alpha = peerBox("alpha");
+        const beta = peerBox("beta");
+        pin(alpha.box, [{ name: "beta", identity: beta, addrs: ["10.0.0.2:47123"] }]);
+        const raw = "10.0.0.2:47123: EPIPE something nobody has seen";
+        expect(plainCause(raw, "beta")).toBeNull();
+        writeConnectivity(alpha, { beta: link("down", 1, { kind: "tls", detail: raw }) });
+        const row = alpha.box.ok(["peer", "list"], { now: NOW });
+        expect(row).toStartWith("beta\t-\tunreachable\tlast seen 1 h ago\t");
+        expect(row).toContain("TLS failed");
+        expect(row).not.toContain(raw);
+        expect(alpha.box.ok(["peer", "list", "--verbose"], { now: NOW })).toContain(`\n\traw: ${raw}`);
+    });
 });
 
 /** A backlog task with only what a status report reads. */
@@ -192,6 +212,13 @@ describe("task titles in a status report", () => {
         expect(JSON.stringify(report)).not.toContain("finished work");
         const held = statusTasks([task("T4", "held", "x".repeat(200))]).list[0];
         expect(held?.title).toHaveLength(STATUS_TITLE_MAX);
+    });
+
+    test("a peer on an older toli sends no tasks: counts only, no failure", () => {
+        expect(parseStatusTasks(undefined)).toBeUndefined();
+        expect(statusTasksText(undefined)).toEqual([
+            "tasks: not reported (its toli is older than task titles in status)",
+        ]);
     });
 
     test("peer ask status prints the peer's task titles", async () => {
