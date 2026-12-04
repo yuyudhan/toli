@@ -8,6 +8,11 @@ one. See docs/releasing.md.
 
 ### Fixed
 
+- The tick no longer re-dispatches a native subagent that ended with its report (T5090). A lead that kept its task
+  active after its subagent ended (verify slices out, say) got the brief spawned again 15 minutes later, a duplicate
+  run rebuilding the same work. Only a jawan that died without finishing (a reboot, a dead lead session, a lost
+  supervisor) is re-dispatched now; the digest's Next block lists the finished one as
+  `is active, jawan <id> finished ... : close or re-dispatch` (docs/fleet.md).
 - A hung tick no longer blocks every later tick (T4878). `toli-tick.service` was a oneshot with
   `TimeoutStartSec=infinity`, so one `bin/toli job tick` that never settled sat in `activating` for hours and the timer
   started no other, stalling peer pulls and the outbox. Every tick now has a 3-hour deadline under systemd, launchd

@@ -6,7 +6,8 @@ import { isJsonObject, now } from "../core/util.ts";
 import { listenerProblem } from "../peer/supervise.ts";
 import type { Task } from "../records/backlog.ts";
 import { buriedWork, namedByBuried, ownerSeen } from "../records/buried.ts";
-import { findStaleTasks, redispatchCommand, staleLine } from "../records/stale.ts";
+import { findStaleTasks } from "../records/stale.ts";
+import { redispatchCommand, staleLine } from "../records/stale-line.ts";
 import { lowBatteryText } from "./battery.ts";
 import { type LocalLanding, localLanding, parseLocalLanding } from "./landing-local.ts";
 import { waitingTasks } from "./queue.ts";
@@ -17,7 +18,7 @@ export type WaitingWork = { id: string; project: string; status: string; title: 
 /** One machine's own backlog, as `fleet check --local --json` reports it. */
 export type LocalOversight = {
     machine: string;
-    /** One line per stale active task (src/records/stale.ts staleLine), with what to do about it. */
+    /** One line per stale active task (src/records/stale-line.ts staleLine), with what to do about it. */
     stale: { line: string; command: string }[];
     /**
      * Work nobody moves (src/records/buried.ts): resume now, re-home, child closed. A task one of these names has no

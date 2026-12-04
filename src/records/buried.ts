@@ -12,7 +12,8 @@ import type { Task } from "./backlog.ts";
 import { type DelegateState, splitFleetId } from "./delegation-report.ts";
 import { liveDelegations } from "./placement.ts";
 import { sliceOpen } from "./slice-wait.ts";
-import { redispatchCommand, type StaleTask } from "./stale.ts";
+import type { StaleTask } from "./stale.ts";
+import { redispatchCommand } from "./stale-line.ts";
 
 /** How long a delegation's owner may go unheard before its open delegations are offered for a re-home. */
 export const OWNER_SILENT_MS = 2 * 3_600_000;

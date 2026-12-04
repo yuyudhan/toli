@@ -307,7 +307,7 @@ describe("a native subagent its harness reports is not flagged while it works, a
         claude(box, { ...agent, hook_event_name: "PostToolUse", tool_name: "Bash" }, "2026-03-04T09:01:01.000Z");
         expect(queueAt(box, "2026-03-04T09:02:00.000Z")).toMatchObject({ subagents: 0 });
         expect(box.ok(["digest"], { now: "2026-03-04T09:20:00.000Z" })).toContain(
-            "T1 (x) is active but its run a1b2c3 ended 19m ago (state/agents/a1b2c3.json)",
+            "T1 (x) is active, jawan a1b2c3 finished 19m ago (state/agents/a1b2c3.json): close or re-dispatch",
         );
     });
 

@@ -6,7 +6,8 @@ import { SPECS } from "../harness/harness.ts";
 import { type Buried, namedByBuried, orphansLine } from "./buried.ts";
 import type { Digest, ProjectDigest } from "./digest.ts";
 import type { Needs } from "./needs.ts";
-import { redispatchCommand, type StaleTask, staleLine } from "./stale.ts";
+import type { StaleTask } from "./stale.ts";
+import { redispatchCommand, staleLine } from "./stale-line.ts";
 
 export type NextAction = { action: string; command: string };
 

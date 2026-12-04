@@ -92,7 +92,9 @@ describe("the tick re-dispatches a task whose jawan died, once", () => {
         expect(task(box, "T1")).toMatchObject({ status: "active", agent: again?.id });
     });
 
-    test("a subagent whose omp is gone is re-dispatched; so is the lead's next one that dies", async () => {
+    // T5090: a lead kept its task active (verify slices out) after its subagent ended with its report, and the tick
+    // spawned the brief again beside the finished work: a jawan that ended is never re-dispatched, only surfaced.
+    test("a subagent that ended with its report is never re-dispatched: the digest asks to close or re-dispatch it", async () => {
         const box = machine();
         box.ok(["task", "add", "alpha", "release rail: merge, gate, tag"]);
         const briefs = join(box.root, "data", "projects", "alpha", "briefs");
@@ -102,33 +104,34 @@ describe("the tick re-dispatches a task whose jawan died, once", () => {
         mkdirSync(agents, { recursive: true });
         const omp = Bun.spawn(["true"]);
         await omp.exited;
-        /** Native subagent `agent`, recorded at `start`, reported ended at `end` by an omp that has exited since. */
-        const subagentEnded = (agent: string, start: string, end: string): void => {
-            box.ok(["task", "start", "T1", "--agent", agent], { now: start });
-            writeFileSync(join(agents, `${agent}.json`), JSON.stringify({ pid: omp.pid, at: end, endedAt: end }));
-        };
-        subagentEnded("Rail1", START, "2026-03-04T08:10:00.000Z");
-        // Nothing closed or re-dispatched the task, and no session can revive it: 15 stale minutes later toli does.
-        box.ok(["job", "tick"], { now: "2026-03-04T08:20:00.000Z" });
-        expect(runs(box).filter((run) => run.id !== BLOCKER)).toHaveLength(0);
+        box.ok(["task", "start", "T1", "--agent", "Rail1"], { now: START });
+        const end = "2026-03-04T08:10:00.000Z";
+        writeFileSync(join(agents, "Rail1.json"), JSON.stringify({ pid: omp.pid, at: end, endedAt: end }));
+        // Its omp has exited and the task stayed active, with no wait recorded, 16 minutes past its end.
         box.ok(["job", "tick"], { now: "2026-03-04T08:26:00.000Z" });
-        const first = runs(box).find((run) => run.id !== BLOCKER);
-        expect(first).toMatchObject({ status: "queued" });
-        expect(readFileSync(first?.briefPath ?? "", "utf8")).toContain(
-            "its agent Rail1 ended at 2026-03-04T08:10:00.000Z while its task stayed active",
+        expect(runs(box).filter((run) => run.id !== BLOCKER)).toHaveLength(0);
+        expect(task(box, "T1")).toMatchObject({ status: "active", agent: "Rail1" });
+        expect(box.ok(["digest"], { now: "2026-03-04T08:26:00.000Z" })).toContain(
+            "T1 (alpha) is active, jawan Rail1 finished 16m ago (state/agents/Rail1.json): close or re-dispatch",
         );
-        expect(task(box, "T1")).toMatchObject({ status: "active", agent: first?.id });
+    });
 
-        // The lead takes the task back with a subagent of its own, which dies too: a fresh death, not toli's re-dispatch
-        // dying again, so it is re-dispatched rather than held.
-        const record = join(box.root, "state", "jawans", `${first?.id}.json`);
-        const stopped = { status: "killed", endedAt: "2026-03-04T08:30:00.000Z" };
-        writeFileSync(record, JSON.stringify({ ...JSON.parse(readFileSync(record, "utf8")), ...stopped }));
-        subagentEnded("Rail2", "2026-03-04T08:31:00.000Z", "2026-03-04T08:40:00.000Z");
-        box.ok(["job", "tick"], { now: "2026-03-04T08:56:00.000Z" });
-        const second = runs(box).find((run) => run.id !== BLOCKER && run.id !== first?.id);
-        expect(second).toMatchObject({ status: "queued" });
-        expect(task(box, "T1")).toMatchObject({ status: "active", agent: second?.id });
+    test("a task closed after the tick read the backlog is never re-dispatched, though its run died", () => {
+        const box = machine();
+        deadTask(box, { error: ORPHANED });
+        let read: Task[] = [];
+        inProcess(box.root, () => {
+            read = loadBacklog().tasks;
+        });
+        box.ok(["task", "done", "T1"], { now: "2026-03-04T08:59:00.000Z" });
+        let lines: string[] = [];
+        inProcess(box.root, () => {
+            lines = redispatchDeadRuns(read, new Date("2026-03-04T09:00:00.000Z"));
+        });
+        expect(lines.filter((line) => line.startsWith("T1:"))).toEqual([]);
+        box.ok(["job", "tick"], { now: "2026-03-04T09:01:00.000Z" });
+        expect(runs(box).some((run) => run.resumeOf === DEAD)).toBe(false);
+        expect(task(box, "T1")).toMatchObject({ status: "done" });
     });
 
     test("a task that waits on something is never re-dispatched, though its run died", () => {

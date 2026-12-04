@@ -6,7 +6,8 @@ import { paths } from "../core/paths.ts";
 import { now, readJson, withLock, writeJsonAtomic } from "../core/util.ts";
 import type { Task } from "./backlog.ts";
 import { addInboxItem } from "./inbox.ts";
-import { findStaleTasks, fromName, redispatchCommand, type StaleTask, staleLine, staleTaskMinutes } from "./stale.ts";
+import { findStaleTasks, fromName, type StaleTask, staleTaskMinutes } from "./stale.ts";
+import { redispatchCommand, staleLine } from "./stale-line.ts";
 
 type SurfacedState = { surfaced: Record<string, string> };
 

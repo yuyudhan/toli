@@ -2,18 +2,20 @@
 // lead session ends a jawan without a report, and its task stays active with no live run until a lead acts. The tick
 // re-dispatches such a task once the stale minutes (oversight.staleTaskMinutes, 15) have passed, with the same brief and
 // the answers recorded since: a spawn run is continued (its omp session resumed, src/jawans/continue.ts), a native
-// subagent that died with its lead session, or ended while its task stayed active and the omp that ran it exited, gets
-// a spawn run of the task's brief. A native subagent's end carries no outcome: one that finished closes, holds or
-// hands over its task (a verifier run, `task wait`) before the stale minutes are up, so one whose task is still active
-// then died on its harness (an auth broker or provider failure mid-run) and is re-dispatched like a dead run (T4282: a
-// release rail's subagent sat dead for hours while its stale wake waited on a lead that could not act), but only once
-// its omp is gone: an omp subagent whose omp still runs is parked there (waiting on a verify, say) and that session
-// can revive it, so it stays with the lead's stale-task nudge (T1243: a re-dispatch beside a parked subagent pushed
-// and closed its task under it). A task that waits on something (`task wait`) is never re-dispatched, even when the
-// wait lands after the tick read the backlog. A task whose re-dispatched jawan dies again within
-// REDISPATCH_AGAIN_MINUTES is held with a question, never re-dispatched again; a jawan that worked longer than that
-// before it died (a long-lived rail between reboots), or a jawan the lead started after toli's re-dispatch, is a fresh
-// death and is re-dispatched again. On a machine with no agent activity for oversight.idleMachineMinutes
+// subagent that died with its lead session gets a spawn run of the task's brief. A native subagent that ended with its
+// own end report finished, whatever its task's status: it is never re-dispatched (T5090: a lead held its task active
+// with verify slices out after its subagent ended, and a re-spawn of the brief rebuilt the work beside it), and the
+// stale-task wake and the digest ask its lead to close or re-dispatch it (src/records/stale-line.ts jawanFinished).
+// An omp subagent whose omp still runs is parked there (waiting on a verify, say) and that session can revive it, so
+// it stays with the lead's stale-task nudge (T1243: a re-dispatch beside a parked subagent pushed and closed its task
+// under it). A task that waits on something (`task wait`) is never re-dispatched, even when the wait lands after the
+// tick read the backlog, nor is a task closed (done, dropped) after the tick read it: `task done` and `task drop`
+// cancel its queued runs and leave a started run to finish (it is usually the one closing it). A task whose
+// re-dispatched jawan
+// dies again within REDISPATCH_AGAIN_MINUTES is held with a question, never re-dispatched again; a jawan that worked
+// longer than that before it died (a long-lived rail between reboots), or a jawan the lead started after toli's
+// re-dispatch, is a fresh death and is re-dispatched again. On a machine with no agent activity for
+// oversight.idleMachineMinutes
 // (src/records/idle-machine.ts), a subagent that stopped reporting counts as dead too. A run stopped on a rate/usage
 // limit is resumed after a back-off (30 minutes, doubling per limit stop in a row, at most 4 hours), as often as it
 // takes, never held. A spawn run that ended on its own (done, failed on its harness, killed by `run kill`) stays with
@@ -34,7 +36,6 @@ import { continuationBlocker, continueRun } from "../jawans/continue.ts";
 import { diedWithoutOutcome, LIMIT_STOP } from "../jawans/death.ts";
 import { type JawanRun, listRuns } from "../jawans/runs.ts";
 import { spawnJawan } from "../jawans/spawn.ts";
-import { agentReportFile } from "./agents.ts";
 import { loadBacklog, type Task, updateTask } from "./backlog.ts";
 import { watchIdleMachine } from "./idle-machine.ts";
 import { delegationBackAt, openDelegation } from "./slice-wait.ts";
@@ -92,12 +93,7 @@ function deathOf(task: StaleTask, runs: JawanRun[], at: Date, idleMinutes: numbe
             how: `its agent ${task.agent ?? "?"} stopped reporting, and this machine shows no agent activity for ${idleMinutes} min`,
             run: null,
         };
-    // A native subagent's own end report is what shows it ended (a remote run's record shows a remote end).
-    if (task.reason === "ended" && task.agent !== null && task.evidence === agentReportFile(task.agent))
-        return {
-            how: `its agent ${task.agent} ended at ${task.endedAt ?? "?"} while its task stayed active`,
-            run: null,
-        };
+    // A native subagent's own end report (and a remote run's record) shows it finished: never a death (T5090).
     if (task.reason !== "ended" || task.agent === null || !task.agent.startsWith("j-")) return null;
     const named = runs.find((run) => run.id === task.agent);
     if (named === undefined) return null;
