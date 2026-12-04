@@ -207,12 +207,13 @@ export type LiveSweepProbes = {
     holdOff: () => string | null;
 };
 
-const LIVE_SWEEP_PROBES: LiveSweepProbes = {
-    use: LIVE_PROBES,
-    startedAt: processStartMs,
-    lag: atimeLag,
-    holdOff: () => null,
-};
+/**
+ * The live probes, built per call: target-use.ts imports (through disk-scan) this module back, so reading LIVE_PROBES at
+ * module load hits it before initialization when target-use.ts is the entry.
+ */
+function liveSweepProbes(): LiveSweepProbes {
+    return { use: LIVE_PROBES, startedAt: processStartMs, lag: atimeLag, holdOff: () => null };
+}
 
 /**
  * Clock steps and the start time's rounding: a build counts as started this much before the moment its process
@@ -231,7 +232,7 @@ export function sweepUnderLiveBuild(
     dryRun: boolean,
     overrides: Partial<LiveSweepProbes> = {},
 ): SweepResult | null {
-    const probes = { ...LIVE_SWEEP_PROBES, ...overrides };
+    const probes = { ...liveSweepProbes(), ...overrides };
     const using = liveBuildsUsing(target, probes.use.builds());
     const first = using[0];
     if (first === undefined) return null;
