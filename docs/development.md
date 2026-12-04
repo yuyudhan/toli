@@ -196,6 +196,23 @@ Send the patch and its checksum to the development machine (`bin/toli delegate` 
 date and message (above). This is a flag of the existing private-index commit code and not a local `develop` branch
 or a plain `git commit` on the install, so the install moves only through `bin/toli upgrade`.
 
+When `develop` has moved on and the patch no longer applies there, build it on `develop`'s tip instead:
+
+```sh
+bin/toli commit toli -m "Fix the digest's footer" --patch-out data/outbox/T1.patch --onto develop --fetch -- src/records/digest.ts
+```
+
+`--onto <ref>` builds the patch on that commit rather than HEAD. With `--fetch`, `<ref>` is a branch on origin,
+fetched first into `refs/toli/<ref>`. A release install's remote fetches only its tag, so a plain
+`git fetch origin develop` only writes FETCH_HEAD. `refs/toli/` is outside `refs/heads/`, so the install still has
+no branch. The change is the named paths' working-tree change against HEAD, carried onto `<ref>`'s tree the way
+`--from` carries it (step 6): every check, the revert guard (against `<ref>`'s history) and the hooks (HEAD detached
+at `<ref>`) run on the commit built on `<ref>`. `--patch` hunks apply on `<ref>` as given. When a named file's change
+does not apply on `<ref>`, the command is refused and names exactly those files; no patch is written. Port the change
+by hand, or leave those files out. Without `--fetch`, `<ref>` is any commit the checkout already has, such as
+`refs/toli/develop` from an earlier fetch. The printed `on:` line names the base sha and ref. `--onto` goes only with
+`--patch-out`, and `--from` is still refused on toli's own checkout.
+
 ## The live session runs an installed runtime
 
 The checkout you start `omp` in is live: Sardar's session, the extension's minute tick (`bin/toli job due`,

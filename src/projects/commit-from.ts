@@ -6,8 +6,9 @@
 // not apply there, and then goes through the same build as a plain commit: no stray paths, gitleaks, conflict markers,
 // lock files, the revert guard against <base>'s history, the project's declared check, its pre-commit and commit-msg
 // hooks. The branch is created with `update-ref <ref> <sha> ""`, which fails if it appeared meanwhile. The checkout's
-// HEAD, branch, shared index and working tree are never written.
-import { git, resolveSha } from "../core/git.ts";
+// HEAD, branch, shared index and working tree are never written. `--patch-out --onto <ref>` (commit-patch-out.ts)
+// carries the change onto its base the same way (carryChange).
+import { git, nulPaths, resolveSha } from "../core/git.ts";
 import { ToliError } from "../core/util.ts";
 import { refExists } from "./base-branch.ts";
 import type { CommitHooks, CommitPatch, CommitRequest } from "./commit.ts";
@@ -28,50 +29,99 @@ export type FromCommitted = {
     check: CheckCover | null;
 };
 
+/** The flags that carry the named paths' working-tree change onto another base, and what each says on a refusal. */
+const REMEDY = {
+    "--from": (from: string) =>
+        `nothing was committed. Port the change onto ${from} by hand, or commit it on a branch that has those commits`,
+    "--onto": (from: string) =>
+        `nothing was written. Port those files' change onto ${from} by hand, leave them out, or build the patch on ` +
+        "HEAD (drop --onto) for the development machine to port",
+};
+
+/** The `git diff --cached` of a carried change: binary-safe; prefixes and options pinned against user config. */
+const CARRY_DIFF = [
+    "diff",
+    "--cached",
+    "--binary",
+    "--full-index",
+    "--no-renames",
+    "--no-color",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-relative",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+];
+
 /**
  * The working-tree change of `paths` against `source` (the checkout's HEAD) as a binary-safe diff, checked to apply
- * onto `base`'s tree; empty when the paths match `source`. Refuses a path in neither the working tree nor `source`.
+ * onto `base`'s tree; empty when the paths match `source`. Refuses a path in neither the working tree nor `source`,
+ * and a change that does not apply, naming exactly the files whose hunks do not.
  */
-function workingChange(dir: string, source: string, paths: string[], from: string, base: string): string {
+function workingChange(
+    dir: string,
+    source: string,
+    paths: string[],
+    base: { sha: string; label: string },
+    flag: keyof typeof REMEDY,
+): string {
     const attempt = new Attempt(dir);
     try {
         attempt.gitOk(["read-tree", source]);
         absentPaths(attempt, paths, null);
         attempt.gitOk(["add", "--all", "--", ...paths]);
-        // Untrimmed: `git apply` needs the patch's final newline. Prefixes and options are pinned against user config.
-        const diffed = attempt.git([
-            "diff",
-            "--cached",
-            "--binary",
-            "--full-index",
-            "--no-renames",
-            "--no-color",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--no-relative",
-            "--src-prefix=a/",
-            "--dst-prefix=b/",
-            source,
-            "--",
-            ...paths,
-        ]);
+        // Untrimmed: `git apply` needs the patch's final newline.
+        const diffed = attempt.git([...CARRY_DIFF, source, "--", ...paths]);
         if (diffed.code !== 0)
             throw new ToliError(`git diff --cached ${source} failed: ${(diffed.stderr || diffed.stdout).trim()}`);
         if (diffed.stdout === "") return "";
-        attempt.gitOk(["read-tree", base]);
-        const applied = attempt.git(["apply", "--cached", "--check", "-"], diffed.stdout);
-        if (applied.code !== 0)
-            throw new ToliError(
-                `refusing: the change to ${paths.join(", ")} (HEAD ${source.slice(0, 12)} to the working tree) does not ` +
-                    `apply onto ${from} (${base.slice(0, 12)}): ${(applied.stderr || applied.stdout).trim()}\n` +
-                    `The named files differ between HEAD and ${from} where the change touches them (HEAD carries commits ` +
-                    `${from} lacks); nothing was committed. Port the change onto ${from} by hand, or commit it on a branch ` +
-                    "that has those commits",
-            );
-        return diffed.stdout;
+        const listed = attempt.git(["diff", "--cached", "--name-only", "-z", "--no-renames", source, "--", ...paths]);
+        if (listed.code !== 0)
+            throw new ToliError(`git diff --cached --name-only ${source} failed: ${listed.stderr.trim()}`);
+        attempt.gitOk(["read-tree", base.sha]);
+        if (attempt.git(["apply", "--cached", "--check", "-"], diffed.stdout).code === 0) return diffed.stdout;
+        // Each file's hunks apply on their own: check them one by one to name exactly the files that fail. The diff
+        // splits at its `diff --git` lines (no hunk or base85 line can start so) in the order of the -z listing.
+        const files = nulPaths(listed.stdout);
+        const failed = diffed.stdout.split(/^(?=diff --git )/m).flatMap((own, at) => {
+            const applied = attempt.git(["apply", "--cached", "--check", "-"], own);
+            return applied.code === 0 ? [] : [{ file: files[at], why: (applied.stderr || applied.stdout).trim() }];
+        });
+        const from = base.label;
+        throw new ToliError(
+            `refusing: the change to ${failed.map(({ file }) => file).join(", ")} (HEAD ${source.slice(0, 12)} to the ` +
+                `working tree) does not apply onto ${from} (${base.sha.slice(0, 12)}): ` +
+                `${failed.map(({ why }) => why).join("\n")}\n` +
+                `Those files differ between HEAD and ${from} where the change touches them (HEAD carries commits ` +
+                `${from} lacks, or ${from} changed the same lines); ${REMEDY[flag](from)}`,
+        );
     } finally {
         attempt.dispose();
     }
+}
+
+/**
+ * `request` carried onto `base`, a commit other than the checkout's HEAD `source`: the named paths' working-tree
+ * change against `source` becomes the first patch, checked to apply on `base` (workingChange), ahead of the request's
+ * own `--patch` hunks, which apply on `base` as given. The result names no paths, so `buildCommit` on `base` reads
+ * nothing more from the working tree. Refuses an empty change with no hunks besides.
+ */
+export function carryChange(
+    request: CommitRequest,
+    source: string,
+    base: { sha: string; label: string },
+    flag: keyof typeof REMEDY,
+): CommitRequest {
+    const { dir, paths } = request;
+    const patches = request.patches ?? [];
+    const change = paths.length === 0 ? "" : workingChange(dir, source, paths, base, flag);
+    if (change === "" && patches.length === 0)
+        throw new ToliError(
+            `nothing to commit: the named paths match HEAD (${source.slice(0, 12)}); ${flag} carries their ` +
+                "working-tree change against HEAD, not the branch's commits",
+        );
+    const own: CommitPatch[] = change === "" ? [] : [{ name: "(the named paths' working-tree change)", diff: change }];
+    return { ...request, paths: [], patches: [...own, ...patches] };
 }
 
 /**
@@ -101,15 +151,9 @@ export function commitFrom(request: FromRequest, hooks: CommitHooks = {}): FromC
         );
     const source = resolveSha(dir, "HEAD");
     if (source === null) throw new ToliError(`refusing: ${dir} has no HEAD commit to take the change against`);
-    const change = paths.length === 0 ? "" : workingChange(dir, source, paths, from, base);
-    if (change === "" && patches.length === 0)
-        throw new ToliError(
-            `nothing to commit: the named paths match HEAD (${source.slice(0, 12)}); --from carries their ` +
-                "working-tree change against HEAD, not the branch's commits",
-        );
-    const own: CommitPatch[] = change === "" ? [] : [{ name: "(the named paths' working-tree change)", diff: change }];
+    const carried = carryChange(common, source, { sha: base, label: from }, "--from");
     // The new branch does not exist yet: the hooks see HEAD detached at the base, the commit's parent.
-    const built = buildCommit({ ...common, paths: [], patches: [...own, ...patches] }, base, from, false, null);
+    const built = buildCommit(carried, base, from, false, null);
     hooks.beforeUpdateRef?.(1);
     const created = git(dir, ["update-ref", "-m", `toli commit: ${built.subject}`, ref, built.sha, ""]);
     if (created.code !== 0)
