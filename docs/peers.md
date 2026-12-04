@@ -87,8 +87,13 @@ hold another version than the one it loaded (a listener run from the working tre
 upgrade moves the files under it); or another toli version than the installed one (a listener started from a snapshot
 since pruned, or a working-tree listener on a checkout whose installed snapshot is another version). `bin/toli doctor`
 warns (`peer-listener`) and the coordinator's hourly `fleet check` names a machine when `peer.listen` is on and no
-listener runs, or one is behind (`still runs toli <running> (<installed> is installed)`). A machine whose lead runs
-from crontab has no listener unless `peer serve` is run, and pulls from its peers instead. One listener runs per
+listener runs, or one is behind (`still runs toli <running> (<installed> is installed)`). For a running listener it
+also connects to each of its own non-loopback addresses (3 seconds at most) and, on macOS, asks the application
+firewall (`socketfilterfw`, no sudo) about the Bun it runs; it warns (`peer-inbound`) when an address refuses or the
+firewall blocks bun or all incoming connections: the listener runs but inbound is unreachable, probably a firewall,
+with the macOS or Linux fix. An address that never answers from the machine itself (NetBird's userspace tunnel on
+macOS never loops back) is reported as not provable, not as a failure. A machine whose lead runs from crontab has no
+listener unless `peer serve` is run, and pulls from its peers instead. One listener runs per
 checkout (`state/peer-listener.lock`, and its record `state/peer/listener.json`); a lock or record that survived a
 reboot names no listener once its pid belongs to another program or to a process started after the file was written,
 so `peer serve` and the lead take over instead of refusing. A listener whose lock now names another listener exits at

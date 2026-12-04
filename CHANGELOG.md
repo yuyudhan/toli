@@ -24,6 +24,11 @@ one. See docs/releasing.md.
   registered as `https://<user>:<token>@host/...` went whole and landed in the receiving task's notes; now the
   delegator drops an http(s) URL's userinfo and any other scheme's password, and the receiver does the same to what
   an older delegator sends. ssh and scp-style URLs keep their user (docs/sardars.md).
+- `bin/toli doctor` no longer calls a firewall-blocked peer listener fine (T5045). It said `running` while the macOS
+  firewall dropped every inbound connection, so replies queued for days. Now it connects to the running listener on
+  each of its own non-loopback addresses and, on macOS, asks the application firewall about the Bun it runs: an
+  address that refuses, or a firewall blocking bun or all incoming connections, is a `peer-inbound` warning
+  (`inbound unreachable, probably a firewall`) with the macOS or Linux fix (docs/peers.md "The listener").
 
 ## v0.8.0 - 2026-12-03
 
