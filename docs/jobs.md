@@ -75,6 +75,9 @@ Jobs never run inside your chat. Every minute something checks for due jobs and 
   `logs/tick.log` and exits 124, so a hung tick never holds later ticks for longer. `toli-tick.service` carries
   `TimeoutStartSec=185min` as a backstop; a unit written before T4878 has none (`infinity`), and
   `bin/toli schedule install` or `bin/toli upgrade` rewrites it.
+  A finished tick does not hold up the ones after it either: once its work is done (job runs included) it exits
+  within 10 s even if something (a peer connection, say) still holds the process, and logs
+  `tick finished, but something still held the process 10 s later: exiting` to `logs/tick.log`.
 
 Each tick first records when it started, in `state/tick-last.json`. `bin/toli doctor` fails (`fail tick`) when the
 tick is installed and the last one started more than `tick.staleMinutes` ago (config/machine.json, default 10): the

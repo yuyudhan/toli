@@ -45,6 +45,7 @@ import {
 import { jobModel, limitPauseFor, noticePause } from "./limit-pause.ts";
 import { dryRun as envDryRun } from "./os-scheduler.ts";
 import { TICK_DEADLINE_MINUTES, TickDeadline } from "./tick-deadline.ts";
+import { exitSoonAfterTick } from "./tick-exit.ts";
 import { tickLog } from "./tick-log.ts";
 import { exchangeMessages, keepExchanging } from "./tick-messages.ts";
 
@@ -301,6 +302,7 @@ export async function jobCommand(argv: string[]): Promise<void> {
                 stuck = await tick();
             } finally {
                 runHook("post-tick");
+                exitSoonAfterTick();
             }
             // A tick past its deadline still awaits its stuck step, which never settles: only exiting ends it.
             if (stuck !== null) process.exit(124);
