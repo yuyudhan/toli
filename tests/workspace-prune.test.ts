@@ -1,7 +1,8 @@
 // `bin/toli workspace prune` never removes a task worktree holding unlanded work (T1218).
 import { describe, expect, test } from "bun:test";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { runRecord } from "./catch-up-fixture.ts";
 import { type Sandbox, sandbox, withProject } from "./helpers.ts";
 
 function coordinator(): Sandbox {
@@ -130,5 +131,64 @@ describe("workspace prune", () => {
         expect(pruned).toContain("kept\tapp/T1\ttask is active");
         expect(existsSync(join(worktree, "T1.txt"))).toBe(true);
         expect(box.git(clone, ["branch", "--list", "toli/m1/T1-pushed"])).toContain("toli/m1/T1-pushed");
+    }, 60_000);
+
+    test("keeps a landed worktree while its task is open or a jawan still works on it, with or without --project", () => {
+        const box = coordinator();
+        project(box, "Done", "Spawned", "Queued run", "Native", "Active", "Held", "Queued");
+        for (const id of ["T1", "T2", "T3", "T4", "T5", "T6", "T7"]) box.ok(["workspace", "prepare", id]);
+        // Each a done task whose jawan still works: a jawan may mark its task done before it stops.
+        for (const id of ["T1", "T2", "T3"]) box.ok(["task", "done", id]);
+        runRecord(box, "j-20261204-080000-aaaa", { task: "T2", project: "app" });
+        runRecord(box, "j-20261204-080000-bbbb", {
+            task: "T3",
+            project: "app",
+            status: "queued",
+            supervisorPid: null,
+            pid: null,
+        });
+        box.ok(["task", "start", "T4", "--agent", "T4Agent"]);
+        box.ok(["task", "done", "T4"]);
+        mkdirSync(join(box.root, "state", "agents"), { recursive: true });
+        writeFileSync(
+            join(box.root, "state", "agents", "T4Agent.json"),
+            JSON.stringify({ pid: process.pid, at: new Date().toISOString() }),
+        );
+        box.ok(["task", "start", "T5"]);
+        box.ok(["task", "start", "T6"]);
+        box.ok([
+            "task",
+            "hold",
+            "T6",
+            "--question",
+            "Which way?",
+            "--option",
+            "left => go left",
+            "--option",
+            "right => go right",
+        ]);
+        const holder = join(box.root, "projects", ".worktrees", "app");
+        const kept = [
+            "kept\tapp/T2\tjawan run j-20261204-080000-aaaa is running",
+            "kept\tapp/T3\tjawan run j-20261204-080000-bbbb is queued",
+            "kept\tapp/T4\tjawan T4Agent still runs",
+            "kept\tapp/T5\ttask is active",
+            "kept\tapp/T6\ttask is held",
+            "kept\tapp/T7\ttask is queued",
+        ];
+
+        for (const args of [["--dry-run"], ["--dry-run", "--project", "app"]]) {
+            const dry = box.ok(["workspace", "prune", ...args]);
+            expect(dry).toMatch(/would remove\tapp\/T1\tlanded on main/);
+            for (const line of kept) expect(dry).toContain(line);
+            for (const id of ["T2", "T3", "T4", "T5", "T6", "T7"])
+                expect(dry).not.toContain(`would remove\tapp/${id}\t`);
+        }
+
+        const pruned = box.ok(["workspace", "prune"]);
+        expect(pruned).toMatch(/removed\tapp\/T1\tlanded on main/);
+        for (const line of kept) expect(pruned).toContain(line);
+        expect(existsSync(join(holder, "T1"))).toBe(false);
+        for (const id of ["T2", "T3", "T4", "T5", "T6", "T7"]) expect(existsSync(join(holder, id))).toBe(true);
     }, 60_000);
 });

@@ -256,6 +256,12 @@ export function agentState(task: Task & { agent: string }, at: Date, graceMinute
     return { state: "silent", since: recorded, evidence: null };
 }
 
+/** Whether agent `agent`'s own report says it runs now: it names no end and is fresh (`freshReport`). */
+export function agentReportRunning(agent: string, at: Date, graceMinutes: number): boolean {
+    const report = readReport(agent);
+    return report !== null && report.endedAt === undefined && freshReport(report, at, graceMinutes);
+}
+
 /**
  * Whether `task`'s jawan is a native harness subagent (`nativeAgent`) that works now: its `agentState` is live and it
  * waits on nothing (`task wait`). A waiting jawan holds no checkout and takes no run slot.
@@ -276,6 +282,5 @@ export function workingSubagent(task: Task, at: Date, graceMinutes: number): tas
     if (task.status !== "active" || !nativeAgent(task) || agentState(task, at, graceMinutes).state !== "live")
         return false;
     if (task.waitingOn === undefined) return true;
-    const report = readReport(task.agent);
-    return report !== null && report.endedAt === undefined && freshReport(report, at, graceMinutes);
+    return agentReportRunning(task.agent, at, graceMinutes);
 }

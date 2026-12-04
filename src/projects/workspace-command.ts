@@ -10,10 +10,13 @@ import { bunCommand } from "../core/bun-argv.ts";
 import { git, isGitRepo } from "../core/git.ts";
 import { paths } from "../core/paths.ts";
 import { now, out, printJson, readJson, run, ToliError, withLock, writeJsonAtomic } from "../core/util.ts";
+import { activeRuns, type JawanRun } from "../jawans/runs.ts";
+import { agentReportRunning, nativeAgent } from "../records/agents.ts";
 import { loadBacklog, type Task, type TaskWorkspace } from "../records/backlog.ts";
+import { staleTaskMinutes } from "../records/stale.ts";
 import { landingBranches, type PruneResult, pruneLandedBranches, pruneResult } from "./branch-prune.ts";
 import { findProject, loadProjects, type Project } from "./projects.ts";
-import { gitWorktrees, prepareWorkspace, unmergedCount } from "./workspace.ts";
+import { gitWorktrees, prepareWorkspace, samePath, unmergedCount } from "./workspace.ts";
 import { removalHazard } from "./workspace-hazard.ts";
 import { rebuildWorkspace } from "./workspace-rebase.ts";
 
@@ -182,18 +185,39 @@ function removeWorktree(entry: WorktreeEntry, head: string, dryRun: boolean): Pr
     );
 }
 
+/** The task statuses whose worktree prune may remove: the task is over. */
+const FINISHED: readonly Task["status"][] = ["done", "dropped"];
+
 /**
- * Prune one worktree: only a done/dropped task's, and never one holding unlanded work or a `hazard` (no flag skips
- * this). `pushed`: this prune's fetch of the task's origin branch succeeded and that branch holds HEAD.
+ * Why a task worktree stays whatever its git state, or null when its task is over and no jawan works on it: no task by
+ * its id in the backlog, a task not done or dropped (queued, active, held), a `bin/toli spawn` run of the task or in
+ * the worktree still queued or running, or the task's native subagent whose own report says it still runs (a jawan
+ * may mark its task done before it stops). Every prune runs this one check, with or without --project (T1144).
  */
-function pruneOne(entry: WorktreeEntry, pushed: boolean, hazard: string | null, dryRun: boolean): PruneResult {
+function taskHold(worktree: TaskWorktree, runs: readonly JawanRun[], at: Date): string | null {
+    const task = worktree.task;
+    if (task === undefined) return "no task with this id in the backlog";
+    if (!FINISHED.includes(task.status)) return `task is ${task.status}`;
+    const live = runs.find((entry) => entry.task === task.id || samePath(entry.cwd, worktree.gitPath));
+    if (live !== undefined) return `jawan run ${live.id} is ${live.status}`;
+    if (nativeAgent(task) && agentReportRunning(task.agent, at, staleTaskMinutes()))
+        return `jawan ${task.agent} still runs`;
+    return null;
+}
+
+/**
+ * Prune one worktree: never one `taskHold` keeps, holding unlanded work or a `hazard` (no flag skips this). `pushed`:
+ * this prune's fetch of the task's origin branch succeeded and that branch holds HEAD.
+ */
+function pruneOne(
+    entry: WorktreeEntry,
+    hold: string | null,
+    pushed: boolean,
+    hazard: string | null,
+    dryRun: boolean,
+): PruneResult {
     const id = `${entry.project}/${entry.task}`;
-    if (entry.status !== "done" && entry.status !== "dropped")
-        return pruneResult(
-            "kept",
-            id,
-            entry.status === "unknown" ? "no task with this id in the backlog" : `task is ${entry.status}`,
-        );
+    if (hold !== null) return pruneResult("kept", id, hold);
     if (entry.head === null) return pruneResult("kept", id, "no checked-out commit to check");
     const unlanded = unlandedWork(entry, pushed);
     if (unlanded !== null) return { fields: ["kept", id, unlanded], text: `kept: ${unlanded}` };
@@ -219,7 +243,7 @@ function fetchOrigin(worktrees: TaskWorktree[], landing: { clone: string; branch
         const base = worktree.task?.workspace?.base ?? null;
         if (base !== null)
             wanted.set(fetchKey(worktree.clone, base), { clone: worktree.clone, refspec: base, branch: null });
-        const finished = worktree.task?.status === "done" || worktree.task?.status === "dropped";
+        const finished = worktree.task !== undefined && FINISHED.includes(worktree.task.status);
         if (!finished || worktree.branch === null) continue;
         const refspec = `+refs/heads/${worktree.branch}:refs/remotes/origin/${worktree.branch}`;
         wanted.set(fetchKey(worktree.clone, refspec), { clone: worktree.clone, refspec, branch: worktree.branch });
@@ -257,10 +281,14 @@ function pruneCommand(argv: string[]): void {
         return landingBranches(entry, clone).map((branch) => ({ clone, branch }));
     });
     const fetched = fetchOrigin(taskWorktrees(project), landing);
+    // Read after the fetch, like each worktree's git state: a task or run may change meanwhile.
+    const runs = activeRuns();
+    const at = now();
     const results = taskWorktrees(project).map((worktree) => {
+        const hold = taskHold(worktree, runs, at);
         const entry = worktreeEntry(worktree);
         const pushed = entry.head !== null && entry.unmerged !== 0 && pushedToOrigin(worktree, entry.head, fetched);
-        return pruneOne(entry, pushed, removalHazard(worktree.gitPath), dryRun);
+        return pruneOne(entry, hold, pushed, removalHazard(worktree.gitPath), dryRun);
     });
     // After the worktrees: a branch a removed worktree had checked out is free to go now.
     results.push(...projects.flatMap((entry) => pruneLandedBranches(entry, dryRun)));
