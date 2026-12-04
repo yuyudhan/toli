@@ -13,7 +13,7 @@
 //      still under the floor after 2, held targets are trimmed (T3133), others a live build holds swept (live-sweep.ts);
 //   2. `node_modules/` and `dist/` of those idle checkouts, except a project main clone's `node_modules/` (builds run
 //      there between jobs and cannot reinstall dependencies themselves; cargo rebuilds a wiped `target/` on its own).
-//      One deleted within 6 h that grew back to under 2 GB stays over the emergency level (T2122, disk-regrown.ts);
+//      One deleted within 6 h that grew back to under 2 GB (du read in full) stays over the emergency level (T2122);
 //   3. Docker build cache and unused images, not while a pull or build runs and not every minute (docker-prune.ts);
 //   4. sccache past min(its own cap, capacity.sccacheCapGB), then Go's build cache unless a go build is live;
 // Under the emergency level (max(5 GB, 3% of the disk), at most the floor) it goes on, re-checking free disk after
@@ -29,14 +29,14 @@
 // is never deleted at any step, the last resort included (container-mounts.ts). Every action goes to logs/disk.log.
 // It runs inline before every jawan start; the minute tick starts it detached (disk-before-work.ts), so a keeper
 // slowed by a starved disk never holds the tick up.
-// A live pid in state/disk-keep.pause (touched within 2 h) holds it off. On a full disk it writes nothing before it
-// has freed something, and when it fails anyway the fallback sweeps stale artifacts out of every target nothing uses.
+// A live pid in state/disk-keep.pause (touched within 2 h) holds it off. It logs its start and each step's start at
+// once (T1430), the rest once it has freed something; if it fails, a fallback sweeps idle targets' stale artifacts.
 // capacity.diskKeep false switches all of this off but `bin/toli disk keep` by hand: low disk then only alerts the
 // inbox (disk-alert.ts). Details: docs/disk.md.
 import { rmSync } from "node:fs";
 import { loadMachine } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
-import { out, ToliError, warn } from "../core/util.ts";
+import { ToliError, warn } from "../core/util.ts";
 import { dryRun as envDryRun } from "../jobs/os-scheduler.ts";
 import { cacheVolumeNames, freeCacheVolumes } from "./cache-volumes.ts";
 import { wipeNow } from "./cargo-lock.ts";
@@ -64,6 +64,7 @@ import {
     expirePause,
     gb,
     KEEPER_LOCK,
+    keeperVoice,
     logSkipOnce,
     machineFloor,
     PAUSE_EXPIRY_MS,
@@ -163,29 +164,18 @@ export function keepDisk(options: KeepOptions = {}): KeepReport {
     };
     if (freeBeforeGB >= floorGB) {
         const released = dryRun ? null : releaseDiskHold(`free ${gb(freeBeforeGB)} is back over the floor`);
-        if (released !== null) {
-            report.lines.push(released);
-            if (options.echo) out(released);
-            const log = new DiskLog(false);
-            log.add(released);
-            log.open();
-        }
+        if (released !== null) keeperVoice(report.lines, options.echo === true, new DiskLog(false)).sayNow(released);
         report.jobsPaused = currentDiskHold() !== null;
         return report;
     }
     const log = new DiskLog(dryRun);
     if (dryRun) log.open();
-    const say = (line: string): void => {
-        report.lines.push(line);
-        if (options.echo) out(line);
-        log.add(line);
-    };
+    const { show, say, sayNow } = keeperVoice(report.lines, options.echo === true, log);
     // Why the keeper does not run this time: reported every time, logged only when the reason (`key`) changes.
     const skip = (key: string, reason: string): KeepReport => {
         const line = `free ${gb(freeBeforeGB)} < ${floorText(report)}: ${reason}`;
-        report.lines.push(line);
+        show(line);
         report.jobsPaused = currentDiskHold() !== null;
-        if (options.echo) out(line);
         logSkipOnce(log, key, line);
         return report;
     };
@@ -214,9 +204,13 @@ export function keepDisk(options: KeepOptions = {}): KeepReport {
         let simulated = 0;
         const free = (): number => (dryRun ? freeBeforeGB + simulated : freeGB());
         const enough = (): boolean => free() >= floorGB;
-        say(`free ${gb(freeBeforeGB)} < ${floorText(report)}: freeing build output until free space is back there`);
+        sayNow(`free ${gb(freeBeforeGB)} < ${floorText(report)}: freeing build output until free space is back there`);
         if (claim.kind === "unwritable")
             say(`cannot write ${paths.lock(KEEPER_LOCK)} (${claim.reason}): freeing without the keeper lock`);
+        // A step's start, with free disk then, when free disk is still under `levelGB` (the floor by default).
+        const begin = (step: string, what: string, levelGB = floorGB): void => {
+            if (free() < levelGB) sayNow(`starting ${step}: ${what} (free ${gb(free())})`);
+        };
         const docker = keeperDocker(sizesOnce(hostDocker), report, say); // `docker system df -v` asked once per run.
         report.dockerVolumes = sayTargetVolumes(docker, say);
         const checkouts = projectCheckouts();
@@ -261,7 +255,9 @@ export function keepDisk(options: KeepOptions = {}): KeepReport {
             say(`deleted ${path}, freed ${gb(Math.max(0, free() - before))} (${step})`);
         };
         // 0: a target a killed keeper renamed aside and never deleted: nothing builds into it, so it goes first, whole.
-        for (const leftover of checkouts.flatMap(wipeLeftovers))
+        const leftovers = checkouts.flatMap(wipeLeftovers);
+        if (leftovers.length > 0) begin("step 0", `${leftovers.length} leftover folders of interrupted target wipes`);
+        for (const leftover of leftovers)
             remove(leftover, "step 0: leftover of an interrupted target wipe", (dry) =>
                 dry ? null : removeTree(leftover),
             );
@@ -320,6 +316,7 @@ export function keepDisk(options: KeepOptions = {}): KeepReport {
         const simulate = (size: number): void => {
             simulated += size;
         };
+        begin("step 1", "build output of finished no-mistakes runs, idle build-cache volumes, idle targets");
         freeRunWorktrees({ dryRun, checkouts, enough, remove, say });
         // 1, before any checkout's build folder: Docker volumes of build caches no container uses, running or stopped
         // (T2232: a release lane's 120 GB target went twice while an unused 112 GB cargo-target volume stayed).
@@ -334,6 +331,7 @@ export function keepDisk(options: KeepOptions = {}): KeepReport {
                 sweep(dir.path, "step 1: stale artifacts of an idle target");
         const wipeTarget: DeleteIt = (dir, dry) => wipeNow(dir.path, dry, pauseHold);
         idleTier(1, ["target"], wipeTarget);
+        begin("step 2", "node_modules and dist of idle checkouts");
         idleTier(2, ["node_modules", "dist"], (dir, dry) => {
             const open = openBelow(dir.path);
             if (open.length > 0) return `open files, e.g. ${open.join(", ")}`;
@@ -343,6 +341,7 @@ export function keepDisk(options: KeepOptions = {}): KeepReport {
         for (const dir of dirs.filter((held) => held.kind === "target"))
             if (!enough()) sweep(dir.path, HELD_TRIM_STEP, holdOf(dir, sweepHolders, false) === null ? "live" : "trim");
         // 3 and 4: machine-wide caches.
+        begin("steps 3 and 4", "Docker build cache and images, compiler caches");
         if (!enough()) {
             const freeNow = free();
             pruneDocker({ dryRun, freeGB: freeNow, emergency: freeNow < report.emergencyGB }, say);
@@ -357,6 +356,7 @@ export function keepDisk(options: KeepOptions = {}): KeepReport {
         const over = (): boolean => free() >= report.emergencyGB;
         // 1 and 2 again: a regrown folder left alone over the emergency level goes now that free disk is under it.
         recent.underEmergency(over);
+        begin("step 5", "idle Docker build volumes, under the emergency level", report.emergencyGB);
         const toOver = { dryRun, free, stop: over, simulate };
         if (!enough() && !over() && freeIdleVolumes(toOver, say, docker) > 0) log.open();
         // 1 again, after the idle build volumes of 5: a held clone's target (softHold) is trimmed again, by atime only,
@@ -372,7 +372,7 @@ export function keepDisk(options: KeepOptions = {}): KeepReport {
         // A run that ends under the emergency level with only such folders left pauses new jobs instead (disk-hold.ts).
         if (!over()) {
             report.lastResort = true;
-            say(
+            sayNow(
                 `free ${gb(free())} is under the emergency level ${gb(report.emergencyGB)}: deleting Playwright's browsers; build folders in use stay`,
             );
             const browsers = playwrightBrowsers();

@@ -115,7 +115,11 @@ folder and its direct children: a build rewrites `target/debug`, `node_modules/.
 going on now goes last. No step takes build output in use. Steps 5 and 6, and a held clone's `target/` (step 1), run
 only under the emergency level and stop as soon as free space is over it. Each item freed is logged with its size and
 its step (`deleted <path>, freed X GB (step 1: idle target)`, `removed docker volume <name> (23.1 GB), freed 22.0 GB
-(step 5: idle build volume)`).
+(step 5: idle build volume)`). The run's start (`free X GB < floor Y GB: freeing build output until free space is back
+there`) and each step it starts while free space is still under the floor (under the emergency level for step 5), with
+free space then (`starting step 2: node_modules and dist of idle checkouts (free X GB)`; step 0 only when there are
+leftovers), go to `logs/disk.log` the moment they happen, so a run that takes an hour on a starved disk shows how far
+it got (T1430).
 
 0. Leftovers of an interrupted target wipe (see 1): every untracked `<name>.toli-wipe-<ms>` folder of a checkout, which
    nothing builds into any more, is deleted whole before anything else, root-owned files through a throwaway container
@@ -321,7 +325,10 @@ them (never sudo)`).
     0.6 GB `target/` went 71 times in one day, free disk 33.7 GB against a floor of 34). A regrown folder of 2 GB or
     more (`du -sk`, read only for a folder deleted within the 6 h) goes again like any idle one: deleting it frees a
     real share of the gap to the floor, and the rule had left idle cargo targets of 6.6 GB to 21 GB alone for hours
-    on machines under the floor. 2 GB is over 3x the T2122 folder and under a third of the smallest of those. A run
+    on machines under the floor (T1429: a 49.5 GB target refilled to 64 GB within 4 h while free disk stayed under the
+    floor, then fell to 0.1 GB before the emergency level freed it). So does one whose size `du` cannot read in full
+    (an unreadable subfolder, a timeout on a starved disk): a partial total is no proof it is small. 2 GB is over 3x
+    the T2122 folder and under a third of the smallest of those. A run
     that ends under the floor names each folder it left alone this way, with its size and when the 6 h end
     (`done, still under the floor: ...; left alone as regrown: <path> (0.6 GB, until <time> UTC), ...`). Each real
     deletion of those steps is recorded with its time in `state/disk-keep.deleted.json`
@@ -501,12 +508,13 @@ cap: trimmed ...; stopped the sccache server (pid N), the next compile starts a 
 
 ## On a full disk
 
-`bin/toli disk keep` works at 0 bytes free. It writes nothing before it has freed something: log lines wait in
-memory until the first deletion (then go to `logs/disk.log`), `bin/toli disk` runs Bun with its transpiler cache off
-(`BUN_RUNTIME_TRANSPILER_CACHE_PATH=0`), and a keeper lock it cannot write is done without (the log says
-`freeing without the keeper lock`). A write that fails never stops it. It runs no shell and expands no glob, so it
-behaves the same under any login shell (a zsh loop over `*/target` aborts with `no matches found` when one pattern
-matches nothing). If the keeper fails anyway (free disk unreadable, a broken `config/machine.json`), a fallback
+`bin/toli disk keep` works at 0 bytes free. A write that fails never stops it: it writes its start and each step's
+start at once, and any other line waits in memory until the first deletion (then goes to `logs/disk.log`); a line it
+could not write waits, in order and with the time it happened, for the next write that succeeds. `bin/toli disk` runs
+Bun with its transpiler cache off (`BUN_RUNTIME_TRANSPILER_CACHE_PATH=0`), and a keeper lock it cannot write is done
+without (the log says `freeing without the keeper lock`). It runs no shell and expands no glob, so it behaves the same
+under any login shell (a zsh loop over `*/target` aborts with `no matches found` when one pattern matches nothing).
+If the keeper fails anyway (free disk unreadable, a broken `config/machine.json`), a fallback
 sweeps the stale artifacts out of every target nothing uses, with no keeper lock and no free-disk reading: every entry
 directly inside `<profile>/deps`, `build`, `.fingerprint` and `incremental` (any profile dir up to three levels down:
 `target/debug`, `target/<triple>/release`, ...) that went unused for `capacity.diskSweepStaleMinutes` (default 180).

@@ -3,21 +3,23 @@
 import { readFileSync } from "node:fs";
 import { paths } from "../core/paths.ts";
 import { now, writeJsonAtomic } from "../core/util.ts";
-import { sizeGB } from "./disk-scan.ts";
+import { measuredGB } from "./disk-scan.ts";
 import { describe, gb } from "./disk-state.ts";
 
 /**
  * How long a build folder the keeper deleted (steps 1 and 2) is left alone once it grows back, while free disk is over
- * the emergency level and the folder is under REDELETE_REGROWN_GB: a folder a build refills within a minute frees next
- * to nothing, and deleting it again every minute only costs that build its cache (T2122: one 0.6 GB target deleted 71
- * times a day, free disk just under the floor all along).
+ * the emergency level and the folder is measured under REDELETE_REGROWN_GB: a folder a build refills within a minute
+ * frees next to nothing, and deleting it again every minute only costs that build its cache (T2122: one 0.6 GB target
+ * deleted 71 times a day, free disk just under the floor all along).
  */
 export const REDELETE_AFTER_MS = 6 * 60 * 60_000;
 
 /**
  * A regrown folder of at least this size goes again like any idle one: deleting it frees a real share of a floor gap.
  * Over 3x the 0.6 GB target T2122 deleted 71 times a day; under a third of the smallest idle cargo targets (6.6 GB to
- * 21 GB) the 6 h rule left alone on machines under the floor.
+ * 21 GB) the 6 h rule left alone on machines under the floor. So does one whose size `du` cannot read in full: its
+ * partial total says nothing of how much it would free (T1429: a 49.5 GB target refilled to 64 GB in 4 h while free
+ * disk fell from under the floor to 0.1 GB).
  */
 export const REDELETE_REGROWN_GB = 2;
 
@@ -50,14 +52,14 @@ export class RecentDeletions {
 
     /**
      * Why `path`, deleted lately and back since, stays for now; null when it may go. Free disk, then the folder's size
-     * (`du`), is read only for a folder deleted lately. A folder left alone gets `later` (its deletion under the
-     * emergency rule) through `underEmergency`.
+     * (`du`), is read only for a folder deleted lately; only one measured small stays. A folder left alone gets `later`
+     * (its deletion under the emergency rule) through `underEmergency`.
      */
     regrown(path: string, freeGB: () => number, emergencyGB: number, later: () => void): string | null {
         const at = this.recent.get(path);
         if (at === undefined || freeGB() < emergencyGB) return null;
-        const size = sizeGB(path);
-        if (size >= REDELETE_REGROWN_GB) return null;
+        const size = measuredGB(path);
+        if (size === null || size >= REDELETE_REGROWN_GB) return null;
         this.waiting.push(later);
         const untilMs = at + REDELETE_AFTER_MS;
         this.left.push({ path, sizeGB: size, untilMs });

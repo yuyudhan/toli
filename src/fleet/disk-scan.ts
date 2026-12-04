@@ -293,11 +293,26 @@ export function heldOpenBelow(
     return held;
 }
 
+/** `du -sk` of a folder: its total in GB (NaN when du printed none), and whether du read all of it in time. */
+function duGB(path: string): { gb: number; complete: boolean } {
+    const result = run(["du", "-sk", path], { timeoutMs: 600_000 });
+    const gb = Number(result.stdout.trim().split(/\s+/)[0]) / 1024 / 1024;
+    return { gb, complete: result.code === 0 && !result.timedOut };
+}
+
 /** Size of a folder in GB from `du -sk` (0 when du fails). */
 export function sizeGB(path: string): number {
-    const result = run(["du", "-sk", path], { timeoutMs: 600_000 });
-    const kb = Number(result.stdout.trim().split(/\s+/)[0]);
-    return Number.isFinite(kb) ? kb / 1024 / 1024 : 0;
+    const { gb } = duGB(path);
+    return Number.isFinite(gb) ? gb : 0;
+}
+
+/**
+ * Size of a folder in GB from `du -sk`; null when du could not read all of it (an unreadable subfolder, a timeout, no
+ * du), whose partial total would understate it.
+ */
+export function measuredGB(path: string): number | null {
+    const { gb, complete } = duGB(path);
+    return complete && Number.isFinite(gb) ? gb : null;
 }
 
 /** Files under `dir` (no symlinks followed) with size and mtime, for trimming a cache to its cap. */

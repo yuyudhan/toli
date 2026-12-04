@@ -1,7 +1,7 @@
 // The disk keeper's own files and processes (src/fleet/disk.ts): logs/disk.log, its lock state/disk-keep.lock, the
 // pause marker state/disk-keep.pause, and the background keeper, which the minute tick leaves all of the keeping to.
-// Each is handled so that a full disk never stops the keeper: log lines wait in memory until it has freed something,
-// a lock it cannot write is done without, and no failed write throws.
+// Each is handled so that a full disk never stops the keeper: a log line it cannot write waits in memory for the next
+// try, a lock it cannot write is done without, and no failed write throws.
 import { spawn as spawnChild } from "node:child_process";
 import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { cpus } from "node:os";
@@ -10,7 +10,7 @@ import { bunCommand } from "../core/bun-argv.ts";
 import { loadMachine, type Machine } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
 import { recordedProcessRuns } from "../core/pid-lock.ts";
-import { isJsonObject, now, pidAlive, writeJsonAtomic } from "../core/util.ts";
+import { isJsonObject, now, out, pidAlive, writeJsonAtomic } from "../core/util.ts";
 import { measureVolume } from "./measure.ts";
 import { capacityFor, diskKeepFloor } from "./resources.ts";
 
@@ -164,8 +164,8 @@ export function expirePause(): number | null {
 
 /**
  * logs/disk.log for one keeper run. Until `open()` (the keeper has freed something, or will free nothing: a dry run, a
- * skip) lines wait in memory, since on a full disk the very first write would fail. A failed write keeps its lines for
- * the next try and never stops the keeper.
+ * skip) `add` keeps lines in memory, since on a full disk most writes would fail; `addNow` tries to write them all at
+ * once. A failed write keeps its lines, in order, for the next try and never stops the keeper.
  */
 export class DiskLog {
     private readonly pending: string[] = [];
@@ -184,6 +184,15 @@ export class DiskLog {
         if (this.live) this.flush();
     }
 
+    /**
+     * Add `line` and try writing every waiting line now, open or not: the keeper's start and each step's start, so a
+     * slow run shows in the log while it goes (T1430). On a full disk the write fails and they all wait.
+     */
+    addNow(line: string): void {
+        this.add(line);
+        this.flush();
+    }
+
     /** Write the waiting lines: null once written, else why they could not be (they stay waiting). */
     flush(): string | null {
         if (this.pending.length === 0) return null;
@@ -196,6 +205,31 @@ export class DiskLog {
             return `${this.pending.length} lines not written to logs/disk.log: ${describe(error)}`;
         }
     }
+}
+
+/** How a keeper run reports a line: `show` into its report (and stdout with `echo`), `say` and `sayNow` also log it. */
+export type KeeperVoice = { show: (line: string) => void; say: (line: string) => void; sayNow: (line: string) => void };
+
+/**
+ * The keeper's voice over `lines` (its report's) and `log`: `say` logs once the log opens, `sayNow` at once, for the
+ * run's start and each step's start, so a slow run is never silent in logs/disk.log (T1430).
+ */
+export function keeperVoice(lines: string[], echo: boolean, log: DiskLog): KeeperVoice {
+    const show = (line: string): void => {
+        lines.push(line);
+        if (echo) out(line);
+    };
+    return {
+        show,
+        say: (line) => {
+            show(line);
+            log.add(line);
+        },
+        sayNow: (line) => {
+            show(line);
+            log.addNow(line);
+        },
+    };
 }
 
 /**

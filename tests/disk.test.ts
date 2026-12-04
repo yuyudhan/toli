@@ -324,6 +324,34 @@ printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\n/dev/x 20971
         const log = readFileSync(join(box.root, "logs", "disk.log"), "utf8");
         expect(log.split("\n").filter((line) => line.includes("already running"))).toHaveLength(1);
     });
+
+    keeperTest(
+        "a run writes its start and each step's start to logs/disk.log as it goes, in time order (T1430)",
+        () => {
+            const box = keeperBox();
+            box.ok(["init", "--name", "m1", "--role", "coordinator"]);
+            const diskLog = join(box.root, "logs", "disk.log");
+            const seen = join(box.root, "seen.log");
+            // A 1000 GB disk with 31 GB free: under the floor, over the emergency level (30 GB), and nothing to free, so
+            // the run deletes nothing that would open the log early.
+            box.stub("df", `kb=$((31 * 1048576))\n${dfLine(1000)}`);
+            box.stub("docker", "exit 1");
+            // Step 4 reads sccache's stats: what logs/disk.log holds then is what anyone watching a slow run sees.
+            box.stub("sccache", `[ -e "${seen}" ] || cat "${diskLog}" > "${seen}" 2>/dev/null; exit 2`);
+            box.ok(["disk", "keep", "--floor", "1000000000", "--json"], { env: { TOLI_DRY_RUN: "0" } });
+            const early = readFileSync(seen, "utf8");
+            expect(early).toContain(
+                "free 31.0 GB < floor 1000000000.0 GB: freeing build output until free space is back there",
+            );
+            for (const step of ["step 1", "step 2", "steps 3 and 4"]) expect(early).toContain(`starting ${step}: `);
+            expect(early).not.toContain("done, still under the floor");
+            const stamps = readFileSync(diskLog, "utf8")
+                .trim()
+                .split("\n")
+                .map((line) => line.slice(0, 24));
+            expect(stamps).toEqual([...stamps].sort());
+        },
+    );
 });
 
 describe("sccache stats", () => {

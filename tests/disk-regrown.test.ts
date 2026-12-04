@@ -69,4 +69,38 @@ describe("the disk keeper and a folder it deleted that grew back", () => {
         expect(lines).not.toContain(`deleted ${target}`);
         expect(existsSync(join(target, "debug", "deps", "libx.rlib"))).toBe(true);
     });
+
+    keeperTest(
+        "a big target that refilled within hours goes again under the floor, over the emergency level (T1429)",
+        () => {
+            // The incident: a 49.5 GB target deleted 4 h ago refilled to 64 GB; a 233 GB disk, floor 34.9, emergency
+            // level 6.9, free 27.7 GB. Left alone, the disk went on to 0.1 GB before the emergency level freed it.
+            const { box, target } = regrownTarget(240, 64);
+            setCapacity(box, { diskKeepGB: 34.9 });
+            const before = Math.round(27.7 * 1048576);
+            const after = Math.round(91.7 * 1048576);
+            box.stub("df", `if [ -e "${target}" ]; then kb=${before}; else kb=${after}; fi\n${dfLine(233)}`);
+            const lines = keep(box, []).lines.join("\n");
+            expect(lines).not.toContain(`skipped ${target}`);
+            expect(lines).toContain(`deleted ${target}, freed 64.0 GB (step 1: idle target)`);
+            expect(existsSync(target)).toBe(false);
+        },
+    );
+
+    keeperTest("a regrown target whose size du cannot read in full is never left alone as small (T1429)", () => {
+        const { box, target } = regrownTarget(240, 0);
+        // du reads only part of it (a root-owned subfolder, a timeout on a starved disk): a total far under its size.
+        box.stub(
+            "du",
+            `p="$2"; if [ "$p" = "${target}" ] && [ -e "$p" ]; then echo "du: cannot read directory '$p/debug': Permission denied" >&2; echo "512\t$p"; exit 1; fi; echo "4\t$p"`,
+        );
+        box.stub(
+            "df",
+            `if [ -e "${target}" ]; then kb=$((31 * 1048576)); else kb=$((52 * 1048576)); fi\n${dfLine(1000)}`,
+        );
+        const lines = keep(box, []).lines.join("\n");
+        expect(lines).not.toContain(`skipped ${target}`);
+        expect(lines).toContain(`deleted ${target}, freed 21.0 GB (step 1: idle target)`);
+        expect(existsSync(target)).toBe(false);
+    });
 });
