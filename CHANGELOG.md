@@ -15,6 +15,11 @@ one. See docs/releasing.md.
   `tick: past its deadline of 180 min, stuck in <step>` and exits 124. The systemd unit carries
   `TimeoutStartSec=185min` as a backstop (`bin/toli schedule install` or `bin/toli upgrade` rewrites an older unit). A
   headless run whose omp exited is done even while a process it left behind holds its output open (docs/jobs.md).
+- `bin/toli commit --merge <sha> --resolved -- <paths>` records a file deleted while resolving a `git merge` as
+  deleted (T4992). A file the merged ref adds or changes cleanly that you deleted in the working tree landed with the
+  ref's copy, as if never named; now it is absent from the merge commit, as with `git rm`. Conflicted paths deleted
+  to resolve a modify/delete or delete/modify conflict were already recorded as deleted; a named path absent
+  everywhere is still refused.
 
 ## v0.8.0 - 2026-12-03
 

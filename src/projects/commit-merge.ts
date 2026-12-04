@@ -148,7 +148,9 @@ function adoptedEdits(dir: string, tree: string, paths: string[]): string[] {
  * The paths the merge changes cleanly that the staged set holds exactly as in `parent`, the branch tip: the named
  * working-tree files a checkout with no `git merge` in progress still has at the tip's copy (T309: naming them, one
  * by one or by folder, staged that old copy over the merge result). Their merge result is put back in the attempt's
- * index; returns them. Run after staging the named paths and before any `--patch`, whose diffs checkMergeResult checks.
+ * index; returns them. An adopted merge's working tree holds the merge result, so a named path it dropped there was
+ * deleted by the committer (T4992: a file the ref adds that the branch had moved away) and stays deleted. Run after
+ * staging the named paths and before any `--patch`, whose diffs checkMergeResult checks.
  */
 export function keepMerged(attempt: Attempt, parent: string, merge: Merge): string[] {
     const candidates = merge.files.filter((file) => !merge.conflicts.includes(file));
@@ -167,16 +169,28 @@ export function keepMerged(attempt: Attempt, parent: string, merge: Merge): stri
             ...candidates,
         ]),
     );
-    const stale = candidates.filter((file) => !differ.has(file));
+    const same = candidates.filter((file) => !differ.has(file));
+    const deleted = merge.adopted ? absentFrom(attempt.dir, staged, same) : new Set<string>();
+    const stale = same.filter((file) => !deleted.has(file));
     if (stale.length > 0) attempt.gitOk(["--literal-pathspecs", "reset", "--quiet", merge.tree, "--", ...stale]);
     return stale;
+}
+
+/** The `paths` that `tree` in `dir` does not hold. */
+function absentFrom(dir: string, tree: string, paths: string[]): Set<string> {
+    if (paths.length === 0) return new Set();
+    const held = new Set(
+        gitPaths(dir, ["--literal-pathspecs", "ls-tree", "-r", "-z", "--name-only", tree, "--", ...paths]),
+    );
+    return new Set(paths.filter((file) => !held.has(file)));
 }
 
 /**
  * The last check of a merge commit's `tree` before it is written: `git merge-tree` run again must give the result
  * the build started from, every path where `tree` differs from it must be the committer's own (`owned`: conflicted,
  * named or patched), and no path the merge changes cleanly may end at the branch tip's copy (`parent`'s), which
- * would drop the merged side of it without any conflict. Refuses, naming the paths, when any of that fails.
+ * would drop the merged side of it without any conflict, except a path an adopted merge's committer deleted (see
+ * keepMerged). Refuses, naming the paths, when any of that fails.
  */
 export function checkMergeResult(
     dir: string,
@@ -212,7 +226,9 @@ export function checkMergeResult(
             ...clean,
         ]),
     );
-    const stale = clean.filter((file) => !moved.has(file));
+    const unmoved = clean.filter((file) => !moved.has(file));
+    const deleted = merge.adopted ? absentFrom(dir, tree, unmoved) : new Set<string>();
+    const stale = unmoved.filter((file) => !deleted.has(file));
     if (stale.length > 0)
         throw new ToliError(
             `refusing: the commit keeps the branch tip's copy of ${stale.join(", ")}, dropping what merging ${merge.ref} changes there without a conflict (git merge-tree ${merge.tree.slice(0, 12)}); nothing was committed. Leave them out so the merge result lands, or undo the merged change in a commit of its own`,
