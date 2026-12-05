@@ -65,6 +65,9 @@ one. See docs/releasing.md.
   (`TOLI_CHECK_BASE`), and counts only against that same base in `gate run`, `gate check`, `commit`, `push --sha`,
   `pr create` and the pre-push hook, so a pass for one base is never reused for another. Passes recorded before the
   upgrade carry no base and run once more (T1635).
+- A delegated task's brief never loses to an older brief with the same task id on the receiving machine: it is
+  saved as `T<n>-from-<delegation id>.md` when `T<n>.md` exists, never overwriting it, and the task records which
+  file is its brief for `task show`, re-dispatches and stale-task hints (T5264, docs/sardars.md).
 - Re-dispatch never starts a waiting task, a parked subagent, a task with a delegation out, or a reopened task's
   verify brief (T1243, T4964, T1120, T665); continuations and spawns for one task exclude each other (T464); a done
   or dropped task keeps no "waiting on" (T4926).
