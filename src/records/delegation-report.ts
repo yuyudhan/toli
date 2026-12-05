@@ -4,18 +4,18 @@
 // outcome (done, held, dropped), wakes that machine's lead with `<owner>/T<n> <status>: <title>`. Delivery goes
 // through the outbox, so an unreachable delegator gets it from the minute tick; a repeat is applied once. Each report
 // carries the whole task (src/records/update-fit.ts), so a new one replaces the one still waiting there (T2226).
-import { existsSync, readFileSync, rmSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
 import { coordinatorName, type FleetMachine, fleetMachine, loadMachine } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
 import { now, requireName, stamp, ToliError, warn } from "../core/util.ts";
-import { redactText } from "../jawans/redact-config.ts";
 import { type OutboxItem, sendNow } from "../jobs/outbox.ts";
 import { queuedItems } from "../jobs/outbox-queue.ts";
 import { fitTitle } from "../peer/envelope.ts";
 import type { Status, Task } from "./backlog.ts";
 import type { HoldOption } from "./hold-options.ts";
 import { liveDelegations } from "./placement.ts";
+import { reportText } from "./report-text.ts";
 import { fitUpdate } from "./update-fit.ts";
 
 /** A delegating machine's task that a delegated task works for: `<machine>/<task>`. */
@@ -150,7 +150,6 @@ export type DelegationUpdate = {
 
 /** The statuses a delegator is woken for: the task finished, has a question, or was given up. */
 export const REPORTED: readonly Status[] = ["done", "held", "dropped"];
-const REPORT_LIMIT = 4000;
 
 /** `<machine>/T<n>`: a task id unique across the fleet. */
 export function fleetId(machine: string, id: string): string {
@@ -216,16 +215,6 @@ export function reportDue(before: Task, after: Task): boolean {
         before.commit !== after.commit ||
         before.report !== after.report
     );
-}
-
-function reportText(task: Task): string | null {
-    if (task.report === undefined) return null;
-    const path = isAbsolute(task.report) ? task.report : join(paths.root(), task.report);
-    if (!existsSync(path)) return null;
-    const text = redactText(readFileSync(path, "utf8")).trimEnd();
-    return text.length <= REPORT_LIMIT
-        ? text
-        : `${text.slice(0, REPORT_LIMIT)}\n[... truncated; full report on the owner]`;
 }
 
 /**

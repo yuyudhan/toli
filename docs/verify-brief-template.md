@@ -152,6 +152,8 @@ the PR/MR?" --option "yes => a jawan pushes and opens the PR/MR" --option "no =>
 
 ## Report format
 
+The Verdict line is the report's first line, with nothing above it.
+
     Verdict: <PASS <sha> | GAPS | HELD> - one sentence
     Checks: <Goal Stop when / acceptance line - PASS/GAP - evidence>, one per line
     Evidence:

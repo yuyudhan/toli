@@ -2,7 +2,8 @@
 // carries only the latest notes that fit the peer body limit, with how many earlier ones it left out, and the
 // delegator copies each note once.
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bodyLimit } from "../src/peer/envelope.ts";
 import type { Task } from "../src/records/backlog.ts";
@@ -74,5 +75,47 @@ describe("a delegated task's update fits the peer body limit", () => {
         expect(copied().slice(-2)).toEqual(["m2/T1: n7", "m2/T1: n8"]);
         expect(copied()).toHaveLength(6);
         expect(parent(m1).delegates?.["m2/T1"]).toMatchObject({ notes: 8 });
+    });
+});
+
+describe("a delegated task's clipped report keeps its outcome lines", () => {
+    const LIMIT = 4000;
+    const MARKER = "\n[... truncated; full report on the owner]";
+    const sent = (text: string): string | null => {
+        const dir = mkdtempSync(join(tmpdir(), "toli-report-"));
+        try {
+            const report = join(dir, "T223.md");
+            writeFileSync(report, text);
+            return delegationUpdate("m2", { ...busyTask(1, 10), report }, { machine: "m1", task: "T2705" }).report;
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    };
+
+    test("a Verdict line after a long header leads the clipped report, within the limit", () => {
+        const report = sent(`# Header\n${"h".repeat(5000)}\nVerdict: PASS abc1234 - all checks hold\nChecks: ok\n`);
+        expect(report).toStartWith("Verdict: PASS abc1234 - all checks hold\n# Header\nhhh");
+        expect(report).toEndWith(MARKER);
+        expect(report?.length).toBeLessThanOrEqual(LIMIT + MARKER.length);
+    });
+
+    test("Result lines are kept in order and not repeated in the head", () => {
+        const report = sent(`Result: READY abc1234\n${"h".repeat(5000)}\nnotResult: x\nResult: second\n`) ?? "";
+        expect(report).toStartWith("Result: READY abc1234\nResult: second\nhhh");
+        expect(report.split("Result: READY").length).toBe(2);
+        expect(report).not.toContain("notResult");
+        expect(report.length).toBeLessThanOrEqual(LIMIT + MARKER.length);
+    });
+
+    test("outcome lines too long for the limit are capped, still within it", () => {
+        const line = `Verdict: ${"v".repeat(3000)}`;
+        const report = sent(`${"h".repeat(5000)}\n${line}\n${line}\n`) ?? "";
+        expect(report).toStartWith(`${line}\nhhh`);
+        expect(report.length).toBeLessThanOrEqual(LIMIT + MARKER.length);
+    });
+
+    test("a report under the limit is sent unchanged", () => {
+        const text = "# Short\n\nsome detail\nVerdict: PASS abc1234 - fine";
+        expect(sent(`${text}\n`)).toBe(text);
     });
 });
