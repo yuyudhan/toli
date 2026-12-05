@@ -68,6 +68,8 @@ one. See docs/releasing.md.
 - A delegated task's brief never loses to an older brief with the same task id on the receiving machine: it is
   saved as `T<n>-from-<delegation id>.md` when `T<n>.md` exists, never overwriting it, and the task records which
   file is its brief for `task show`, re-dispatches and stale-task hints (T5264, docs/sardars.md).
+- `bin/toli build-slot` on Linux no longer has systemd-run expand `${var}` in the command before the shell runs it,
+  so a gate line using `${port}` and the like gets its real values instead of empty strings (T5254).
 - Re-dispatch never starts a waiting task, a parked subagent, a task with a delegation out, or a reopened task's
   verify brief (T1243, T4964, T1120, T665); continuations and spawns for one task exclude each other (T464); a done
   or dropped task keeps no "waiting on" (T4926).
