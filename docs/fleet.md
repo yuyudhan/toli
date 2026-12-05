@@ -343,7 +343,8 @@ script of plain tools (`sysctl`, `vm_stat` and `top` on macOS; `/proc`, `nproc` 
 the `bin/toli` commands every release has (`lead status`, `task list --json`, `runs --json --active`), so a machine on
 an older toli answers in full. Each machine has 20 seconds (`say` has its `--wait`, `start` the time it waits); one
 that does not answer, or takes no inbound ssh, is shown as unreachable with the reason, and the rest still show. Only
-`fleet say` and `fleet start` change anything.
+`fleet say` and `fleet start` change anything, and only a lead runs them: a spawned jawan (`TOLI_ROLE=jawan` or
+`TOLI_TASK`) is refused both before any machine is reached, with "report to your lead; the lead uses bin/toli talk".
 
 `fleet health` prints one row per machine: CPUs; CPU used (the busy share over a one-second sample); the 1-minute
 load and its share of the CPUs; RAM, swap and the disk holding the toli checkout as used / total GB. The TOTAL row

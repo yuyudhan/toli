@@ -200,8 +200,9 @@ spawn` run leaves open when it exits; a native subagent's stay open until you cl
   secret), fix the cause; never work around it.
 - Of toli's own commands, run only `bin/toli project check <project>`, `bin/toli claim check` (when this brief keeps
   "Is the ticket free?"), and those the Landing section names, and only for task <T-id>. Never run
-  `bin/toli task add|start|answer|drop`, `bin/toli job`, `bin/toli delegate`, `bin/toli talk`, `bin/toli share`, or
-  `bin/toli lead`.
+  `bin/toli task add|start|answer|drop`, `bin/toli job`, `bin/toli delegate`, `bin/toli talk`, `bin/toli share`,
+  `bin/toli lead`, or `bin/toli fleet say|start` (they type into other machines' lead panes): your report goes to
+  your lead, and the lead uses `bin/toli talk`.
 - Destructive, irreversible, or security-sensitive steps: stop and report instead of doing them.
 - Never print a secret's value: toli masks the shapes it knows in command and search output, but your own words and
   any other shape stay in your session transcript as written. A secret scan (or any search that may hit a key, token,

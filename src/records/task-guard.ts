@@ -1,5 +1,6 @@
 // What keeps a jawan's `bin/toli task done|hold|drop` on its own task: a brief that names another id (a delegator's,
-// a stale one) must never change an unrelated task on this machine, nor take its report path.
+// a stale one) must never change an unrelated task on this machine, nor take its report path. And what keeps a jawan
+// out of other Sardars' lead panes (`fleet say`, `fleet start`).
 import { ToliError } from "../core/util.ts";
 import type { Task } from "./backlog.ts";
 
@@ -20,6 +21,23 @@ export function holderName(): string {
     const own = process.env.TOLI_TASK ?? "";
     if (own !== "") return `${own.toUpperCase()}'s jawan`;
     return process.env.TOLI_LEAD_TURN ? "the lead" : "a command outside any jawan run";
+}
+
+/**
+ * Refuse a command that types into other machines' lead panes (`fleet say`, `fleet start`) when this process is a
+ * jawan: one `bin/toli spawn` started (TOLI_ROLE=jawan), for a task (TOLI_TASK) or not. Its result goes to its own
+ * lead, which alone talks to other Sardars. A native subagent has the lead's environment and is not seen here; its
+ * brief's rules forbid `fleet` (docs/brief-template.md).
+ */
+export function refuseLeadTyping(command: string): void {
+    const own = process.env.TOLI_TASK ?? "";
+    let who = "";
+    if (own !== "") who = `this jawan runs for ${own.toUpperCase()}`;
+    else if (process.env.TOLI_ROLE === "jawan") who = "this is a jawan";
+    if (who !== "")
+        throw new ToliError(
+            `${who}: ${command} types into other machines' lead panes; report to your lead; the lead uses bin/toli talk`,
+        );
 }
 
 /** `reports/T<n>.md` at the end of a report path: the task whose report it is. */

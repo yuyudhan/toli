@@ -4,7 +4,7 @@ import { inboxQuestion } from "../src/fleet/questions.ts";
 import { findVersion, parseRelease, releaseScript } from "../src/fleet/releases.ts";
 import { sayResult } from "../src/fleet/say.ts";
 import { startResult, startScript } from "../src/fleet/start.ts";
-import { ENV, fleet, remoteSnapshot } from "./fleet-fixture.ts";
+import { ENV, fleet, remoteSnapshot, sshLog } from "./fleet-fixture.ts";
 import { AT, stubFleetScripts } from "./fleet-scripts-fixture.ts";
 import { type Sandbox, SSH_STUB_ARGS } from "./helpers.ts";
 
@@ -186,5 +186,36 @@ describe("fleet say and start", () => {
         });
         expect(script).not.toContain("peer serve");
         expect(script).not.toContain("systemd-run");
+    });
+
+    test("a jawan is refused say and start before any machine is reached; it still reads the fleet (T1005)", () => {
+        const box = fleet(remoteSnapshot("m2"));
+        const route = "report to your lead; the lead uses bin/toli talk";
+        for (const [jawan, who] of [
+            [{ TOLI_TASK: "T5" }, "this jawan runs for T5"],
+            [{ TOLI_ROLE: "jawan" }, "this is a jawan"],
+        ] as const) {
+            const reached = sshLog(box);
+            for (const args of [
+                ["fleet", "say", "verdict: PASS", "--to", "m2"],
+                ["fleet", "start", "--message", "hi"],
+            ]) {
+                const refused = box.toli(args, { env: { ...ENV, ...jawan } });
+                expect(refused.code).toBe(1);
+                expect(refused.stdout).toBe("");
+                expect(refused.stderr.trim()).toBe(
+                    `toli: ${who}: fleet ${args[1]} types into other machines' lead panes; ${route}`,
+                );
+            }
+            expect(sshLog(box)).toBe(reached);
+            const env = { ...ENV, ...jawan };
+            expect(box.ok(["fleet", "status"], { env })).toContain("m2: available");
+            expect(box.ok(["fleet", "queues"], { env })).toContain("m2: queue");
+        }
+        // The lead (and a native subagent, which has the lead's environment) still types into m2's pane.
+        const beforeLead = sshLog(box);
+        const lead = box.toli(["fleet", "say", "hello leads", "--to", "m2", "--wait", "5"], { env: ENV });
+        expect(lead.stderr).not.toContain(route);
+        expect(sshLog(box).slice(beforeLead.length)).toContain("host2");
     });
 });

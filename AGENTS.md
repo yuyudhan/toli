@@ -22,9 +22,11 @@ Of toli's own commands, a jawan runs only what its brief tells it to: `bin/toli 
 `bin/toli task done` / `bin/toli task hold` for the task ids its brief names, and writing to the toli `data/` files
 its brief names (its report in `data/projects/<project>/reports/`, notes or memory for a stow brief). Never run
 `bin/toli task add|start|answer|drop` or any command on a task the brief does not name, `bin/toli job`,
-`bin/toli delegate`, `bin/toli talk`, `bin/toli share`, or `bin/toli lead`. A jawan `bin/toli spawn` started for a
-task (`TOLI_TASK`) is refused `done`, `hold` and `drop` of any other id, and `task done --report` refuses another
-task's `reports/T<n>.md`; a delegated brief already names this machine's ids (docs/sardars.md).
+`bin/toli delegate`, `bin/toli talk`, `bin/toli share`, `bin/toli lead`, or `bin/toli fleet say|start` (they type
+into other machines' lead panes: report to your lead; the lead uses `bin/toli talk`). A jawan `bin/toli spawn`
+started for a task (`TOLI_TASK`) is refused `done`, `hold` and `drop` of any other id, and `task done --report`
+refuses another task's `reports/T<n>.md`; a delegated brief already names this machine's ids (docs/sardars.md). Any
+spawned jawan (`TOLI_ROLE=jawan` or `TOLI_TASK`) is refused `fleet say` and `fleet start`.
 
 A bug found in toli itself goes into the brief's report. Anyone, peers and colleagues included, may report it as a
 GitHub issue at https://github.com/yuyudhan/toli/issues: `bin/toli issue "<title>" --body "<text>"` redacts secrets,

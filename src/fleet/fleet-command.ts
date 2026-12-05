@@ -4,6 +4,7 @@ import { Args } from "../core/args.ts";
 import { out, printJson, ToliError } from "../core/util.ts";
 import { waitingLines } from "../jobs/outbox-admin.ts";
 import { connectivitySummary, connectivityText, readConnectivity } from "../peer/connectivity.ts";
+import { refuseLeadTyping } from "../records/task-guard.ts";
 import { rebootCommand } from "./drain.ts";
 import { drainCommand } from "./drain-local.ts";
 import { fleetStatus } from "./fleet-probe.ts";
@@ -73,6 +74,7 @@ async function connectivityCommand(argv: string[]): Promise<void> {
 /** `toli fleet <subcommand>` (FLEET_USAGE); resolves to the exit code. */
 export async function fleetCommand(argv: string[]): Promise<number> {
     const [sub = "", ...rest] = argv;
+    if (sub === "say" || sub === "start") refuseLeadTyping(`fleet ${sub}`);
     if (sub === "say") return await sayCommand(rest);
     if (sub === "start") return await startCommand(rest);
     if (sub === "reboot") {

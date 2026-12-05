@@ -160,8 +160,8 @@ export function sandbox(): Sandbox {
         CLAUDE_ENV_FILE: "",
         // The Node preload stub NODE_OPTIONS names (src/jawans/env.ts): never written into the host's ~/.toli.
         TOLI_PRELOAD_HOME: join(root, ".toli-preload"),
-        // A spawned jawan's own task and run (src/records/backlog.ts ownTask, src/jawans/replies.ts ownRun), the lead's
-        // turn, a job's run and an exec's issuing machine (src/peer/store.ts actorFrom): never the host's in tests.
+        // Never the host's jawan role, task or run, lead turn, job run or issuing machine (task-guard.ts, store.ts).
+        TOLI_ROLE: "",
         TOLI_TASK: "",
         TOLI_RUN_ID: "",
         TOLI_LEAD_TURN: "",
