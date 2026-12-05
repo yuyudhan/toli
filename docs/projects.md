@@ -106,10 +106,12 @@ project's releases to merge, with no PR/MR; setting a strategy never changes the
 `same-branch` is the recommended default: many jawans work in one clone at once, each `bin/toli commit` builds its
 commit from the branch tip in a private index with only its own paths, and refuses when the branch moved twice, a
 recent commit would be reverted, a lock file does not parse, or a secret is staged
-([cli.md](cli.md#landing-work)). That scales to many fast parallel agents; a worktree per task does not (a full
-checkout, dependency install and build per task, and merges at the end). `worktree-per-task` stays an opt-in for a
-project whose owner wants a branch and PR/MR per task with tasks side by side; toli never picks it by default, and
-toli itself never uses worktrees.
+([cli.md](cli.md#landing-work)). A branch another commit moved forward meanwhile is retried once from its new tip, but
+one moved back or rewritten while committing (a hook or tool reset it) is refused with both commits named and left
+where it was found, so no commit is silently dropped. That design scales to many fast parallel agents; a worktree per
+task does not (a full checkout, dependency install and build per task, and merges at the end). `worktree-per-task`
+stays an opt-in for a project whose owner wants a branch and PR/MR per task with tasks side by side; toli never picks
+it by default, and toli itself never uses worktrees.
 
 - `bin/toli spawn --task T<n>` prepares the workspace (or `bin/toli workspace prepare T<n>` for native subagents)
   and records it on the task; the brief carries the strategy, path, and branch, and the verifier reuses it.

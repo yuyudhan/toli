@@ -4,9 +4,10 @@
 // only the named paths and/or applies a patch of hunks, checks the staged set (it changes only the named paths, has
 // no leaks, every staged lock file parses, it does not revert a recent commit), runs the project's pre-commit hook on
 // exactly that commit and its commit-msg hook (commit-hooks.ts), writes the commit with
-// `commit-tree` on `old`, and moves the branch with `update-ref <branch> <new> <old>`, which fails if it moved meanwhile.
-// One retry rebuilds everything from the fresh tip; a second move is a refusal. The shared index and other jawans'
-// staged or unstaged changes are never read, so a stale shared index can no longer revert anyone's commits.
+// `commit-tree` on `old`, and moves the branch with `update-ref <branch> <new> <old>` (moveBranch), which fails if it
+// moved meanwhile. One retry rebuilds everything from the fresh tip; a second move, or one not forward, is a refusal.
+// The shared index and other jawans' staged or unstaged changes are never read, so a stale shared index can no longer
+// revert anyone's commits.
 // `--merge <ref>` starts the private index from the clean `git merge-tree` result instead and adds `<ref>` as second
 // parent; the files the merge brought are then checked out into the shared index and working tree. A conflicted merge
 // is refused unless `--resolved`: then the named working-tree files replace merge-tree's conflicted ones, every
@@ -33,7 +34,7 @@ import { paths } from "../core/paths.ts";
 import { out, ToliError, warn } from "../core/util.ts";
 import { activeRuntime, syncRuntime } from "../release/runtime.ts";
 import { toliSelfCheckout } from "./builtin.ts";
-import { commitTarget, fromTarget, requireOffCheckout } from "./commit-branch.ts";
+import { commitTarget, fromTarget, moveBranch, requireOffCheckout } from "./commit-branch.ts";
 import { buildCommit } from "./commit-build.ts";
 import { commitFrom } from "./commit-from.ts";
 import { type HookLimit, hookLimit } from "./commit-hooks.ts";
@@ -137,12 +138,10 @@ function attemptCommit(
         requireOffCheckout(dir, request.onto);
         branch = request.onto;
     }
-    const ref = `refs/heads/${branch}`;
-    const parent = headSha(dir, ref);
+    const parent = headSha(dir, `refs/heads/${branch}`);
     const { sha, subject, files, merge, amended, kept, patched, check } = buildCommit(request, parent, branch, adopted);
     hooks.beforeUpdateRef?.(attemptNo);
-    const moved = git(dir, ["update-ref", "-m", `toli commit: ${subject}`, ref, sha, parent]);
-    if (moved.code !== 0) return null;
+    if (!moveBranch(dir, branch, sha, parent, subject)) return null;
     // A path the merge touches that ends as in `parent` (a conflict resolved by deleting it) has nothing to check out.
     const merged = merge?.files.filter((file) => files.includes(file)) ?? [];
     const start = merge?.tree ?? parent;

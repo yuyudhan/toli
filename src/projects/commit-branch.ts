@@ -5,7 +5,7 @@
 // declared release-branch patterns (`project set --release-branches`). The default branch stays refused to those three
 // unless the project's mode commits straight to it. `--branch <new> --from <base>` (fromTarget) names a new branch
 // instead, which the checkout never switches to.
-import { currentBranch, gitOk } from "../core/git.ts";
+import { currentBranch, git, gitOk, resolveSha } from "../core/git.ts";
 import { addressName } from "../core/persona.ts";
 import { run, ToliError } from "../core/util.ts";
 import { DEVELOP_BRANCH, RELEASE_BRANCH } from "../release/release.ts";
@@ -61,6 +61,26 @@ export function requireOffCheckout(dir: string, named: string): void {
     throw new ToliError(
         `refusing: --branch "${named}" is checked out in ${path ?? "another worktree"}, which moving it from here would ` +
             "leave behind; commit from that checkout instead, where the branch is checked out",
+    );
+}
+
+/**
+ * The commit's compare-and-swap: move `branch` from `parent` to `sha` and say whether it moved. False means the
+ * branch only moved forward meanwhile (its tip still descends from `parent`: another commit landed), so a rebuild on
+ * the new tip keeps every commit. A tip that does not descend from `parent` (rewound, rewritten or deleted meanwhile,
+ * e.g. by a hook) is refused, the branch left where it was found: building on it would silently drop the commits
+ * between.
+ */
+export function moveBranch(dir: string, branch: string, sha: string, parent: string, subject: string): boolean {
+    const ref = `refs/heads/${branch}`;
+    if (git(dir, ["update-ref", "-m", `toli commit: ${subject}`, ref, sha, parent]).code === 0) return true;
+    const tip = resolveSha(dir, ref);
+    if (tip !== null && git(dir, ["merge-base", "--is-ancestor", parent, tip]).code === 0) return false;
+    throw new ToliError(
+        `refusing: branch "${branch}" was moved back or rewritten while committing: it was ${parent.slice(0, 12)} when ` +
+            `the commit started and is now ${tip === null ? "gone" : tip.slice(0, 12)}, which does not descend from it ` +
+            "(a hook or another tool reset it); nothing was committed and the branch was left as found. Check what " +
+            `moved it (git reflog ${branch}), then run the same commit again.`,
     );
 }
 
