@@ -4,7 +4,7 @@ Every toli release is an annotated git tag `vX.Y.Z` (semver) with a section here
 from the commits since the previous tag; `bin/toli upgrade` prints the sections between your version and the new
 one. See docs/releasing.md.
 
-## Unreleased
+## v0.9.0 - unreleased
 
 ### Added
 
@@ -12,6 +12,27 @@ one. See docs/releasing.md.
   `thinking` in its `config/jobs.json` entry, passed to omp as `--thinking` (T5200). Without it omp picks the level, and
   a low pick had a long orchestration job skip required steps. A job's last 3 ok headless runs now keep their omp
   session too, so a run that ended ok but short of its work can be examined (docs/jobs.md).
+- `bin/toli commit --patch-out --onto <ref> [--fetch]` builds a patch of the named paths on a chosen base, so a
+  release install (detached at a tag) can still hand back a patch for a moved `develop`.
+- `bin/toli pr create --reviewer <name|email|id>` requests reviewers on GitHub, GitLab and Bitbucket, and
+  `bin/toli pr status --body` prints the live PR or MR description (`body` in `--json`).
+- `bin/toli workspace prepare --adopt-branch` adopts a task branch that was cut again elsewhere (T5178).
+- The disk keeper prunes Docker's build cache first when under the disk floor and nothing builds or pulls (T1293),
+  logs each step's start as it happens, and leaves a regrown folder alone only when it is small (T1429).
+- `bin/toli workspace prune` keeps worktrees a live task or jawan holds (T1144) and removes finished worktrees with
+  submodules once every submodule is clean and pushed (T1329, T5232).
+
+### Changed
+
+- Scheduled job runs and headless lead turns carry each project's `## Holds` notes section and never merge, tag,
+  pin, promote or push a held project; they list the step they would have taken instead (T5158, docs/jobs.md).
+- The fleet counts a delegated task's running subagents as jawans, so a busy machine no longer reads as idle
+  (T5219).
+- Jawans, headless lead turns and job runs no longer inherit the user's tmux session (T4906).
+- A broken model login fails the job run, alerts once and pauses the lead instead of retrying (T5046); a long
+  rate-limit retry-after pauses headless lead turns (T5040).
+- Ticks skipped while a job run is still in flight are recorded once and collapse into one catch-up run (T525).
+- A delegated report clipped for length keeps its `Verdict:` and `Result:` lines first.
 
 ### Fixed
 
@@ -33,6 +54,22 @@ one. See docs/releasing.md.
   `tick: past its deadline of 180 min, stuck in <step>` and exits 124. The systemd unit carries
   `TimeoutStartSec=185min` as a backstop (`bin/toli schedule install` or `bin/toli upgrade` rewrites an older unit). A
   headless run whose omp exited is done even while a process it left behind holds its output open (docs/jobs.md).
+- A finished tick exits within 10 seconds even when a peer connection still holds its process (T1087, T703), and
+  doctor names a launchd tick that is still running and how to end it (T5170).
+- `bin/toli commit` refuses a branch that moved back or was rewritten while committing, instead of dropping the
+  commits in between; hooks run in the commit's staged tree and see the new commit's parent (T1285, T969); the
+  secrets scan compares against the commit's parent (T1108); peer patches land through `--patch`, never
+  `git am --3way` (T4952).
+- `bin/toli project check` during a `git merge` is scoped to the merge (T1349).
+- Re-dispatch never starts a waiting task, a parked subagent, a task with a delegation out, or a reopened task's
+  verify brief (T1243, T4964, T1120, T665); continuations and spawns for one task exclude each other (T464); a done
+  or dropped task keeps no "waiting on" (T4926).
+- Landing no longer counts a handback as a pass and settles returned verifies and rail handoffs (T5155, T4951).
+- Job results that say nothing new no longer wake the user as `[needs you]` (T4935, T4998).
+- Fleet URLs never carry a password, malformed URLs included; jawans are refused `fleet say` and `fleet start`
+  before any ssh (T1005).
+- A worker's alert larger than the inbox limit is forwarded cut to size instead of refused; tool result details are
+  redacted (T704).
 - `bin/toli commit --merge <sha> --resolved -- <paths>` records a file deleted while resolving a `git merge` as
   deleted (T4992). A file the merged ref adds or changes cleanly that you deleted in the working tree landed with the
   ref's copy, as if never named; now it is absent from the merge commit, as with `git rm`. Conflicted paths deleted
