@@ -61,6 +61,10 @@ one. See docs/releasing.md.
   secrets scan compares against the commit's parent (T1108); peer patches land through `--patch`, never
   `git am --3way` (T4952).
 - `bin/toli project check` during a `git merge` is scoped to the merge (T1349).
+- A changed-files check gate's pass is keyed on the merge base with origin's integration branch
+  (`TOLI_CHECK_BASE`), and counts only against that same base in `gate run`, `gate check`, `commit`, `push --sha`,
+  `pr create` and the pre-push hook, so a pass for one base is never reused for another. Passes recorded before the
+  upgrade carry no base and run once more (T1635).
 - Re-dispatch never starts a waiting task, a parked subagent, a task with a delegation out, or a reopened task's
   verify brief (T1243, T4964, T1120, T665); continuations and spawns for one task exclude each other (T464); a done
   or dropped task keeps no "waiting on" (T4926).
