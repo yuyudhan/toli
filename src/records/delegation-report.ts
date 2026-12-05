@@ -72,6 +72,11 @@ export type DelegateState = {
 export type DelegationFields = {
     /** Set on a task another machine's lead delegated here: its report goes back to that machine. */
     delegatedBy?: DelegatedBy;
+    /**
+     * The brief file a delegation brought, relative to the toli root (src/fleet/delegation-receive.ts): an older task's
+     * brief of the same id is never overwritten, so it can sit beside briefs/<id>.md. briefPath prefers it.
+     */
+    brief?: string;
     /** Fleet ids (`<machine>/T<n>`) of tasks this one was delegated as: once all are done, so is this task. */
     delegatedTo?: string[];
     /**

@@ -281,10 +281,13 @@ own name. The receiving machine:
 
 - adds the task to its own backlog as an ordinary task (its own next `T<n>`), owned by it, with
   `delegatedBy: { machine, task?, id, at }`, under the given project or, without `--project`, under `toli`; the brief
-  is saved as `data/projects/<p>/briefs/T<n>.md` with the delegator's task ids rewritten, since the same `T<n>` here is
-  another, unrelated task: the `--for` task becomes the new `T<n>` (its `task done`, its report path
-  `reports/T<n>.md`), every other bare id of a task in the delegator's own backlog (`delegate` sends that list as
-  `senderTasks`) the delegator's fleet id `<machine>/T<n>`, which no command here changes. A bare id that is not one
+  is saved as `data/projects/<p>/briefs/T<n>.md`, or as `T<n>-from-<delegation id>.md` when an older task's brief
+  already holds that name (ids repeat over a machine's history; an existing brief is never overwritten), and the task
+  records the file (`brief`, which `task show`, re-dispatches and stale-task hints name). The brief has the
+  delegator's task ids rewritten, since the same `T<n>` here is another, unrelated task: the `--for` task becomes the
+  new `T<n>` (its `task done`, its report path `reports/T<n>.md`), every other bare id of a task in the delegator's own
+  backlog (`delegate` sends that list as `senderTasks`) the delegator's fleet id `<machine>/T<n>`, which no command
+  here changes. A bare id that is not one
   of the delegator's tasks stays as written, so a brief that names another machine's task writes it qualified
   (`<machine>/T567`). The task's notes record the mapping (`brief ids from <machine> rewritten: T117 -> T5 (this
 task), T89 -> <machine>/T89`). Ids already qualified by a machine name stay, and so do ids inside a longer path or
@@ -503,7 +506,7 @@ such refusal stops that task's reports to it (`refusedBy`, and a note `... no lo
 "not sent" inbox item, and later status changes send it nothing.
 
 The brief goes whole. When the `--for` task came here by delegation, the brief it was received with
-(`data/projects/<p>/briefs/T<n>.md`) is what travels, with `--brief`'s text after it under `## Addendum from
+(the file the task records) is what travels, with `--brief`'s text after it under `## Addendum from
 <forwarder> (forwarding its T<n>)` unless `--brief` already carries it; so the next machine gets the sender's checks
 and acceptance, never only a local note. On any `delegate`, a `--brief` file whose whole text only points at another
 brief file (`Your brief is the file <path>`, `Read and execute the brief at <path>`) sends that file's text instead,

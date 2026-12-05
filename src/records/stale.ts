@@ -77,6 +77,8 @@ export type StaleTask = {
     endedAt: string | null;
     /** The run's last report line (its outcome inbox item or remote output), when there is one. */
     lastLine: string | null;
+    /** The brief the task records (Task.brief), for briefPath. */
+    brief?: string;
     /** The file that shows the run ended (or a `silent` or `orphaned` agent's last report), relative to the toli root. */
     evidence: string | null;
     answers: StaleAnswer[];
@@ -219,6 +221,7 @@ export function staleTasks(tasks: Task[], input: StaleInput): StaleTask[] {
             title: task.title,
             agent: task.agent ?? null,
             changedAt: task.updatedAt,
+            ...(task.brief === undefined ? {} : { brief: task.brief }),
             ...(other === undefined || chainTask === null ? {} : { otherLive: { task: chainTask, run: other.id } }),
         };
         const dispatched = task.dispatchedAt ?? task.startedAt ?? task.createdAt;
@@ -321,8 +324,14 @@ export function findStaleTasks(tasks: Task[], at: Date = now()): StaleTask[] {
     });
 }
 
-/** The task's brief under data/projects/<p>/briefs (`T<n>.md`, else `T<n>-*.md`), relative to the root; else null. */
-export function briefPath(project: string, id: string): string | null {
+/**
+ * The task's brief, relative to the root: the file the task records (`brief`, a received delegation's), else the one
+ * under data/projects/<p>/briefs (`T<n>.md`, else `T<n>-*.md`); null when there is none. A recorded brief that is gone
+ * is null, never another file of the same id: ids repeat over a machine's history, so that one is an old task's.
+ */
+export function briefPath(task: Pick<Task, "project" | "id" | "brief">): string | null {
+    const { project, id } = task;
+    if (task.brief !== undefined) return existsSync(join(paths.root(), task.brief)) ? task.brief : null;
     if (!isValidName(project)) return null;
     const dir = paths.projectBriefsDir(project);
     if (!existsSync(dir)) return null;

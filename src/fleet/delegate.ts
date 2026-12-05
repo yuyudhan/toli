@@ -3,7 +3,7 @@
 // `delegatedBy` naming this machine), saves the brief, and posts it to that machine's inbox, which wakes its lead; that
 // lead dispatches its own jawans. The task's results and questions come back by themselves
 // (src/records/delegation-report.ts).
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Args } from "../core/args.ts";
 import { type FleetMachine, fleetMachine, loadMachine, otherFleetMachines } from "../core/config.ts";
@@ -26,6 +26,7 @@ import {
 } from "../records/delegation-sync.ts";
 import { addInboxItem } from "../records/inbox.ts";
 import { placementRefusal } from "../records/placement.ts";
+import { briefPath } from "../records/stale.ts";
 import { parseShape } from "../records/task-shape.ts";
 import { withoutCredentials } from "./clone-url.ts";
 import { DEFAULT_PROJECT, type Delegation, delegationKey, parseDelegation } from "./delegation-receive.ts";
@@ -200,14 +201,15 @@ async function placementCheck(
 
 /**
  * The brief that goes for `--for` `forEntry` when this machine received that task by delegation: the brief it was
- * received with (data/projects/<p>/briefs/<id>.md, saved by src/fleet/delegation-receive.ts), with `brief` after it as
+ * received with (briefPath: the file src/fleet/delegation-receive.ts saved and recorded on it), with `brief` after it as
  * this machine's addendum unless `brief` already carries it whole. So work forwarded on reaches the next machine with
  * the original sender's checks and acceptance, never only a local note or a header pointing at a file here.
  */
 function forwardedBrief(brief: string, forEntry: Task | undefined, self: string): string {
     if (forEntry?.delegatedBy === undefined) return brief;
-    const file = join(paths.projectBriefsDir(forEntry.project), `${forEntry.id}.md`);
-    if (!existsSync(file)) return brief;
+    const saved = briefPath(forEntry);
+    if (saved === null) return brief;
+    const file = join(paths.root(), saved);
     const received = followBriefPointer(readFileSync(file, "utf8"), file).brief.trimEnd();
     if (received === "" || brief.includes(received)) return brief;
     const lines = brief.trim().split("\n");

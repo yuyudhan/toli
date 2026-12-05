@@ -62,7 +62,7 @@ export function redispatchCommand(task: StaleTask): string {
         return `nothing to dispatch while it waits; once that is through it gets a jawan (bin/toli task start ${task.id} --agent <id>) or moves on by itself`;
     if (task.reason === "parked")
         return `revive ${task.agent ?? "?"} in its lead session (omp pid ${task.session ?? "?"}) by messaging it there, or record it waiting (bin/toli task wait ${task.id} --on "<what>"), or hold/drop/done it; toli never re-dispatches a parked agent`;
-    const brief = briefPath(task.project, task.id) ?? "<file>";
+    const brief = briefPath(task) ?? "<file>";
     if (task.reason === "none")
         return `dispatch one and record it (bin/toli task start ${task.id} --agent <id>, or bin/toli spawn --task ${task.id} --brief ${brief}), or hold/drop it`;
     const redispatch = `re-dispatch it now (bin/toli spawn --task ${task.id} --brief ${brief}, or bin/toli task start ${task.id} --agent <id>), or hold/drop/done it`;

@@ -5,7 +5,7 @@
 // (docs/projects.md).
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { Args } from "../core/args.ts";
 import { loadFleet, loadMachine } from "../core/config.ts";
 import { paths } from "../core/paths.ts";
@@ -157,6 +157,21 @@ function sameOpenWork(task: Task, delegation: Delegation, key: string): boolean 
 }
 
 /**
+ * Save `text`, the brief of delegation `delegationId` with its ids rewritten, as task `id`'s brief; returns the file,
+ * relative to the root, to record on the task (Task.brief). Task ids repeat over a machine's history, so
+ * briefs/<id>.md can be an old task's brief: then it goes to briefs/<id>-from-<delegation id>.md, numbered on if that
+ * is taken too. An existing file is never overwritten, nor taken for this task's brief (T5264).
+ */
+function saveReceivedBrief(project: string, id: string, delegationId: string, text: string): string {
+    const dir = paths.projectBriefsDir(project);
+    let file = join(dir, `${id}.md`);
+    for (let n = 1; existsSync(file); n += 1)
+        file = join(dir, `${id}-from-${delegationId}${n === 1 ? "" : `-${n}`}.md`);
+    writeTextAtomic(file, `${text.trimEnd()}\n`);
+    return relative(paths.root(), file);
+}
+
+/**
  * Record a delegation in this machine's backlog, once per delegation id, and once per open piece of work: the same
  * work (delegationKey) from the same delegator while an earlier copy is open (a copy queued for the tick and a retry
  * that went through, or the delegating lead running the command again) returns that task. An id already held here for
@@ -171,11 +186,13 @@ export function receiveDelegation(delegation: Delegation): { task: Task; created
     const cloned = existsSync(paths.projectDir(project));
     const key = delegationKey(delegation);
     const self = loadMachine().name;
-    // Ship work for a project this machine marked verify-only: handed back below, unless verify work or sent with --force.
+    // Ship work for a project this machine marked verify-only is handed back below (no brief saved), unless verify work
+    // or sent with --force.
     const verifyOnly =
         (delegation.shape ?? "ship") === "ship" &&
         delegation.verify !== true &&
         loadProjects().some((entry) => entry.name === project && entry.role === "verify-only");
+    const handsBack = verifyOnly && delegation.force !== true;
     // A chain that comes back here holds this machine's own task, which needs no report from itself.
     const upstream = (delegation.upstream ?? []).filter((entry) => entry.machine !== self);
     const machines = new Set([self, delegation.from, ...loadFleet().machines.map((machine) => machine.name)]);
@@ -186,11 +203,12 @@ export function receiveDelegation(delegation: Delegation): { task: Task; created
                     task.delegatedBy?.id === delegation.id &&
                     (task.delegatedBy.key === undefined || task.delegatedBy.key === key),
             ) ?? backlog.tasks.find((task) => sameOpenWork(task, delegation, key));
-        if (existing) return { task: { ...existing }, created: false };
+        if (existing) return { task: { ...existing }, created: false as const };
         const at = now().toISOString();
         const by = delegation.fromTask === undefined ? delegation.from : `${delegation.from}/${delegation.fromTask}`;
         const id = `T${backlog.nextId}`;
-        const { rewrites } = rewriteBriefIds(delegation, id, machines);
+        const { brief: text, rewrites } = rewriteBriefIds(delegation, id, machines);
+        const brief = handsBack ? null : saveReceivedBrief(project, id, delegation.id, text);
         const task: Task = {
             id,
             project,
@@ -199,6 +217,7 @@ export function receiveDelegation(delegation: Delegation): { task: Task; created
             ...(delegation.verify === true ? { verify: true as const } : {}),
             status: "queued",
             ...(delegation.tier === undefined ? {} : { tier: delegation.tier }),
+            ...(brief === null ? {} : { brief }),
             notes: [
                 ...(delegation.note === undefined ? [] : [delegation.note]),
                 `delegated by ${by}`,
@@ -228,17 +247,15 @@ export function receiveDelegation(delegation: Delegation): { task: Task; created
         };
         backlog.nextId += 1;
         backlog.tasks.push(task);
-        return { task: { ...task }, created: true };
+        return { task: { ...task }, created: true as const, brief };
     });
     if (!result.created) return result;
-    if (verifyOnly && delegation.force !== true) {
+    if (result.brief === null) {
         const reason = `${self} is ${verifyOnlyText(project)} (bin/toli pick --project ${project}); verify work goes with bin/toli delegate --verify`;
         return { task: handBack(result.task.id, reason), created: true, handedBack: reason };
     }
     const { task } = result;
-    const briefFile = join(paths.projectBriefsDir(project), `${task.id}.md`);
-    if (!existsSync(briefFile))
-        writeTextAtomic(briefFile, `${rewriteBriefIds(delegation, task.id, machines).brief.trimEnd()}\n`);
+    const briefFile = join(paths.root(), result.brief);
     addInboxItem(
         delegation.from,
         `delegated ${task.id} from ${delegation.from}: ${task.title}`,
@@ -259,7 +276,7 @@ export function receiveDelegation(delegation: Delegation): { task: Task; created
             ...(delegation.note === undefined ? [] : [`- note: ${delegation.note}`]),
         ].join("\n"),
     );
-    return result;
+    return { task, created: true };
 }
 
 /**

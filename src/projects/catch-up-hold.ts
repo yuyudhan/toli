@@ -142,8 +142,8 @@ function subagentHolder(project: string, at: Date, ownTask: string | null): stri
  * the catch-up must not make it meanwhile.
  */
 function plannedMerge(project: string, tag: string, ownTask: string | null): string | null {
-    const briefNames = (id: string): boolean => {
-        const brief = briefPath(project, id);
+    const briefNames = (task: Task): boolean => {
+        const brief = briefPath(task);
         return brief !== null && namesTag(readFileSync(join(paths.root(), brief), "utf8"), tag);
     };
     const task = loadBacklog().tasks.find(
@@ -153,7 +153,7 @@ function plannedMerge(project: string, tag: string, ownTask: string | null): str
             (entry.status === "queued" || LIVE.includes(entry.status)) &&
             (namesTag(entry.title, tag) ||
                 entry.notes.some((note) => note.startsWith(`catch-up ${tag}:`)) ||
-                briefNames(entry.id)),
+                briefNames(entry)),
     );
     return task === undefined ? null : `${task.id} already plans merging ${tag}`;
 }

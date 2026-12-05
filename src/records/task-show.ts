@@ -30,7 +30,7 @@ export function showTask(task: Task): string[] {
     add("answered", task.answeredAt);
     add("waiting on", task.waitingOn);
     add("tier", task.tier);
-    add("brief", briefPath(task.project, task.id) ?? undefined);
+    add("brief", briefPath(task) ?? undefined);
     add("report", task.report);
     add("commit", task.commit);
     add("created", task.createdAt);

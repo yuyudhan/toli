@@ -361,7 +361,7 @@ function answer(argv: string[]): void {
         const askers = [...new Set([...(heldFrom === undefined ? [] : [heldFrom]), ...askedBy])].join(", ");
         out(`${task.id} done: it carried ${askers}'s question, and the answer goes there`);
     } else {
-        const brief = briefPath(task.project, task.id) ?? `data/projects/${task.project}/briefs/${task.id}.md`;
+        const brief = briefPath(task) ?? `data/projects/${task.project}/briefs/${task.id}.md`;
         out(`unblocked: dispatch ${task.id} now (toli-dispatch skill; put the answer in its brief, ${brief})`);
     }
     for (const line of answerWake(task, loadBacklog().tasks, from !== undefined)) out(line);

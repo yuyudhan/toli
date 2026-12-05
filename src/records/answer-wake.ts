@@ -6,7 +6,7 @@ import { addInboxItem } from "./inbox.ts";
 import { briefPath, findStaleTasks, fromName, mentions, type StaleTask } from "./stale.ts";
 
 /** A task waiting on an answered hold, and why toli thinks so. */
-export type WaitingTask = { id: string; project: string; status: string; title: string; why: string };
+export type WaitingTask = Pick<Task, "id" | "project" | "status" | "title" | "brief"> & { why: string };
 
 /**
  * Every open task waiting on `answered`: those its hold's `--blocks` names, holds whose question or blocks name it,
@@ -17,7 +17,14 @@ export function waitingOn(answered: Task, tasks: Task[], stale: StaleTask[]): Wa
     const waiting = new Map<string, WaitingTask>();
     const add = (task: Task, why: string): void => {
         if (!waiting.has(task.id))
-            waiting.set(task.id, { id: task.id, project: task.project, status: task.status, title: task.title, why });
+            waiting.set(task.id, {
+                id: task.id,
+                project: task.project,
+                status: task.status,
+                title: task.title,
+                ...(task.brief === undefined ? {} : { brief: task.brief }),
+                why,
+            });
     };
     for (const id of answered.blocks?.match(/\bT\d+\b/g) ?? []) {
         const task = open.find((entry) => entry.id === id);
@@ -46,8 +53,8 @@ export function answerWake(answered: Task, tasks: Task[], post: boolean): string
         tasks,
         findStaleTasks(tasks).filter((task) => task.reason !== "waiting"),
     );
-    const withBrief = (text: string, project: string, id: string): string => {
-        const brief = briefPath(project, id);
+    const withBrief = (text: string, task: Pick<Task, "project" | "id" | "brief">): string => {
+        const brief = briefPath(task);
         return brief === null ? text : `${text} (brief: ${brief})`;
     };
     const lines =
@@ -56,8 +63,7 @@ export function answerWake(answered: Task, tasks: Task[], post: boolean): string
             : waiting.map((task) =>
                   withBrief(
                       `waiting on ${answered.id}: ${task.id} (${task.project}, ${task.status}): ${task.title} - ${task.why}; re-dispatch it now`,
-                      task.project,
-                      task.id,
+                      task,
                   ),
               );
     if (!post) return lines;
@@ -67,7 +73,7 @@ export function answerWake(answered: Task, tasks: Task[], post: boolean): string
         [
             "Lead: dispatch these in this turn (toli-dispatch skill), with the answer in each brief.",
             "",
-            `- ${withBrief(`${answered.id} (${answered.project}, ${answered.status}) answered "${answered.answer ?? ""}": dispatch it now`, answered.project, answered.id)}`,
+            `- ${withBrief(`${answered.id} (${answered.project}, ${answered.status}) answered "${answered.answer ?? ""}": dispatch it now`, answered)}`,
             ...lines.map((line) => `- ${line}`),
         ].join("\n"),
     );

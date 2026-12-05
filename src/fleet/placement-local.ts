@@ -29,9 +29,9 @@ import {
 } from "./placement.ts";
 import { capacityFor, diskEmergencyGB, diskKeepFloor, type FleetEntry } from "./resources.ts";
 
-/** The brief saved for `task` (data/projects/<p>/briefs/T<n>.md), or null when it has none that reads. */
+/** The brief saved for `task` (briefPath), or null when it has none that reads. */
 function briefOf(task: Task): string | null {
-    const path = briefPath(task.project, task.id);
+    const path = briefPath(task);
     if (path === null) return null;
     try {
         return readFileSync(join(paths.root(), path), "utf8");

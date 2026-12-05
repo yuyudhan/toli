@@ -170,7 +170,7 @@ function redispatch(task: StaleTask, death: Death, verify: boolean): JawanRun | 
             note: answers === "" ? undefined : answers,
         });
     }
-    const brief = briefPath(task.project, task.id);
+    const brief = briefPath(task);
     if (brief === null) return null;
     const path = join(paths.root(), brief);
     const verifyBrief =

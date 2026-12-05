@@ -253,7 +253,7 @@ function delegateLines(target: FleetEntry): OfferLine[] {
     return waitingTasks()
         .filter((task) => movable(task) && takes(target.resources, task))
         .map((task) => {
-            const brief = briefPath(task.project, task.id);
+            const brief = briefPath(task);
             const line = [
                 `  ${task.id}: bin/toli delegate ${target.machine} ${shellQuote(task.title)}`,
                 `--brief ${brief === null ? "<file>" : shellQuote(brief)}`,
