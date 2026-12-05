@@ -52,6 +52,24 @@ function branchExists(fx: Fixture, branch: string): boolean {
     return fx.box.git(fx.clone, ["branch", "--list", branch]) !== "";
 }
 
+/**
+ * Add a submodule `mod` to task `id`'s worktree from a fresh repo of one commit (`f`), then commit and push the
+ * superproject: the worktree is clean and pushed, its submodule checked out on a commit its own origin holds.
+ */
+function addSubmodule(fx: Fixture, id: string): void {
+    const worktree = join(fx.holder, id);
+    const sub = join(fx.box.root, `sub-${id}`);
+    mkdirSync(sub);
+    fx.box.git(sub, ["init", "--quiet", "--initial-branch=main"]);
+    writeFileSync(join(sub, "f"), "f\n");
+    fx.box.git(sub, ["add", "f"]);
+    fx.box.git(sub, ["commit", "--quiet", "-m", "sub"]);
+    fx.box.git(worktree, ["-c", "protocol.file.allow=always", "submodule", "add", "--quiet", sub, "mod"]);
+    fx.box.git(worktree, ["commit", "--quiet", "-m", "add submodule"]);
+    const branch = fx.box.git(worktree, ["rev-parse", "--abbrev-ref", "HEAD"]);
+    fx.box.git(worktree, ["push", "--quiet", "origin", branch]);
+}
+
 describe("workspace prune safety", () => {
     test("a clean pushed worktree goes through plain `git worktree remove`; the branch stays; a lock stops it", () => {
         const fx = finished(["alpha", "beta"]);
@@ -198,23 +216,111 @@ describe("workspace prune safety", () => {
         expect(fx.box.git(other, ["rev-parse", "--abbrev-ref", "HEAD"])).toBe("toli/m1/T1-shared");
     }, 60_000);
 
-    test("a worktree with a submodule is refused by git and kept", () => {
-        const fx = finished(["modular"]);
-        const worktree = join(fx.holder, "T1");
-        const sub = join(fx.box.root, "sub");
-        mkdirSync(sub);
-        fx.box.git(sub, ["init", "--quiet", "--initial-branch=main"]);
-        writeFileSync(join(sub, "f"), "f\n");
-        fx.box.git(sub, ["add", "f"]);
-        fx.box.git(sub, ["commit", "--quiet", "-m", "sub"]);
-        fx.box.git(worktree, ["-c", "protocol.file.allow=always", "submodule", "add", "--quiet", sub, "mod"]);
-        fx.box.git(worktree, ["commit", "--quiet", "-m", "add submodule"]);
-        fx.box.git(worktree, ["push", "--quiet", "origin", "toli/m1/T1-modular"]);
+    test("a clean worktree with pushed submodules is removed; a lock still stops one", () => {
+        const fx = finished(["modular", "locked"]);
+        for (const id of ["T1", "T2"]) addSubmodule(fx, id);
+        tryGit(join(fx.holder, "T2"), ["worktree", "lock", "."]);
 
         const pruned = fx.box.ok(["workspace", "prune"]);
-        expect(pruned).toContain("kept\tapp/T1\tgit worktree remove failed: ");
-        expect(pruned).toContain("submodules");
-        expect(existsSync(join(worktree, "mod", "f"))).toBe(true);
+        expect(pruned).toContain("removed\tapp/T1\tpushed to origin\tbranch toli/m1/T1-modular kept");
+        expect(existsSync(join(fx.holder, "T1"))).toBe(false);
+        expect(pruned).toMatch(/kept\tapp\/T2\tgit worktree remove failed: .*locked/);
+        expect(existsSync(join(fx.holder, "T2", "mod", "f"))).toBe(true);
+    }, 60_000);
+
+    test("a dirty submodule keeps the worktree, even when the superproject's status ignores it", () => {
+        const fx = finished(["modified", "untracked"]);
+        for (const id of ["T1", "T2"]) addSubmodule(fx, id);
+        fx.box.git(fx.clone, ["config", "submodule.mod.ignore", "all"]);
+        writeFileSync(join(fx.holder, "T1", "mod", "f"), "changed\n");
+        writeFileSync(join(fx.holder, "T2", "mod", "scratch"), "scratch\n");
+        for (const id of ["T1", "T2"]) expect(fx.box.git(join(fx.holder, id), ["status", "--porcelain"])).toBe("");
+
+        const pruned = fx.box.ok(["workspace", "prune"]);
+        expect(pruned).toContain("kept\tapp/T1\tsubmodule mod: 1 dirty file");
+        expect(pruned).toContain("kept\tapp/T2\tsubmodule mod: 1 dirty file");
+        expect(readFileSync(join(fx.holder, "T1", "mod", "f"), "utf8")).toBe("changed\n");
+        expect(existsSync(join(fx.holder, "T2", "mod", "scratch"))).toBe(true);
+    }, 60_000);
+
+    test("a submodule commit not on the submodule's origin keeps the worktree, checked out or deinitialised", () => {
+        const fx = finished(["recorded", "deinit"]);
+        for (const id of ["T1", "T2"]) {
+            addSubmodule(fx, id);
+            fx.box.git(join(fx.holder, id, "mod"), ["commit", "--quiet", "--allow-empty", "-m", "local only"]);
+        }
+        // T1's superproject records the submodule commit and is pushed: only the submodule's own origin lacks it.
+        const t1 = join(fx.holder, "T1");
+        fx.box.git(t1, ["commit", "--quiet", "-am", "bump mod"]);
+        fx.box.git(t1, ["push", "--quiet", "origin", "toli/m1/T1-recorded"]);
+        // T2's submodule is deinitialised: its commit lives only in the worktree's git dir, which removal deletes.
+        const t2 = join(fx.holder, "T2");
+        fx.box.git(t2, ["submodule", "deinit", "--quiet", "--force", "mod"]);
+        expect(fx.box.git(t2, ["status", "--porcelain"])).toBe("");
+
+        const pruned = fx.box.ok(["workspace", "prune"]);
+        expect(pruned).toContain("kept\tapp/T1\tsubmodule mod: 1 unpushed commit");
+        expect(pruned).toContain("kept\tapp/T2\tsubmodule git dir modules/mod: 1 unpushed commit");
+        expect(existsSync(join(t1, "mod", "f"))).toBe(true);
+        expect(existsSync(t2)).toBe(true);
+    }, 60_000);
+
+    test("a deinitialised submodule of a submodule whose git dir is in the worktree keeps the worktree", () => {
+        const fx = finished(["intree"]);
+        const worktree = join(fx.holder, "T1");
+        const origin = (name: string): string => {
+            const repo = join(fx.box.root, `${name}-origin`);
+            mkdirSync(repo);
+            fx.box.git(repo, ["init", "--quiet", "--initial-branch=main"]);
+            fx.box.git(repo, ["commit", "--quiet", "--allow-empty", "-m", name]);
+            return repo;
+        };
+        const origins = { outer: origin("outer"), nested: origin("nested") };
+        // `outer` is cloned inside the worktree, so its git dir is `outer/.git` and its submodules' sit under it.
+        const outer = join(worktree, "outer");
+        fx.box.git(worktree, ["clone", "--quiet", origins.outer, "outer"]);
+        fx.box.git(outer, [
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            "--quiet",
+            origins.nested,
+            "nested",
+        ]);
+        fx.box.git(outer, ["commit", "--quiet", "-m", "add nested"]);
+        fx.box.git(outer, ["push", "--quiet", "origin", "HEAD:refs/heads/nest"]);
+        fx.box.git(join(outer, "nested"), ["commit", "--quiet", "--allow-empty", "-m", "local only"]);
+        fx.box.git(outer, ["submodule", "deinit", "--quiet", "--force", "nested"]);
+        fx.box.git(worktree, [
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            "--quiet",
+            origins.outer,
+            "outer",
+        ]);
+        fx.box.git(worktree, ["commit", "--quiet", "-m", "add outer"]);
+        fx.box.git(worktree, ["push", "--quiet", "origin", "toli/m1/T1-intree"]);
+        expect(fx.box.git(worktree, ["status", "--porcelain"])).toBe("");
+        expect(fx.box.git(outer, ["status", "--porcelain"])).toBe("");
+
+        const pruned = fx.box.ok(["workspace", "prune"]);
+        expect(pruned).toContain("kept\tapp/T1\tsubmodule git dir outer/.git/modules/nested: 1 unpushed commit");
+        expect(existsSync(join(outer, ".git", "modules", "nested"))).toBe(true);
+    }, 60_000);
+
+    test("a submodule with a rebase in progress keeps the worktree", () => {
+        const fx = finished(["rebasing"]);
+        addSubmodule(fx, "T1");
+        const mod = join(fx.holder, "T1", "mod");
+        const editor = { GIT_SEQUENCE_EDITOR: `sh -c 'echo break > "$1"' --` };
+        expect(tryGit(mod, ["rebase", "--quiet", "-i", "HEAD"], editor).code).toBe(0);
+
+        const pruned = fx.box.ok(["workspace", "prune"]);
+        expect(pruned).toContain("kept\tapp/T1\tsubmodule mod: rebase in progress");
+        expect(existsSync(join(mod, "f"))).toBe(true);
     }, 60_000);
 
     test("a worktree path that is a symlink is kept: git would delete what it points at", () => {
