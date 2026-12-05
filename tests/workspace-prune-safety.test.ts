@@ -265,51 +265,54 @@ describe("workspace prune safety", () => {
         expect(existsSync(t2)).toBe(true);
     }, 60_000);
 
-    test("a deinitialised submodule of a submodule whose git dir is in the worktree keeps the worktree", () => {
-        const fx = finished(["intree"]);
-        const worktree = join(fx.holder, "T1");
-        const origin = (name: string): string => {
-            const repo = join(fx.box.root, `${name}-origin`);
-            mkdirSync(repo);
-            fx.box.git(repo, ["init", "--quiet", "--initial-branch=main"]);
-            fx.box.git(repo, ["commit", "--quiet", "--allow-empty", "-m", name]);
-            return repo;
-        };
-        const origins = { outer: origin("outer"), nested: origin("nested") };
-        // `outer` is cloned inside the worktree, so its git dir is `outer/.git` and its submodules' sit under it.
-        const outer = join(worktree, "outer");
-        fx.box.git(worktree, ["clone", "--quiet", origins.outer, "outer"]);
-        fx.box.git(outer, [
-            "-c",
-            "protocol.file.allow=always",
-            "submodule",
-            "add",
-            "--quiet",
-            origins.nested,
-            "nested",
-        ]);
-        fx.box.git(outer, ["commit", "--quiet", "-m", "add nested"]);
-        fx.box.git(outer, ["push", "--quiet", "origin", "HEAD:refs/heads/nest"]);
-        fx.box.git(join(outer, "nested"), ["commit", "--quiet", "--allow-empty", "-m", "local only"]);
-        fx.box.git(outer, ["submodule", "deinit", "--quiet", "--force", "nested"]);
-        fx.box.git(worktree, [
-            "-c",
-            "protocol.file.allow=always",
-            "submodule",
-            "add",
-            "--quiet",
-            origins.outer,
-            "outer",
-        ]);
-        fx.box.git(worktree, ["commit", "--quiet", "-m", "add outer"]);
-        fx.box.git(worktree, ["push", "--quiet", "origin", "toli/m1/T1-intree"]);
-        expect(fx.box.git(worktree, ["status", "--porcelain"])).toBe("");
-        expect(fx.box.git(outer, ["status", "--porcelain"])).toBe("");
+    // `..outer` is inside the worktree though its relative path starts with `..` (T5232).
+    for (const dir of ["outer", "..outer"]) {
+        test(`a deinitialised submodule of a submodule whose git dir is in the worktree (${dir}) keeps the worktree`, () => {
+            const fx = finished(["intree"]);
+            const worktree = join(fx.holder, "T1");
+            const origin = (name: string): string => {
+                const repo = join(fx.box.root, `${name}-origin`);
+                mkdirSync(repo);
+                fx.box.git(repo, ["init", "--quiet", "--initial-branch=main"]);
+                fx.box.git(repo, ["commit", "--quiet", "--allow-empty", "-m", name]);
+                return repo;
+            };
+            const origins = { outer: origin("outer"), nested: origin("nested") };
+            // `dir` is cloned inside the worktree, so its git dir is `<dir>/.git` and its submodules' sit under it.
+            const outer = join(worktree, dir);
+            fx.box.git(worktree, ["clone", "--quiet", origins.outer, dir]);
+            fx.box.git(outer, [
+                "-c",
+                "protocol.file.allow=always",
+                "submodule",
+                "add",
+                "--quiet",
+                origins.nested,
+                "nested",
+            ]);
+            fx.box.git(outer, ["commit", "--quiet", "-m", "add nested"]);
+            fx.box.git(outer, ["push", "--quiet", "origin", "HEAD:refs/heads/nest"]);
+            fx.box.git(join(outer, "nested"), ["commit", "--quiet", "--allow-empty", "-m", "local only"]);
+            fx.box.git(outer, ["submodule", "deinit", "--quiet", "--force", "nested"]);
+            fx.box.git(worktree, [
+                "-c",
+                "protocol.file.allow=always",
+                "submodule",
+                "add",
+                "--quiet",
+                origins.outer,
+                dir,
+            ]);
+            fx.box.git(worktree, ["commit", "--quiet", "-m", "add outer"]);
+            fx.box.git(worktree, ["push", "--quiet", "origin", "toli/m1/T1-intree"]);
+            expect(fx.box.git(worktree, ["status", "--porcelain"])).toBe("");
+            expect(fx.box.git(outer, ["status", "--porcelain"])).toBe("");
 
-        const pruned = fx.box.ok(["workspace", "prune"]);
-        expect(pruned).toContain("kept\tapp/T1\tsubmodule git dir outer/.git/modules/nested: 1 unpushed commit");
-        expect(existsSync(join(outer, ".git", "modules", "nested"))).toBe(true);
-    }, 60_000);
+            const pruned = fx.box.ok(["workspace", "prune"]);
+            expect(pruned).toContain(`kept\tapp/T1\tsubmodule git dir ${dir}/.git/modules/nested: 1 unpushed commit`);
+            expect(existsSync(join(outer, ".git", "modules", "nested"))).toBe(true);
+        }, 60_000);
+    }
 
     test("a submodule with a rebase in progress keeps the worktree", () => {
         const fx = finished(["rebasing"]);

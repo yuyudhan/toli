@@ -2,7 +2,7 @@
 // remove safely, one whose half-finished git operation lives only in its git directory (T1177), or one whose
 // submodules hold work that removal would delete (T1329).
 import { existsSync, readdirSync, realpathSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import { git } from "../core/git.ts";
 
 /** Per-worktree git state of an operation in progress, and what to call it. */
@@ -110,7 +110,7 @@ export function submoduleCheck(path: string): SubmoduleCheck {
             return { hazard: `submodule ${sub}: its git dir is unreadable: ${gitDir.stderr.trim()}`, present };
         const real = realpathSync(gitDir.stdout.trim());
         gitDirs.set(real, `submodule ${sub}`);
-        if (!relative(path, real).startsWith("..")) roots.push(join(real, "modules"));
+        if (real.startsWith(`${path}${sep}`)) roots.push(join(real, "modules"));
     }
     for (const root of roots) {
         if (!existsSync(root)) continue;
