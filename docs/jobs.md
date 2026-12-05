@@ -12,7 +12,7 @@ becomes
 
 ## Defining a job
 
-    bin/toli job add <name> --cron "<m h dom mon dow>" --prompt "<text>" [--project <p>] [--machine <m>] [--shape scout|ship] [--max-minutes <n>|none]
+    bin/toli job add <name> --cron "<m h dom mon dow>" --prompt "<text>" [--project <p>] [--machine <m>] [--shape scout|ship] [--max-minutes <n>|none] [--thinking <level>]
 
 - `--cron` is read in the machine's local time zone, never UTC: on a machine at UTC+05:30, `0 */2 * * *` fires at
   even local hours, which are 00:30, 02:30, ... UTC. A job removed and added again starts its schedule afresh from
@@ -23,6 +23,11 @@ becomes
   runs it.
 - `--max-minutes` is the deadline of each headless run (`maxMinutes` in the job's entry; default 30 minutes, `none`
   for no deadline; edit `config/jobs.json` to change it for an existing job).
+- `--thinking` is the thinking level of each headless run (`thinking` in the job's entry), passed to omp as
+  `--thinking <level>`: one of `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `auto`. Without it omp
+  picks the level itself, which may be low for a long orchestration prompt; set it on a job whose runs skip
+  required steps. Edit `config/jobs.json` to set or change it on an existing job; `job list` shows it as
+  `thinking=<level>`, and the run's `Model:` line names it.
 - Jobs live in `config/jobs.json` on each machine.
 
     bin/toli job list [--json] # schedule, next run, shape, project, machine, running, last result
@@ -108,7 +113,8 @@ result says `- retry: yes`, `job list` shows `next=now (retry of a timed-out run
 times out too waits for the next scheduled window. On macOS each headless run holds a sleep assertion while it runs
 (`caffeinate -i -s -w <toli pid>`: no idle sleep, no system sleep on AC power, released when the run ends or toli
 exits), so a sleeping Mac never cuts a run off mid-way; closing the lid still sleeps it. A job whose
-`maxMinutes` is not a whole number of minutes (or `null`) is refused before it starts.
+`maxMinutes` is not a whole number of minutes (or `null`), or whose `thinking` is no level omp takes, is refused
+before it starts.
 
 Scheduled runs follow fixed rules: never push, merge, or open a PR, and never ask questions; anything that needs
 your decision goes into the result. A run never answers, approves or says yes for you, by `bin/toli talk`,
@@ -131,7 +137,10 @@ captured output (stdout and stderr) after it. The status is `ok` when a line of 
 verdicts the job's prompt asks its result's first line for (the capitalised start of each quoted template after
 "first line", such as `TAGGED` in `the first line is 'TAGGED <tag> at <UTC>'`), and `unfinished` when it states
 none, or printed nothing; a job whose prompt names no such verdict takes any non-empty message as `ok`. An
-unfinished run keeps its omp session for the resume command, like a failed one.
+unfinished run keeps its omp session for the resume command, like a failed one. A job's last 3 ok headless runs keep
+theirs too, so a run that ended ok but short of its work can be examined; a fourth ok run deletes the oldest of them
+(the list is `okSessions` in `state/jobs.json`). A result toli records names the session's resume command, and
+`bin/toli prune` removes every kept session once it is as old as job results may get.
 
 A result's `Needs <you>:` (or `Needs you:`, `Decision needed:`) line opens with what is new for you, the item
 first. When nothing new needs you, it opens with `none`, `nothing`, `unchanged`, `not repeated`, `n/a` or a bare

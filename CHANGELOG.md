@@ -6,6 +6,13 @@ one. See docs/releasing.md.
 
 ## Unreleased
 
+### Added
+
+- A scheduled job can set omp's thinking level for its headless runs: `bin/toli job add --thinking <level>`, or
+  `thinking` in its `config/jobs.json` entry, passed to omp as `--thinking` (T5200). Without it omp picks the level, and
+  a low pick had a long orchestration job skip required steps. A job's last 3 ok headless runs now keep their omp
+  session too, so a run that ended ok but short of its work can be examined (docs/jobs.md).
+
 ### Fixed
 
 - `bin/toli project check` now tells the check the commit its files make, as `TOLI_CHECK_COMMIT` (T5187). A check

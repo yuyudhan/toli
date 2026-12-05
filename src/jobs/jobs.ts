@@ -19,6 +19,7 @@ import {
 import { currentStop } from "../fleet/full.ts";
 import { type AuthFailure, authFailure } from "../harness/auth-output.ts";
 import { parseOptionalTier, type Tier } from "../harness/models.ts";
+import { parseOptionalThinking, type ThinkingLevel } from "../harness/omp-args.ts";
 import { requireKnownProject } from "../projects/builtin.ts";
 import { list } from "./list.ts";
 import { deliverOutbox, queueOutbox } from "./outbox.ts";
@@ -47,6 +48,8 @@ export type JobConfig = {
     tier?: Tier;
     /** Deadline of a headless run, in minutes: unset is DEFAULT_JOB_MAX_MINUTES, null is none. */
     maxMinutes?: number | null;
+    /** omp's thinking level for a headless run (`--thinking`); unset: omp picks it. */
+    thinking?: ThinkingLevel;
     enabled: boolean;
     /** When `job pause` paused it; unset while it runs, and on a job paused before toli recorded this. */
     pausedAt?: string;
@@ -81,6 +84,8 @@ export type JobState = {
     cronSeenAt?: string;
     /** When `job remove` removed the job: its state is kept as this record, so the health sweep can say why it went. */
     removedAt?: string;
+    /** runIds of the ok headless runs whose omp session is kept (src/jobs/headless.ts), oldest first. */
+    okSessions?: string[];
 };
 
 type JobsFile = { jobs: JobConfig[] };
@@ -277,7 +282,7 @@ export function releaseJob(name: string, runId: string): void {
 
 function add(argv: string[]): void {
     const args = new Args(argv, {
-        values: ["cron", "prompt", "project", "machine", "shape", "tier", "max-minutes"],
+        values: ["cron", "prompt", "project", "machine", "shape", "tier", "max-minutes", "thinking"],
     });
     args.maxPositional(1);
     const name = requireName("job", args.positional[0]);
@@ -297,6 +302,7 @@ function add(argv: string[]): void {
     const maxMinutes = maxValue === "none" ? null : maxValue === undefined ? undefined : Number(maxValue);
     if (typeof maxMinutes === "number" && !(Number.isInteger(maxMinutes) && maxMinutes >= 1))
         throw new ToliError("--max-minutes must be a whole number of minutes (at least 1) or none");
+    const thinking = parseOptionalThinking(args.str("thinking"));
     updateJobs((jobs) => {
         if (jobs.some((entry) => entry.name === name)) throw new ToliError(`job "${name}" already exists`);
         jobs.push({
@@ -308,6 +314,7 @@ function add(argv: string[]): void {
             shape,
             ...(tier === undefined ? {} : { tier }),
             ...(maxMinutes === undefined ? {} : { maxMinutes }),
+            ...(thinking === undefined ? {} : { thinking }),
             enabled: true,
             createdAt: now().toISOString(),
         });

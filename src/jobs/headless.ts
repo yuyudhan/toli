@@ -13,13 +13,13 @@ import { registerRun, removeRun, stallMinutes } from "../fleet/resources.ts";
 import { authFailure } from "../harness/auth-output.ts";
 import { brokerText, noteOmpRun } from "../harness/broker.ts";
 import { choiceText } from "../harness/models.ts";
-import { headlessOmpArgs } from "../harness/omp-args.ts";
+import { headlessOmpArgs, isThinkingLevel, OMP_THINKING_LEVELS, type ThinkingLevel } from "../harness/omp-args.ts";
 import { sessionFile } from "../jawans/launch.ts";
 import { briefStallMinutes, stallText, watchStall } from "../jawans/progress.ts";
 import { runMinuteMs } from "../jawans/runs.ts";
 import { HARNESS_STOP_GRACE_MS, type StopRoot, stopTree } from "../jawans/stop.ts";
 import { loadRetention } from "../records/prune.ts";
-import { type BegunRun, finishJob, type JobConfig, loadJobState, releaseJob } from "./jobs.ts";
+import { type BegunRun, finishJob, type JobConfig, loadJobState, releaseJob, updateJobState } from "./jobs.ts";
 import { holdAwake } from "./keep-awake.ts";
 import { attemptWithinLimits, jobModel, type Outcome } from "./limit-pause.ts";
 import { JOB_RUN_ENV } from "./run-env.ts";
@@ -36,6 +36,31 @@ export function jobMaxMinutes(job: JobConfig): number | null {
     throw new ToliError(
         `job ${job.name}: maxMinutes in config/jobs.json must be a whole number of minutes (at least 1) or null, got ${JSON.stringify(value)}`,
     );
+}
+
+/** The job's omp thinking level (null: omp picks it); a hand-edited level omp does not take is refused. */
+export function jobThinking(job: JobConfig): ThinkingLevel | null {
+    const value: unknown = job.thinking;
+    if (value === undefined) return null;
+    if (isThinkingLevel(value)) return value;
+    throw new ToliError(
+        `job ${job.name}: thinking in config/jobs.json must be one of ${OMP_THINKING_LEVELS.join(", ")}, got ${JSON.stringify(value)}`,
+    );
+}
+
+/** How many ok runs of a job keep their omp session, so a run that ended ok but short can still be examined. */
+const KEPT_OK_SESSIONS = 3;
+
+/** Keep the ok run `runId`'s session as the job's newest, deleting the session of the ok run that falls out. */
+function keepOkSession(name: string, runId: string): void {
+    const dropped = updateJobState((state) => {
+        const jobState = state[name] ?? {};
+        state[name] = jobState;
+        const kept = [...(jobState.okSessions ?? []), runId];
+        jobState.okSessions = kept.slice(-KEPT_OK_SESSIONS);
+        return kept.slice(0, -KEPT_OK_SESSIONS);
+    });
+    for (const old of dropped) rmSync(paths.jobSessionDir(old), { recursive: true, force: true });
 }
 
 /** Each headless run in progress in this process: stopping its omp tree resolves to the pids that outlived SIGKILL. */
@@ -64,6 +89,7 @@ export async function runHeadless(job: JobConfig, begun: BegunRun): Promise<stri
     // as does a malformed maxMinutes.
     const stall = briefStallMinutes(begun.prompt) ?? stallMinutes(loadMachine());
     const maxMinutes = jobMaxMinutes(job);
+    const thinking = jobThinking(job);
     const deadlineAt = maxMinutes === null ? null : Date.now() + maxMinutes * runMinuteMs();
     registerRun({
         runId: begun.runId,
@@ -118,7 +144,7 @@ export async function runHeadless(job: JobConfig, begun: BegunRun): Promise<stri
             liveRuns.add(stopNow);
             try {
                 return await runCombined(
-                    headlessOmpArgs(begun.prompt, paths.root(), null, chosen, { dir: sessionDir }),
+                    headlessOmpArgs(begun.prompt, paths.root(), null, chosen, { dir: sessionDir }, thinking),
                     {
                         cwd: paths.root(),
                         // toli refuses this unwatched run what its prompt forbids (src/jobs/run-guard.ts), and its
@@ -153,7 +179,7 @@ export async function runHeadless(job: JobConfig, begun: BegunRun): Promise<stri
     }
     if (timedOut) fallback += `; stopped: timed out after ${maxMinutes} min (maxMinutes in config/jobs.json)`;
     else if (stalled) fallback += `; stopped: ${stallText(stall)}`;
-    const ran = `omp ${choiceText({ ...choice, model })}${fallback}`;
+    const ran = `omp ${choiceText({ ...choice, model })}${thinking === null ? "" : `, thinking ${thinking}`}${fallback}`;
     const stillRunning = loadJobState()[name]?.running?.runId === begun.runId;
     // An agent that exited 0 without `job finish` still printed its final message: that is the result (T4714).
     const derived =
@@ -170,15 +196,17 @@ export async function runHeadless(job: JobConfig, begun: BegunRun): Promise<stri
         auth !== null ||
         derived?.status === "unfinished" ||
         (!stillRunning && loadJobState()[name]?.lastStatus?.startsWith("failed") === true);
-    // A failed or unfinished run's session stays for the resume command omp printed; `bin/toli prune` removes it later.
-    const session = failed ? sessionFile(sessionDir) : null;
+    // A failed or unfinished run's session stays for the resume command omp printed, and an ok run's among the job's
+    // last KEPT_OK_SESSIONS ok runs; `bin/toli prune` removes them later.
+    const session = sessionFile(sessionDir);
     if (session === null) rmSync(sessionDir, { recursive: true, force: true });
+    else if (!failed) keepOkSession(name, begun.runId);
     const resume =
         session === null
             ? []
             : [
                   "",
-                  `Session kept: resume it with \`omp --cwd ${paths.root()} --session-dir ${sessionDir} --resume ${session}\` (\`bin/toli prune\` removes it after ${loadRetention().jobResultsDays} days).`,
+                  `Session kept: resume it with \`omp --cwd ${paths.root()} --session-dir ${sessionDir} --resume ${session}\` (\`bin/toli prune\` removes it after ${loadRetention().jobResultsDays} days${failed ? "" : `, or sooner once it is no longer among this job's last ${KEPT_OK_SESSIONS} ok runs`}).`,
               ];
     if (!stillRunning)
         return `job ${name} ${begun.runId}: finished by the agent (${ran}, exit ${result.code})${session === null ? "" : `; session kept in ${sessionDir}`}`;

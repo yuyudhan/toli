@@ -2,9 +2,24 @@
 // `bin/toli exec` and scheduled jobs.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { ToliError } from "../core/util.ts";
 
 /** Where an omp run keeps its session and, to resume it, the session file to continue. */
 export type OmpSession = { dir: string; resume?: string | undefined };
+
+/** The levels omp's `--thinking` flag takes (`omp --help`). */
+export const OMP_THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max", "auto"] as const;
+export type ThinkingLevel = (typeof OMP_THINKING_LEVELS)[number];
+
+export function isThinkingLevel(value: unknown): value is ThinkingLevel {
+    return (OMP_THINKING_LEVELS as readonly unknown[]).includes(value);
+}
+
+/** A thinking flag's value: absent stays absent; anything else must be a level omp takes. */
+export function parseOptionalThinking(value: string | undefined, label = "--thinking"): ThinkingLevel | undefined {
+    if (value === undefined || isThinkingLevel(value)) return value;
+    throw new ToliError(`${label} must be one of ${OMP_THINKING_LEVELS.join(", ")} (got "${value}")`);
+}
 
 /**
  * Flags every headless omp run gets. `--wait-async` keeps print mode alive while background work the run started (an
@@ -41,13 +56,22 @@ export function headlessOmpFlags(
     ];
 }
 
-/** The argv for one headless omp run of `prompt` in toli's `root` (scheduled jobs, `bin/toli exec`). */
+/**
+ * The argv for one headless omp run of `prompt` in toli's `root` (scheduled jobs, `bin/toli exec`); a `thinking` level
+ * replaces the one omp would pick itself.
+ */
 export function headlessOmpArgs(
     prompt: string,
     root: string,
     maxTime: string | null,
     model: string | null = null,
     session: OmpSession | null = null,
+    thinking: ThinkingLevel | null = null,
 ): string[] {
-    return [...headlessOmpFlags(root, root, maxTime, session), ...(model === null ? [] : ["--model", model]), prompt];
+    return [
+        ...headlessOmpFlags(root, root, maxTime, session),
+        ...(model === null ? [] : ["--model", model]),
+        ...(thinking === null ? [] : ["--thinking", thinking]),
+        prompt,
+    ];
 }

@@ -114,7 +114,7 @@ function jobResultItems(at: number, retention: Retention): PruneItem[] {
     return items;
 }
 
-/** omp sessions a failed or stopped job run kept for its resume command (src/jobs/tick.ts), as old as job results. */
+/** omp sessions job runs kept (src/jobs/headless.ts): a failed run's for its resume command, a job's last ok runs'. */
 function jobSessionItems(at: number, retention: Retention): PruneItem[] {
     const base = join(paths.root(), "state", "job-sessions");
     if (!existsSync(base)) return [];
@@ -128,7 +128,7 @@ function jobSessionItems(at: number, retention: Retention): PruneItem[] {
             target: relative(paths.root(), dir),
             ageDays: Math.floor((at - info.mtimeMs) / DAY_MS),
             action: "delete",
-            detail: "omp session a failed job run kept for resuming",
+            detail: "omp session a job run kept for resuming or examining",
         });
     }
     return items;

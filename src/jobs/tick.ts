@@ -31,7 +31,7 @@ import { surfaceStaleTasks } from "../records/stale-surface.ts";
 import { holdInboxWords } from "../records/word-holds.ts";
 import { startDueUpdateCheck } from "../release/update-check.ts";
 import { recordTick } from "../setup/service-health.ts";
-import { jobMaxMinutes, runHeadless, stopHeadlessRuns } from "./headless.ts";
+import { jobMaxMinutes, jobThinking, runHeadless, stopHeadlessRuns } from "./headless.ts";
 import {
     type BegunRun,
     beginJob,
@@ -252,9 +252,10 @@ async function runNow(argv: string[]): Promise<void> {
     const name = args.pos(0, "name");
     const job = findJob(name);
     const maxMinutes = jobMaxMinutes(job);
+    const thinking = jobThinking(job);
     const begun = beginJob(name, "headless");
     out(
-        `job ${name} ${begun.runId}: running headless omp ${choiceText(jobModel(job))} (${maxMinutes === null ? "no deadline" : `deadline ${maxMinutes} min`}; stopped sooner if it stalls)`,
+        `job ${name} ${begun.runId}: running headless omp ${choiceText(jobModel(job))}${thinking === null ? "" : `, thinking ${thinking}`} (${maxMinutes === null ? "no deadline" : `deadline ${maxMinutes} min`}; stopped sooner if it stalls)`,
     );
     const summary = await runHeadless(job, begun);
     tickLog(summary);

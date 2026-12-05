@@ -62,6 +62,7 @@ export function list(argv: string[]): void {
             job.project ? `project=${job.project}` : "",
             job.machine ? `machine=${job.machine}` : "",
             job.maxMinutes === undefined ? "" : `deadline=${job.maxMinutes === null ? "none" : `${job.maxMinutes}m`}`,
+            job.thinking === undefined ? "" : `thinking=${job.thinking}`,
             jobState.running ? `running since ${jobState.running.startedAt}` : "",
             jobState.lastStatus ? `last=${jobState.lastStatus} ${jobState.lastFinished ?? ""}` : "",
         ];
