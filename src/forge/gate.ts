@@ -23,18 +23,20 @@ import { now, out, pidAlive, ToliError, warn, withLock, writeJsonAtomic } from "
 import { diskBeforeGate } from "../fleet/disk-before-work.ts";
 import { releaseTrainIn } from "../fleet/release-priority.ts";
 import { runMinuteMs } from "../jawans/runs.ts";
+import { checkBase } from "./check-base.ts";
 import { addCaller, thisCaller } from "./gate-caller.ts";
 import { currentRun, joinGate } from "./gate-owner.ts";
 import {
+    baseText,
     checkedMerge,
     type GateRecord,
     inProgress,
     logDecision,
     outcomeText,
-    provenPass,
     readRecord,
     reconcile,
     recordFile,
+    sealedPass,
     short,
 } from "./gate-record.ts";
 
@@ -199,11 +201,13 @@ export function changesText(changes: string[]): string {
 }
 
 /**
- * Run a gate at the checkout's HEAD (or on its files, `files`), cached by tree: skip it when it already passed on this
- * tree (at any commit), attach when it is running, wait while toli is stopping it (src/forge/gate-owner.ts: a stopped
- * gate is never joined), else start it under a detached runner and attach. Resolves to the gate's final record. On the
- * files of a `git merge` in progress, only a run told that merge's scope counts (checkedMerge): a pass or run on the
- * same tree without it is run again, once it ended, with the merge's scope.
+ * Run a gate at the checkout's HEAD (or on its files, `files`), cached by tree and base (checkBase: what a changed-only
+ * recipe checks against, handed to it as TOLI_CHECK_BASE): skip it when it already passed on this tree against this
+ * base (at any commit), attach when it is running against it, wait while toli is stopping it (src/forge/gate-owner.ts:
+ * a stopped gate is never joined), else start it under a detached runner and attach. Resolves to the gate's final
+ * record. A pass or run on the same tree against another base (or from before toli recorded the base) is run again,
+ * once it ended, against this one; so is one on the files of a `git merge` in progress that was not told that merge's
+ * scope (checkedMerge).
  */
 export async function runGate(input: GateRun): Promise<GateRecord> {
     const say = input.json ? warn : out;
@@ -222,7 +226,14 @@ export async function runGate(input: GateRun): Promise<GateRecord> {
     const sha = headSha(input.dir);
     const tree = input.files === true ? filesTree(input.dir) : treeSha(input.dir);
     const merging = input.files === true ? mergeHeads(input.dir) : [];
-    const scoped = (record: GateRecord): boolean => merging.length === 0 || checkedMerge(record, sha, merging);
+    const base = checkBase(input.project, input.dir);
+    // Why `record` does not count for this run's scope, or null when it does.
+    const outOfScope = (record: GateRecord): string | null => {
+        if (record.base !== base) return `against ${baseText(record.base)}, not ${baseText(base)}`;
+        if (merging.length > 0 && !checkedMerge(record, sha, merging))
+            return `without the scope of the merge of ${merging.map(short).join(" ")} in progress`;
+        return null;
+    };
     const file = recordFile(input.project, tree, input.recipe);
     const run = currentRun();
     // A gate this run would start, not one that passed or runs already, needs free disk first (T3133): its build
@@ -231,8 +242,8 @@ export async function runGate(input: GateRun): Promise<GateRecord> {
     const existing = readRecord(file);
     const joinable =
         existing !== null &&
-        scoped(existing) &&
-        (provenPass(existing, input.project, tree, input.recipe) ||
+        outOfScope(existing) === null &&
+        (sealedPass(existing, input.project, tree, input.recipe) ||
             (existing.pid !== null && inProgress(existing.status) && pidAlive(existing.pid)));
     if (!joinable) {
         const train = releaseTrainIn(input.project, input.dir, input.task ?? null);
@@ -251,16 +262,17 @@ export async function runGate(input: GateRun): Promise<GateRecord> {
     const decide = (): Decision =>
         withLock(`${file}.lock`, (): Decision => {
             const existing = readRecord(file);
-            const proven = existing !== null && provenPass(existing, input.project, tree, input.recipe);
-            if (existing !== null && proven && scoped(existing)) return { record: existing, action: "skip" };
-            if (existing !== null && proven) {
+            const sealed = existing !== null && sealedPass(existing, input.project, tree, input.recipe);
+            const scope = existing === null ? null : outOfScope(existing);
+            if (existing !== null && sealed && scope === null) return { record: existing, action: "skip" };
+            if (existing !== null && sealed) {
                 const message =
-                    `${existing.recipe} passed on tree ${short(tree)} at ${short(existing.sha)} without the scope of ` +
-                    `the merge of ${merging.map(short).join(" ")} in progress; running it again, told that scope`;
+                    `${existing.recipe} passed on tree ${short(tree)} at ${short(existing.sha)} ${scope}; running it ` +
+                    "again, told this scope";
                 logDecision(existing, "rescope", message);
                 say(`gate: ${message}`);
             }
-            if (existing?.status === "passed" && !proven)
+            if (existing?.status === "passed" && !sealed)
                 logDecision(
                     existing,
                     "forged",
@@ -269,12 +281,8 @@ export async function runGate(input: GateRun): Promise<GateRecord> {
             if (existing !== null && existing.pid !== null && pidAlive(existing.pid)) {
                 if (existing.status === "stopping")
                     return { record: existing, action: "wait", why: "is being stopped (its jawans all ended)" };
-                if (existing.status === "running" && !scoped(existing))
-                    return {
-                        record: existing,
-                        action: "wait",
-                        why: `runs without the scope of the merge of ${merging.map(short).join(" ")} in progress`,
-                    };
+                if (existing.status === "running" && scope !== null)
+                    return { record: existing, action: "wait", why: `runs ${scope}` };
                 if (existing.status === "running") {
                     joinGate(existing, run);
                     addCaller(existing);
@@ -288,6 +296,7 @@ export async function runGate(input: GateRun): Promise<GateRecord> {
                 tree,
                 ...(input.files === true ? { files: true as const } : {}),
                 ...(merging.length > 0 ? { merging } : {}),
+                base,
                 recipe: input.recipe,
                 dir: input.dir,
                 status: "running",
@@ -307,8 +316,8 @@ export async function runGate(input: GateRun): Promise<GateRecord> {
                     : "";
             if (record.status !== "running") return { record, action: "start" };
             const message =
-                `${gone}starting ${input.recipe} at ${short(sha)} in ${input.dir} under runner pid ${record.pid}, ` +
-                `stopped only after ${record.stallMinutes} minutes without output, log ${record.log}`;
+                `${gone}starting ${input.recipe} at ${short(sha)} (${baseText(base)}) in ${input.dir} under runner pid ` +
+                `${record.pid}, stopped only after ${record.stallMinutes} minutes without output, log ${record.log}`;
             logDecision(record, "start", message);
             say(`gate: ${message}`);
             return { record, action: "start" };
@@ -331,8 +340,8 @@ export async function runGate(input: GateRun): Promise<GateRecord> {
     const { record, action } = decided;
     if (action === "skip") {
         const message =
-            `${record.recipe} already passed at ${short(record.sha)} on tree ${short(tree)} (${record.endedAt}, ` +
-            `proof ${short(record.proof ?? "")}), log ${record.log}; skipping the re-run`;
+            `${record.recipe} already passed at ${short(record.sha)} on tree ${short(tree)} against ${baseText(base)} ` +
+            `(${record.endedAt}, proof ${short(record.proof ?? "")}), log ${record.log}; skipping the re-run`;
         logDecision(record, "skip", message);
         say(`gate: ${message}`);
         return record;

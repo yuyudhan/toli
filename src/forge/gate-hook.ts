@@ -10,8 +10,9 @@ import { headSha, resolveSha, treeSha } from "../core/git.ts";
 import { out, ToliError, warn } from "../core/util.ts";
 import { activeHookPath } from "../projects/hooks.ts";
 import { declaredCheck, warnNoCheck } from "../projects/project-check.ts";
+import { checkBase } from "./check-base.ts";
 import { changesText, checkoutChanges, type GateRun, gateForPush } from "./gate.ts";
-import { logDecision, provenPass, readRecord, recordFile, short } from "./gate-record.ts";
+import { baseText, logDecision, provenPass, readRecord, recordFile, short } from "./gate-record.ts";
 
 /** A shebang git's own `sh` reading would match: a POSIX-family shell, directly or through env. */
 const SHELL_SHEBANG = /^#!\s*(?:\/usr\/bin\/env\s+)?(?:\/\S*\/)?(?:sh|bash|dash|zsh|ksh)(?:\s|$)/;
@@ -54,9 +55,10 @@ export function pushHookDecision(input: { project: string; dir: string; recipe: 
     const changes = checkoutChanges(dir);
     if (changes !== null) return { skip: false, reason: `the checkout differs from HEAD (${changesText(changes)})` };
     const tree = treeSha(dir);
+    const at = checkBase(project, dir);
     const record = readRecord(recordFile(project, tree, recipe));
-    if (record === null || !provenPass(record, project, tree, recipe))
-        return { skip: false, reason: `no sealed pass of ${recipe} on tree ${short(tree)}` };
+    if (record === null || !provenPass(record, project, tree, recipe, at))
+        return { skip: false, reason: `no sealed pass of ${recipe} on tree ${short(tree)} against ${baseText(at)}` };
     return {
         skip: true,
         message:
@@ -98,12 +100,14 @@ export function slotFreePushSha(project: string, dir: string, hook: string, sha 
     const recipes = [...readFileSync(hook, "utf8").matchAll(LIGHT_AFTER_GATE)].map(([, recipe]) => recipe ?? "");
     if (recipes.length === 0) return null;
     const tree = treeSha(dir, sha);
+    const at = checkBase(project, dir, sha);
     const proofs: string[] = [];
     for (const recipe of recipes) {
         const record = readRecord(recordFile(project, tree, recipe));
-        if (record === null || !provenPass(record, project, tree, recipe)) {
+        if (record === null || !provenPass(record, project, tree, recipe, at)) {
             warn(
-                `toli: the pre-push hook takes a heavy-build slot: no sealed pass of ${recipe} on tree ${short(tree)}`,
+                `toli: the pre-push hook takes a heavy-build slot: no sealed pass of ${recipe} on tree ${short(tree)} ` +
+                    `against ${baseText(at)}`,
             );
             return null;
         }
@@ -145,12 +149,13 @@ export function tagPushHookDecision(project: string, dir: string, hook: string, 
         const commit = resolveSha(dir, ref.object);
         if (commit === null) return { skip: false, reason: `tag ${tag} names no commit` };
         const tree = treeSha(dir, commit);
+        const at = checkBase(project, dir, commit);
         for (const recipe of recipes) {
             const record = readRecord(recordFile(project, tree, recipe));
-            if (record === null || !provenPass(record, project, tree, recipe))
+            if (record === null || !provenPass(record, project, tree, recipe, at))
                 return {
                     skip: false,
-                    reason: `no sealed pass of ${recipe} on tree ${short(tree)} of tag ${tag} (commit ${short(commit)})`,
+                    reason: `no sealed pass of ${recipe} on tree ${short(tree)} of tag ${tag} (commit ${short(commit)}) against ${baseText(at)}`,
                 };
             proofs.push(`${recipe} on tree ${short(tree)} of tag ${tag} (proof ${short(record.proof ?? "")})`);
         }

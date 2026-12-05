@@ -1,7 +1,8 @@
 // A gate's record store (src/forge/gate.ts runs the gates): one JSON record per project, tree and recipe in
 // state/gates/<project>/, read-modify-written under its lock, and every decision about it logged in logs/gates.log.
 // A record is keyed on the git tree it ran on, not the commit: a rebased, amended or empty-message-changed commit with
-// the same files is the same gate result. A pass is sealed with an HMAC (key in state/gate-key, made once per
+// the same files is the same gate result. It also records the base the recipe checked against (src/forge/check-base.ts),
+// and a pass counts only for that base too. A pass is sealed with an HMAC (key in state/gate-key, made once per
 // installation, mode 0600) that only the gate runner writes, so a record edited or copied by hand never counts.
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import {
@@ -19,6 +20,12 @@ import { basename, dirname, join } from "node:path";
 import { paths } from "../core/paths.ts";
 import { now, pidAlive, readJson, ToliError, withLock, writeJsonAtomic } from "../core/util.ts";
 import type { SlotClaim } from "../fleet/enclosing-slot.ts";
+
+/** `base` (a gate's TOLI_CHECK_BASE, src/forge/check-base.ts) as text for gate messages: `base <sha12>` or `no base`. */
+export function baseText(base: string | null | undefined): string {
+    if (base === undefined) return "no recorded base";
+    return base === null ? "no base" : `base ${short(base)}`;
+}
 
 /**
  * `stalled`: stopped by the runner for going silent; `runaway`: stopped by the runner for running over 3 times its
@@ -50,6 +57,12 @@ export type GateRecord = {
      * and only such a pass covers a commit of that merge (checkedMerge). Absent with no merge in progress.
      */
     merging?: string[];
+    /**
+     * The merge base of `sha` with origin's copy of the project's integration branch (checkBase in
+     * src/forge/check-base.ts), handed to the recipe as TOLI_CHECK_BASE; null when none was known. A pass counts only
+     * for the same base (provenPass). Absent on a record from before toli recorded it, which proves nothing against any.
+     */
+    base?: string | null;
     recipe: string;
     /** The checkout the gate runs in (the one `bin/toli push` uses). */
     dir: string;
@@ -145,11 +158,21 @@ function gateKey(): Buffer {
 
 /**
  * What a proof covers: the project, the tree, the exact recipe text, and when it ended passed; for a check run during
- * a merge, also the merge it was told about (its first parent `sha` and `merging`).
+ * a merge, also the merge it was told about (its first parent `sha` and `merging`); and the base it was told, once toli
+ * records one.
  */
 function proofOf(record: GateRecord): string {
     const merge = record.merging === undefined ? [] : [record.sha, record.merging];
-    const body = JSON.stringify([record.project, record.tree, record.recipe, "passed", record.endedAt, ...merge]);
+    const base = record.base === undefined ? [] : [{ base: record.base }];
+    const body = JSON.stringify([
+        record.project,
+        record.tree,
+        record.recipe,
+        "passed",
+        record.endedAt,
+        ...merge,
+        ...base,
+    ]);
     return createHmac("sha256", gateKey()).update(body).digest("hex");
 }
 
@@ -167,16 +190,30 @@ export function sealPass(record: GateRecord): void {
 }
 
 /**
- * Whether `record` is a pass of `recipe` on `tree` in `project` that this installation's gate runner recorded. A
- * record whose status was edited to passed, or copied from another tree, recipe or project, fails.
+ * Whether `record` is a pass of `recipe` on `tree` in `project` that this installation's gate runner recorded, against
+ * whatever base. A record whose status was edited to passed, or copied from another tree, recipe or project, fails.
  */
-export function provenPass(record: GateRecord | null, project: string, tree: string, recipe: string): boolean {
+export function sealedPass(record: GateRecord | null, project: string, tree: string, recipe: string): boolean {
     if (record === null || record.status !== "passed" || typeof record.proof !== "string") return false;
     if (record.project !== project || record.tree !== tree || record.recipe !== recipe) return false;
     if (!HEX_256.test(record.proof)) return false;
     const have = Buffer.from(record.proof, "hex");
     const want = Buffer.from(proofOf(record), "hex");
     return timingSafeEqual(have, want);
+}
+
+/**
+ * Whether `record` is a sealed pass (sealedPass) of `recipe` on `tree` in `project` against base `base` (checkBase):
+ * a pass against another base, or from before toli recorded the base, is not.
+ */
+export function provenPass(
+    record: GateRecord | null,
+    project: string,
+    tree: string,
+    recipe: string,
+    base: string | null,
+): boolean {
+    return record !== null && record.base === base && sealedPass(record, project, tree, recipe);
 }
 
 export function readRecord(file: string): GateRecord | null {
@@ -245,10 +282,11 @@ export function runningGates(): GateRecord[] {
 }
 
 /**
- * The recipe's proven passes in `project` on every tree, newest first. Record files are <tree>-<recipe hash>.json, so
- * the recipe's records share that suffix; an unreadable store reads as none.
+ * The recipe's sealed passes in `project` on every tree, newest first: against base `base`, or against any when `base`
+ * is left out. Record files are <tree>-<recipe hash>.json, so the recipe's records share that suffix; an unreadable
+ * store reads as none.
  */
-export function recipePasses(project: string, recipe: string): GateRecord[] {
+export function recipePasses(project: string, recipe: string, base?: string | null): GateRecord[] {
     const dir = paths.gatesDir(project);
     const suffix = basename(recordFile(project, "", recipe));
     let names: string[];
@@ -259,7 +297,13 @@ export function recipePasses(project: string, recipe: string): GateRecord[] {
     }
     return names
         .map((name) => readRecord(join(dir, name)))
-        .filter((record): record is GateRecord => provenPass(record, project, record?.tree ?? "", recipe))
+        .filter(
+            (record): record is GateRecord =>
+                record !== null &&
+                (base === undefined
+                    ? sealedPass(record, project, record.tree, recipe)
+                    : provenPass(record, project, record.tree, recipe, base)),
+        )
         .sort((a, b) => (b.endedAt ?? "").localeCompare(a.endedAt ?? ""));
 }
 

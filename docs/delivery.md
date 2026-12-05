@@ -141,9 +141,11 @@ parents, message or author):
     bin/toli push <project> --gate "just verify all"
 
 - `gate run` works in the same checkout as `push` and keys the result on the tree of its HEAD commit and the exact
-  recipe text, so an amended, rebased or empty commit that holds the same files shares the result. The record and the
-  full output live in `state/gates/<project>/`; every decision (skip, attach, start, stall, outcome, proof use) is
-  also one line in `logs/gates.log`.
+  recipe text, so an amended, rebased or empty commit that holds the same files shares the result. The recipe gets
+  `TOLI_CHECK_BASE` (the merge base with the project's integration branch on origin), and a pass counts only against
+  that same base ([projects.md](projects.md#build-check)). The record and the full output live in
+  `state/gates/<project>/`; every decision (skip, attach, start, stall, outcome, proof use) is also one line in
+  `logs/gates.log`.
 - Already passed on this tree: it says so (`already passed at <sha> on tree <tree> ...; skipping the re-run`) and exits 0
   without running. A failed, stalled or killed gate is never reused: the next `gate run` runs it again.
 - Already running on this tree (another jawan or hook started it): it waits for that run and exits with its result.
@@ -269,14 +271,16 @@ more: ... is gone ...; its recipe never ran`), and a `callers-gone` line goes to
   whose gate recipes and hook run their heavy steps through `bin/toli build-slot --` sets
   `project set <p> --slot-at-heavy-step yes`: its gates and pushes then run their cheap steps without a slot and take
   one at the first heavy step, holding it to the end ([fleet.md](fleet.md#heavy-build-slots)).
-- A pass is sealed with an HMAC over its project, tree, recipe text and end time, keyed by `state/gate-key` (made once
-  per installation, owner-only). Only the gate runner writes it, and `gate run` and `gate check` count a record only
-  when its proof verifies for the tree and recipe asked about: a record edited to say `passed`, copied to another
-  tree's file, or invented gets a `forged` line in `logs/gates.log` and is ignored. A hook must therefore ask
-  `gate check`; reading `TOLI_GATE_*` (which anyone can set) proves nothing. Records made before the tree key
-  (named by commit sha, no proof) are never reused; each gate runs once more. A key that is a symlink, owned by
-  another user or readable by group or others is refused (`gate check` fails, a finished run is recorded `failed`):
-  delete it and the next gate makes a fresh one.
+- A pass is sealed with an HMAC over its project, tree, base (`TOLI_CHECK_BASE`), the merge it was told during a
+  `git merge` (`TOLI_CHECK_MERGE`), recipe text and end time, keyed by `state/gate-key` (made once per installation,
+  owner-only). Only the gate runner writes it, and `gate run` and `gate check` count a record only when its proof
+  verifies for the tree and recipe and it ran against the base asked about: a record edited to say `passed`, copied to
+  another tree's file, or invented gets a `forged` line in `logs/gates.log` and is ignored; a pass against another base
+  gets a `rescope` line and the gate runs again. A hook must therefore ask `gate check`; reading `TOLI_GATE_*` (which
+  anyone can set) proves nothing. Records made before the tree key (named by commit sha, no proof) or before the base
+  was recorded are never reused; each gate runs once more. A key that is a symlink, owned by another user or readable
+  by group or others is refused (`gate check` fails, a finished run is recorded `failed`): delete it and the next gate
+  makes a fresh one.
 - `push --gate "<recipe>"` skips a pre-push hook that would only repeat the gate it just passed. When the active
   hook is a plain shell script whose one command (comments, blank lines, `set` options and an `exec` prefix aside)
   is exactly the recipe's text, toli skips it itself, but only after checking, right before the push, that HEAD is

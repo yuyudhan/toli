@@ -533,16 +533,23 @@ first`. A pass on other files (an edit after the check) does not count, and a tr
   a merge only `git merge-tree` built is refused, since the checkout never held its files. A merge in progress lands
   only on a check run while it was in progress, at the same HEAD: a pass on the same files from before it started
   is run again (`project check` says so), and the commit refuses it until then.
-- **What the check is told.** `project check` runs the command with `TOLI_CHECK_BASE`, the commit the checked files
-  land on (HEAD), during a `git merge` `TOLI_CHECK_MERGE`, the commits it merges (MERGE_HEAD), and `TOLI_CHECK_COMMIT`,
-  the commit the checked files make: HEAD itself on a clean checkout, else an unreferenced commit of exactly those
-  files on HEAD (and the merged commits). The files are not committed yet, so a command that checks only what changed
-  must scope on `git diff --name-only $TOLI_CHECK_BASE` (the merge's changes included) or run in full: one that scopes
-  on committed ranges (`<base>..HEAD`, the previous commit) sees HEAD before the merge and skips what the merge brings.
-  A command that judges committed content rather than the working tree (a push gate over `<base>..<tip>` or the tip's
+- **What the check is told.** Every check gate (`project check`, the push gate, `gate run`) runs the command with
+  `TOLI_CHECK_BASE`, the merge base of HEAD with origin's copy of the project's integration branch
+  (`--integration-branch`, else the branch origin's HEAD names), so a command that checks only what changed sees the
+  whole range the branch changes, and `TOLI_CHECK_COMMIT`, the commit the checked files make: HEAD itself on a clean
+  checkout, else an unreferenced commit of exactly those files on HEAD (and the merged commits). `project check` is
+  also told, during a `git merge`, `TOLI_CHECK_MERGE`, the commits it merges (MERGE_HEAD); with no integration branch
+  known its `TOLI_CHECK_BASE` is HEAD, the commit the checked files land on, and the push gate's is empty, as is the
+  push gate's `TOLI_CHECK_MERGE`. The files are not committed yet, so a command that checks only what changed must
+  scope on `git diff --name-only $TOLI_CHECK_BASE` (the merge's changes included) or run in full: one that scopes on
+  committed ranges (`<base>..HEAD`, the previous commit) sees HEAD before the merge and skips what the merge brings. A
+  command that judges committed content rather than the working tree (a push gate over `<base>..<tip>` or the tip's
   index) takes `${TOLI_CHECK_COMMIT:-HEAD}` as its tip, so it judges what the commit will hold: a commit that fixes
-  what HEAD breaks (migrations renamed after a merge) is not refused by the very check it fixes. The push gate (exactly
-  HEAD) gets base and merge empty and `TOLI_CHECK_COMMIT` HEAD.
+  what HEAD breaks (migrations renamed after a merge) is not refused by the very check it fixes. A pass counts only
+  against the base it was told (the commit, the push, `pr create`, `gate check` and the pre-push hook's skips all
+  compare it): after origin's branch moves the same files are checked again rather than reusing a range that no
+  longer matches (`gate run` says so, with a `rescope` line in `logs/gates.log`). A pass recorded before toli recorded
+  the base counts for none, so each check runs once more after the upgrade.
 - **Push.** Every branch push (`bin/toli push`, the catch-up's too) runs the check as a gate on HEAD's tree first,
   waiting for a shared checkout to match HEAD as `--gate` does, and pushes exactly the commit it passed on. A
   `--gate "<recipe>"` of another recipe runs after it. A tag push runs no gate (it tags a commit already gated). A box

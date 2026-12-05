@@ -38,12 +38,11 @@ export function gitPaths(dir: string, args: string[]): string[] {
 const SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
 /**
- * The commit `rev` names in `dir`, or null when git says there is none. Its output is checked to be a full sha: on a
- * loaded machine a successful child's stdout has been seen to arrive empty, so an empty or malformed answer is read
- * once more (rev-parse is read-only) and then refused, never returned as a sha.
+ * The full sha `git <args>` prints in `dir`, or null when git exits non-zero. On a loaded machine a successful
+ * child's stdout has been seen to arrive empty, so an empty or malformed answer is read once more (the command must be
+ * read-only) and then refused, never returned as a sha.
  */
-export function resolveSha(dir: string, rev: string): string | null {
-    const args = ["rev-parse", "--verify", "--quiet", `${rev}^{commit}`];
+function printedSha(dir: string, args: string[], what: string): string | null {
     let printed = "";
     for (let attempt = 0; attempt < 2; attempt++) {
         const result = git(dir, args);
@@ -52,8 +51,21 @@ export function resolveSha(dir: string, rev: string): string | null {
         if (SHA.test(printed)) return printed;
     }
     throw new ToliError(
-        `git ${args.join(" ")} in ${dir} succeeded twice but printed ${printed === "" ? "nothing" : `"${printed}"`} instead of a commit sha`,
+        `git ${args.join(" ")} in ${dir} succeeded twice but printed ${printed === "" ? "nothing" : `"${printed}"`} instead of ${what}`,
     );
+}
+
+/** The commit `rev` names in `dir`, or null when git says there is none (checked as printedSha checks it). */
+export function resolveSha(dir: string, rev: string): string | null {
+    return printedSha(dir, ["rev-parse", "--verify", "--quiet", `${rev}^{commit}`], "a commit sha");
+}
+
+/**
+ * The best common ancestor of the commits `a` and `b` in `dir`, or null when either is missing or they share none
+ * (checked as printedSha checks it).
+ */
+export function mergeBase(dir: string, a: string, b: string): string | null {
+    return printedSha(dir, ["merge-base", a, b], "a merge base sha");
 }
 
 /** The commit `rev` (default HEAD) names in `dir`; throws when there is none. See resolveSha. */

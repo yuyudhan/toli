@@ -126,18 +126,21 @@ function candidateCommit(record: GateRecord): string {
 }
 
 /**
- * What a check on the checkout's files (`files`) is told about its scope, so a recipe that checks only what changed
- * can check what the commit will change: TOLI_CHECK_BASE, the commit those files land on (HEAD when it started; `git
- * diff --name-only $TOLI_CHECK_BASE` lists the changed paths, a merge's included), during a `git merge`,
- * TOLI_CHECK_MERGE, the commits it merges (MERGE_HEAD, space-separated), and TOLI_CHECK_COMMIT, the commit the files
- * make (candidateCommit), for a recipe that judges committed content rather than the working tree. A gate on exactly
- * HEAD is told neither base nor merge: both are emptied, so values a caller inherited never reach it; its
+ * What a gate's recipe is told about its scope, so a recipe that checks only what changed can check what the commit
+ * will change: TOLI_CHECK_BASE, the base it checks against (`record.base`: the merge base with the project's
+ * integration branch, src/forge/check-base.ts; `git diff --name-only $TOLI_CHECK_BASE` lists the changed paths, a
+ * merge's included), and TOLI_CHECK_COMMIT, the commit the checked files make. A check on the checkout's files
+ * (`files`) with no base known is told the commit those files land on (HEAD when it started), during a `git merge`
+ * also TOLI_CHECK_MERGE, the commits it merges (MERGE_HEAD, space-separated), and its TOLI_CHECK_COMMIT is
+ * candidateCommit, for a recipe that judges committed content rather than the working tree. A gate on exactly HEAD is
+ * told no merge and, with no base known, no base: both are emptied, so values a caller inherited never reach it; its
  * TOLI_CHECK_COMMIT is HEAD.
  */
 function checkScope(record: GateRecord): Record<string, string> {
-    if (record.files !== true) return { TOLI_CHECK_BASE: "", TOLI_CHECK_MERGE: "", TOLI_CHECK_COMMIT: record.sha };
+    if (record.files !== true)
+        return { TOLI_CHECK_BASE: record.base ?? "", TOLI_CHECK_MERGE: "", TOLI_CHECK_COMMIT: record.sha };
     return {
-        TOLI_CHECK_BASE: record.sha,
+        TOLI_CHECK_BASE: record.base ?? record.sha,
         TOLI_CHECK_MERGE: record.merging?.join(" ") ?? "",
         TOLI_CHECK_COMMIT: candidateCommit(record),
     };

@@ -7,9 +7,19 @@ import { paths } from "../core/paths.ts";
 import { out, printJson, ToliError, warn } from "../core/util.ts";
 import { toliSelfCheckout } from "../projects/builtin.ts";
 import { workDir } from "../projects/workspace.ts";
+import { checkBase } from "./check-base.ts";
 import { changesText, checkoutChanges, runGate } from "./gate.ts";
 import { gateId, gateStop } from "./gate-owner.ts";
-import { type GateRecord, logDecision, outcomeText, provenPass, reconcile, recordFile, short } from "./gate-record.ts";
+import {
+    baseText,
+    type GateRecord,
+    logDecision,
+    outcomeText,
+    reconcile,
+    recordFile,
+    sealedPass,
+    short,
+} from "./gate-record.ts";
 import { runGateProcess } from "./gate-runner.ts";
 
 const TASK_FLAG = "task";
@@ -46,8 +56,9 @@ async function gateRun(argv: string[]): Promise<number> {
 
 /**
  * Exit 0 only when this installation's gate runner recorded a pass of the recipe on the tree of the commit (`--sha`,
- * default HEAD). Without `--sha` the checkout must also be exactly HEAD: a hook that tests the working tree may not
- * skip its test for files the pass never covered. Each use of a proof is one `proof` line in logs/gates.log.
+ * default HEAD), against that commit's base (src/forge/check-base.ts). Without `--sha` the checkout must also be
+ * exactly HEAD: a hook that tests the working tree may not skip its test for files the pass never covered. Each use of
+ * a proof is one `proof` line in logs/gates.log.
  */
 function gateCheck(argv: string[]): number {
     const args = new Args(argv, { booleans: ["json"], values: [TASK_FLAG, "recipe", "sha"] });
@@ -68,16 +79,22 @@ function gateCheck(argv: string[]): number {
         }
     }
     const tree = treeSha(dir, sha);
+    const base = checkBase(project, dir, sha);
     const file = recordFile(project, tree, recipe);
     const record = reconcile(file);
-    if (record?.status === "passed" && !provenPass(record, project, tree, recipe)) {
+    if (record?.status === "passed" && !sealedPass(record, project, tree, recipe)) {
         logDecision({ project, sha }, "forged", `${file} says passed but carries no valid proof; refusing it`);
         warn(`gate: ${file} says passed but carries no valid proof from this installation's gate runner; ignoring it`);
         return 1;
     }
-    if (record === null || record.status !== "passed") {
-        const last = record === null ? "" : `; its last run is ${record.status}, log ${record.log}`;
-        warn(`gate: ${recipe} has not passed on tree ${short(tree)} (commit ${short(sha)})${last}`);
+    if (record === null || record.status !== "passed" || record.base !== base) {
+        const last =
+            record === null
+                ? ""
+                : `; its last run is ${record.status} against ${baseText(record.base)}, log ${record.log}`;
+        warn(
+            `gate: ${recipe} has not passed on tree ${short(tree)} (commit ${short(sha)}) against ${baseText(base)}${last}`,
+        );
         return 1;
     }
     logDecision(

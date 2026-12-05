@@ -11,8 +11,10 @@ import { join } from "node:path";
 import { Args } from "../core/args.ts";
 import { git, gitPaths, headSha, mergeHeads, treeSha } from "../core/git.ts";
 import { printJson, ToliError, warn } from "../core/util.ts";
+import { checkBase } from "../forge/check-base.ts";
 import { runGate } from "../forge/gate.ts";
 import {
+    baseText,
     checkedMerge,
     type GateRecord,
     outcomeText,
@@ -76,13 +78,14 @@ export type CheckCover = { record: GateRecord; others: string[] };
 /**
  * The pass of `check` that covers a commit of `files` with tree `tree` in `dir`: a proven pass on exactly `tree`, else
  * the newest proven pass on a tree that holds every one of the commit's `files` exactly as the commit does (a shared
- * checkout's files, other jawans' uncommitted edits included, checked with this commit's files in it). Refuses when
- * none does (the check has not passed on these files, and a pass on other files does not count), and when the check's
- * command failed on exactly `tree`: no pass on other files covers a tree known to fail. `merge`: the commit's merge
- * of `ref` onto `parent`. One `adopted` from a `git merge` in progress lands only on a pass run during that merge, at
- * `parent` (checkedMerge): only such a run was told what the merge commit changes, a pass on the same files before
- * the merge started was not. One not started in the checkout has merged files the checkout never held to check; the
- * refusal says how to.
+ * checkout's files, other jawans' uncommitted edits included, checked with this commit's files in it). Either against
+ * the checkout's base now (checkBase: the commit lands on its HEAD, so a changed-only check saw the same range).
+ * Refuses when none does (the check has not passed on these files, and a pass on other files does not count), and when
+ * the check's command failed on exactly `tree`: no pass on other files covers a tree known to fail. `merge`: the
+ * commit's merge of `ref` onto `parent`. One `adopted` from a `git merge` in progress lands only on a pass run during
+ * that merge, at `parent` (checkedMerge): only such a run was told what the merge commit changes, a pass on the same
+ * files before the merge started was not. One not started in the checkout has merged files the checkout never held to
+ * check; the refusal says how to.
  */
 export function requireCommitCheck(
     check: CommitCheck,
@@ -91,18 +94,19 @@ export function requireCommitCheck(
     files: string[],
     merge?: { ref: string; parent: string; adopted: boolean },
 ): CheckCover {
+    const at = checkBase(check.project, dir);
     const heads = merge?.adopted === true ? mergeHeads(dir) : [];
     const scoped = (record: GateRecord): boolean =>
         merge === undefined || heads.length === 0 || checkedMerge(record, merge.parent, heads);
     const exact = readRecord(recordFile(check.project, tree, check.recipe));
-    if (exact !== null && provenPass(exact, check.project, tree, check.recipe) && scoped(exact))
+    if (exact !== null && provenPass(exact, check.project, tree, check.recipe, at) && scoped(exact))
         return { record: exact, others: [] };
     if (exact !== null && exact.status === "failed" && exact.exitCode !== null && exact.exitCode !== 0)
         throw new ToliError(
             `refusing: ${check.project}'s declared check \`${check.recipe}\` failed on this commit's exact tree ` +
                 `${short(tree)} (exit ${exact.exitCode}, log ${exact.log}): fix it, run ${check.hint} again, then commit`,
         );
-    for (const record of recipePasses(check.project, check.recipe).slice(0, COVERING_PASSES)) {
+    for (const record of recipePasses(check.project, check.recipe, at).slice(0, COVERING_PASSES)) {
         if (!scoped(record)) continue;
         // A tree git no longer has (pruned) covers nothing: any exit but 0 is no match.
         if (git(dir, ["diff", "--quiet", "--no-renames", tree, record.tree, "--", ...files]).code !== 0) continue;
@@ -123,8 +127,8 @@ export function requireCommitCheck(
               "resolve any conflicts, run the check, then commit with the same --merge";
     throw new ToliError(
         `refusing: ${check.project}'s declared check \`${check.recipe}\` has not passed on this commit's files ` +
-            `(tree ${short(tree)}): run ${check.hint} in the checkout first (it runs once per tree of the checkout's ` +
-            `files; a pass on other files does not count), then commit again${merging}`,
+            `(tree ${short(tree)}, ${baseText(at)}): run ${check.hint} in the checkout first (it runs once per tree of ` +
+            `the checkout's files and base; a pass on other files does not count), then commit again${merging}`,
     );
 }
 
@@ -156,11 +160,12 @@ export function requireHeadCheck(project: string, dir: string, hint: string, rev
     }
     const sha = headSha(dir, rev);
     const tree = treeSha(dir, rev);
-    if (provenPass(readRecord(recordFile(project, tree, recipe)), project, tree, recipe)) return;
+    const at = checkBase(project, dir, rev);
+    if (provenPass(readRecord(recordFile(project, tree, recipe)), project, tree, recipe, at)) return;
     throw new ToliError(
         `refusing: ${project}'s declared check \`${recipe}\` has not passed on HEAD ${short(sha)} (tree ` +
-            `${short(tree)}): run ${hint} with the checkout exactly at HEAD (bin/toli push runs it too), then open ` +
-            "the pull request again",
+            `${short(tree)}, ${baseText(at)}): run ${hint} with the checkout exactly at HEAD (bin/toli push runs it ` +
+            "too), then open the pull request again",
     );
 }
 

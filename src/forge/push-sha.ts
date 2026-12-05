@@ -9,8 +9,9 @@ import { runCheckInSlot } from "../fleet/check-slot.ts";
 import { activeHookPath, lightPushCondition } from "../projects/hooks.ts";
 import { declaredCheck, warnNoCheck } from "../projects/project-check.ts";
 import { appendPush, type PushAttribution, pushLine } from "../records/push-log.ts";
+import { checkBase } from "./check-base.ts";
 import { type GatedPush, pushGates, slotFreePushSha } from "./gate-hook.ts";
-import { provenPass, readRecord, recordFile, short } from "./gate-record.ts";
+import { baseText, provenPass, readRecord, recordFile, short } from "./gate-record.ts";
 
 /** The commit (a full sha) and origin branch of `push --sha <commit> --to <branch>`. */
 export type NamedCommit = { sha: string; to: string };
@@ -59,12 +60,14 @@ async function commitGates(
     const declared = declaredCheck(project);
     if (declared === null) warnNoCheck(project, "push");
     const recipes = new Set([declared ?? undefined, extra].filter((recipe): recipe is string => recipe !== undefined));
+    const at = checkBase(project, dir, sha);
     for (const recipe of recipes) {
-        if (provenPass(readRecord(recordFile(project, tree, recipe)), project, tree, recipe)) continue;
+        if (provenPass(readRecord(recordFile(project, tree, recipe)), project, tree, recipe, at)) continue;
         throw new ToliError(
-            `refusing to push ${short(sha)}: no sealed pass of ${recipe} on its tree ${short(tree)}, and ${dir} is at ` +
-                `another tree, where toli cannot run it. In a clean checkout at ${short(sha)} (git -C <checkout> switch ` +
-                `--detach ${sha}), run bin/toli gate run ${project} --recipe "${recipe}", then push again`,
+            `refusing to push ${short(sha)}: no sealed pass of ${recipe} on its tree ${short(tree)} against ` +
+                `${baseText(at)}, and ${dir} is at another tree, where toli cannot run it. In a clean checkout at ` +
+                `${short(sha)} (git -C <checkout> switch --detach ${sha}), run bin/toli gate run ${project} --recipe ` +
+                `"${recipe}", then push again`,
         );
     }
     return { sha: null, env: {}, skipHookAt: null, gatedAt: null };

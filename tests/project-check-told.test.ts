@@ -1,7 +1,8 @@
 // What `bin/toli project check` tells a project's declared check about the commit its checkout's files make
-// (src/forge/gate-runner.ts checkScope): TOLI_CHECK_BASE, the commit they land on, TOLI_CHECK_MERGE, the commits a
-// `git merge` in progress merges, and TOLI_CHECK_COMMIT, the commit of exactly the checked files, so a check that
-// judges committed content judges what `bin/toli commit` then lands rather than HEAD.
+// (src/forge/gate-runner.ts checkScope): TOLI_CHECK_BASE, the merge base with origin's integration branch (else the
+// commit they land on), TOLI_CHECK_MERGE, the commits a `git merge` in progress merges, and TOLI_CHECK_COMMIT, the
+// commit of exactly the checked files, so a check that judges committed content judges what `bin/toli commit` then
+// lands rather than HEAD.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -14,7 +15,7 @@ setDefaultTimeout(60_000);
 const CHECK = ["project", "check", "app"];
 
 describe("what a project's check is told about the commit its files make", () => {
-    test("a check during a merge in progress is told the merge's scope: HEAD to the merged files", () => {
+    test("a check during a merge in progress is told the merge's scope: the branch's base to the merged files", () => {
         const { box, dir } = setup();
         // Scoped like a push gate: the changes since TOLI_CHECK_BASE when toli names it, else the last commit's.
         const scope = join(box.root, "scope");
@@ -32,8 +33,14 @@ describe("what a project's check is told about the commit its files make", () =>
         const ours = commitFile(box, dir, "ours.txt");
         box.git(dir, ["merge", "--quiet", "--no-commit", "--no-ff", "upstream"]);
         box.ok(CHECK);
-        // What the merge commit changes on its first parent, not the last commit's ours.txt; the commit the checked
-        // files make is that merge commit, on HEAD and the merged commit.
+        // What the branch changes since origin's main, the merge included, not only the last commit's ours.txt; the
+        // commit the checked files make is that merge commit, on HEAD and the merged commit.
+        expect(readFileSync(scope, "utf8")).toBe(`ours.txt\ntheirs.txt\nmerge ${theirs}\n${ours}\n${theirs}\n`);
+
+        // With no integration branch known, the base is HEAD, what the merge commit changes on its first parent; the
+        // pass against origin's base does not count for it, so the check runs again.
+        box.git(dir, ["remote", "set-head", "origin", "--delete"]);
+        box.ok(CHECK);
         expect(readFileSync(scope, "utf8")).toBe(`theirs.txt\nmerge ${theirs}\n${ours}\n${theirs}\n`);
     });
 
