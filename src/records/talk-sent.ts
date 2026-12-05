@@ -2,10 +2,10 @@
 // (src/records/talk-kind.ts): the inbox tick skips a peer's question this machine answered with a quoting `talk`
 // (src/records/word-holds.ts), and `delegation update` never holds for the user a raised or reported hold that only
 // restates a Sardar message sent from here (src/records/delegated-word.ts).
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { paths } from "../core/paths.ts";
-import { now } from "../core/util.ts";
+import { now, withLock, writeTextAtomic } from "../core/util.ts";
 import type { TalkKind } from "./talk-kind.ts";
 import { collapse } from "./word-question.ts";
 
@@ -17,15 +17,21 @@ const QUOTE_CHARS = 60;
 /** A sent `talk`; `kind` is missing on a line written before talk-sent recorded it. */
 export type SentTalk = { to: string; at: string; words: string; kind?: TalkKind };
 
-/** Record a `talk` this machine sent to `to`, of `kind`. */
+/**
+ * Record a `talk` this machine sent to `to`, of `kind`. The append and the trim run under one lock, the trim by temp
+ * file and rename, so concurrent sends never tear or lose a line (T5197).
+ */
 export function noteTalkSent(to: string, words: string, kind: TalkKind): void {
     const file = paths.talkSent();
     mkdirSync(dirname(file), { recursive: true });
-    appendFileSync(file, `${JSON.stringify({ to, at: now().toISOString(), words, kind })}\n`);
-    const lines = readFileSync(file, "utf8").split("\n").filter(Boolean);
-    if (lines.length > TALK_KEEP) writeFileSync(file, `${lines.slice(-TALK_KEEP).join("\n")}\n`);
+    withLock(paths.lock("talk-sent"), () => {
+        appendFileSync(file, `${JSON.stringify({ to, at: now().toISOString(), words, kind })}\n`);
+        const lines = readFileSync(file, "utf8").split("\n").filter(Boolean);
+        if (lines.length > TALK_KEEP) writeTextAtomic(file, `${lines.slice(-TALK_KEEP).join("\n")}\n`);
+    });
 }
 
+/** Every recorded `talk`, oldest first; a line that does not parse (a torn write) is skipped. */
 export function sentTalks(): SentTalk[] {
     if (!existsSync(paths.talkSent())) return [];
     return readFileSync(paths.talkSent(), "utf8")
