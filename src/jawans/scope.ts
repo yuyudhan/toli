@@ -20,6 +20,10 @@
 // takes the build and not the session that ran it. Without `MemorySwapMax=0` a build at its cap pushes the rest of
 // its memory into swap instead; once the machine's swap fills, systemd-oomd kills the biggest swap user (the whole
 // build) and the cap never held anything (2026-11-13: MemoryMax set, the scope's 140 processes killed by oomd).
+//
+// Every command reaches its scope verbatim. systemd-run 254 and later expand `${name}` in the command line before
+// running it (`--expand-environment`, on by default for scopes since 255), so a gate line's `${port}` reached bash as
+// an empty string (T5254); toli passes `--expand-environment=no` to a systemd-run that knows it (`verbatimOptions`).
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { platform, run, ToliError } from "../core/util.ts";
@@ -49,8 +53,23 @@ export type Argv = [string, ...string[]];
 /** A command line to start and the extra environment it needs. */
 export type Scoped = { argv: Argv; env: Record<string, string> };
 
-/** systemd-run and the user manager's runtime dir: what starting a command in its own user scope needs. */
-type UserScope = { systemdRun: string; runtimeDir: string };
+/**
+ * systemd-run with the options that make it pass the command on unchanged, and the user manager's runtime dir: what
+ * starting a command in its own user scope needs.
+ */
+type UserScope = { systemdRun: Argv; runtimeDir: string };
+
+/** systemd-run 254 and later expand `${name}` in the command unless told not to; earlier ones never expand. */
+const FIRST_EXPANDING_SYSTEMD = 254;
+
+/** The systemd-run options that keep a command's `$` as written, for its `--version` output (`systemd 255 (...)`). */
+export function verbatimOptions(version: string): string[] {
+    const major = /^systemd (\d+)\b/m.exec(version)?.[1];
+    return major !== undefined && Number(major) >= FIRST_EXPANDING_SYSTEMD ? ["--expand-environment=no"] : [];
+}
+
+/** Each systemd-run's `verbatimOptions`, asked once per process. */
+const verbatimBySystemdRun = new Map<string, string[]>();
 
 /** systemd-run and a user manager on Linux, unless `optOut` is set to `off`; null when no scope can be made. */
 function userScope(optOut: string): UserScope | null {
@@ -58,7 +77,12 @@ function userScope(optOut: string): UserScope | null {
     const systemdRun = Bun.which("systemd-run");
     const runtimeDir = userRuntimeDir();
     if (systemdRun === null || runtimeDir === null) return null;
-    return { systemdRun, runtimeDir };
+    let verbatim = verbatimBySystemdRun.get(systemdRun);
+    if (verbatim === undefined) {
+        verbatim = verbatimOptions(run([systemdRun, "--version"]).stdout);
+        verbatimBySystemdRun.set(systemdRun, verbatim);
+    }
+    return { systemdRun: [systemdRun, ...verbatim], runtimeDir };
 }
 
 /** A scoped command line, its unit, and the file its command creates once systemd-run has made the scope. */
@@ -71,7 +95,7 @@ export type MarkedScoped = Scoped & { unit: string; startedFile: string };
  */
 function markedScopeArgv(scope: UserScope, unit: string, description: string, argv: Argv, startedFile: string): Argv {
     return [
-        scope.systemdRun,
+        ...scope.systemdRun,
         "--user",
         "--scope",
         "--quiet",
@@ -184,17 +208,17 @@ function ownCgroup(): string {
 }
 
 /**
- * `systemd-run` starting `argv` in scope `unit` with memory cap `memoryMaxMB` (0: no cap, still its own scope): its
- * `MemoryMax` and `MemorySwapMax=0`, so the cap bounds the build's RAM and swap together. No `MemoryHigh`: with swap
- * off, a build past it has only page cache to give back, and once that is gone the kernel throttles its allocations
- * indefinitely instead of failing it (two 8.5 GB rustc jobs frozen 100+ minutes at a 90% `MemoryHigh` while the
- * machine had 7 GB free). At `MemoryMax` the kernel reclaims the same cache and then OOM-kills inside the scope, so a
- * build either runs at full speed up to its cap or fails at once. `--` ends systemd-run's options, so a command whose
- * arguments start with `-` reaches the command unchanged.
+ * `systemdRun` (systemd-run and its `verbatimOptions`) starting `argv` in scope `unit` with memory cap `memoryMaxMB`
+ * (0: no cap, still its own scope): its `MemoryMax` and `MemorySwapMax=0`, so the cap bounds the build's RAM and swap
+ * together. No `MemoryHigh`: with swap off, a build past it has only page cache to give back, and once that is gone
+ * the kernel throttles its allocations indefinitely instead of failing it (two 8.5 GB rustc jobs frozen 100+ minutes
+ * at a 90% `MemoryHigh` while the machine had 7 GB free). At `MemoryMax` the kernel reclaims the same cache and then
+ * OOM-kills inside the scope, so a build either runs at full speed up to its cap or fails at once. `--` ends
+ * systemd-run's options, so a command whose arguments start with `-` reaches the command unchanged.
  */
-export function buildScopeArgv(systemdRun: string, unit: string, memoryMaxMB: number, argv: Argv): Argv {
+export function buildScopeArgv(systemdRun: Argv, unit: string, memoryMaxMB: number, argv: Argv): Argv {
     const limit = memoryMaxMB > 0 ? ["-p", `MemoryMax=${memoryMaxMB}M`, "-p", "MemorySwapMax=0"] : [];
-    return [systemdRun, "--user", "--scope", "--collect", "--quiet", `--unit=${unit}`, ...limit, "--", ...argv];
+    return [...systemdRun, "--user", "--scope", "--collect", "--quiet", `--unit=${unit}`, ...limit, "--", ...argv];
 }
 
 /**

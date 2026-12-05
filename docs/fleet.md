@@ -586,6 +586,9 @@ killed it, is reported as without a scope. A nested build
 `/bin/sh` creates `state/build-slots/scope-<pid>.started` and then execs the build; when systemd-run exits without it
 (it could not make the scope: no user session bus over ssh, no lingering), the build never ran, so it runs once
 without a scope after one warning line. A build that ran and failed reports its own exit code and is not run again.
+The command reaches the scope exactly as written: systemd-run 254 and later expand `${name}` in a command line before
+running it, so toli passes them `--expand-environment=no` (a gate line's `${port}` reached bash empty before, T5254).
+toli itself expands no placeholder in a `build-slot` command or gate recipe; `$name` and `${name}` are the shell's.
 A build in its scope compiles through an sccache server of its own: the scope's environment sets `SCCACHE_SERVER_UDS`
 to `toli-sccache-<slot>-<pid>.sock` in the user manager's runtime dir, so the first compile through sccache starts
 that server inside the scope, and toli stops it (`sccache --stop-server`) and removes the socket once the build ends.

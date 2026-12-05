@@ -1,6 +1,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { SYSTEMD_RUN_VERSION } from "./build-slot-fixture.ts";
 import type { Sandbox } from "./helpers.ts";
 import { brief, coordinator, type Run, runs, waitFor } from "./jawan-fixture.ts";
 
@@ -16,6 +17,7 @@ function linuxBox(withManager: boolean): { box: Sandbox; env: Record<string, str
     box.stub(
         "systemd-run",
         [
+            SYSTEMD_RUN_VERSION,
             `printf '%s\\n' "$*" >> "${log}"`,
             'while [ "$#" -gt 0 ]; do case "$1" in --*) shift ;; *) break ;; esac; done',
             'exec "$@"',
@@ -38,12 +40,13 @@ describe("each jawan in its own systemd scope", () => {
         const done = await waitFor(box, started.id, (run) => run.status === "done" && run.inbox !== null);
         expect(readFileSync(done.logPath, "utf8")).toBe("in scope\n");
         const [supervisor, harness] = readFileSync(log, "utf8").trim().split("\n");
+        // systemd-run is told to leave the command's `${name}` alone (T5254).
         expect(supervisor).toStartWith(
-            `--user --scope --quiet --collect --unit=toli-supervisor-${started.id}.scope --description=toli jawan supervisor -- `,
+            `--expand-environment=no --user --scope --quiet --collect --unit=toli-supervisor-${started.id}.scope --description=toli jawan supervisor -- `,
         );
         expect(supervisor).toEndWith(`run supervise ${started.id}`);
         expect(harness).toStartWith(
-            `--user --scope --quiet --collect --unit=toli-jawan-${started.id}.scope --description=toli jawan -- /bin/sh -c `,
+            `--expand-environment=no --user --scope --quiet --collect --unit=toli-jawan-${started.id}.scope --description=toli jawan -- /bin/sh -c `,
         );
         expect(harness).toContain("omp");
     });
@@ -53,6 +56,7 @@ describe("each jawan in its own systemd scope", () => {
         box.stub(
             "systemd-run",
             [
+                SYSTEMD_RUN_VERSION,
                 `printf '%s\\n' "$*" >> "${log}"`,
                 'case "$*" in *toli-jawan-*) echo "Failed to connect to bus" >&2; exit 1 ;; esac',
                 'while [ "$#" -gt 0 ]; do case "$1" in --*) shift ;; *) break ;; esac; done',
@@ -74,6 +78,7 @@ describe("each jawan in its own systemd scope", () => {
         box.stub(
             "systemd-run",
             [
+                SYSTEMD_RUN_VERSION,
                 `printf '%s\\n' "$*" >> "${log}"`,
                 'unit=""',
                 'while [ "$#" -gt 0 ]; do case "$1" in --unit=*) unit="$1"; shift ;; --*) shift ;; *) break ;; esac; done',
@@ -99,6 +104,7 @@ describe("each jawan in its own systemd scope", () => {
         box.stub(
             "systemd-run",
             [
+                SYSTEMD_RUN_VERSION,
                 `printf '%s\\n' "$*" >> "${log}"`,
                 'case "$*" in *toli-supervisor-*) echo "Failed to connect to bus" >&2; exit 1 ;; esac',
                 'while [ "$#" -gt 0 ]; do case "$1" in --*) shift ;; *) break ;; esac; done',

@@ -36,7 +36,7 @@ export type Started = {
     proc: Bun.Subprocess<"ignore", "pipe", "pipe">;
     /** stderr so far, filled as it arrives. */
     stderr: string[];
-    done: Promise<{ code: number; stderr: string }>;
+    done: Promise<{ code: number; stdout: string; stderr: string }>;
 };
 
 /**
@@ -70,8 +70,8 @@ export function start(box: Sandbox, argv: string[], env: Record<string, string> 
         const drain = (async () => {
             for await (const chunk of proc.stderr) stderr.push(decoder.decode(chunk, { stream: true }));
         })();
-        const [, , code] = await Promise.all([drain, new Response(proc.stdout).text(), proc.exited]);
-        return { code, stderr: stderr.join("") };
+        const [, stdout, code] = await Promise.all([drain, new Response(proc.stdout).text(), proc.exited]);
+        return { code, stdout, stderr: stderr.join("") };
     })();
     return { proc, stderr, done };
 }
@@ -132,19 +132,35 @@ export function slotHolderPid(box: Sandbox, slot: number): number {
     return record.pid;
 }
 
-/** A systemd-run that logs its arguments and execs the command after `--`, as one that makes the scope does. */
+/**
+ * The first line of a systemd-run stub: its answer to `--version`, a release that expands `${name}` in the command
+ * unless given `--expand-environment=no` (src/jawans/scope.ts `verbatimOptions`).
+ */
+export const SYSTEMD_RUN_VERSION = `[ "$1" = --version ] && { echo 'systemd 255 (255.4-1ubuntu8)'; exit 0; }`;
+
+/**
+ * A systemd-run that logs its arguments and execs the command after `--`, as one that makes the scope does. Like
+ * systemd-run 255, unless given `--expand-environment=no` it first replaces each `${name}` in the command, here as an
+ * unset variable: with nothing.
+ */
 export const workingSystemdRun = (scopeLog: string): string =>
     [
+        SYSTEMD_RUN_VERSION,
         `printf '%s\\n' "$*" >> "${scopeLog}"`,
-        'while [ "$#" -gt 0 ]; do arg=$1; shift; [ "$arg" = "--" ] && break; done',
+        "expand=yes",
+        'while [ "$#" -gt 0 ]; do arg=$1; shift; [ "$arg" = --expand-environment=no ] && expand=no; [ "$arg" = "--" ] && break; done',
+        '[ "$expand" = yes ] && for arg do shift; set -- "$@" "$(printf \'%s\' "$arg" | sed \'s/[$][{][A-Za-z_][A-Za-z0-9_]*}//g\')"; done',
         'exec "$@"',
     ].join("\n");
 
 /** A systemd-run that fails as it does over ssh without a user session bus: before running the command, exit 1. */
 export const noBusSystemdRun = (scopeLog: string): string =>
-    [`printf '%s\\n' "$*" >> "${scopeLog}"`, "echo 'Failed to connect to bus: No medium found' >&2", "exit 1"].join(
-        "\n",
-    );
+    [
+        SYSTEMD_RUN_VERSION,
+        `printf '%s\\n' "$*" >> "${scopeLog}"`,
+        "echo 'Failed to connect to bus: No medium found' >&2",
+        "exit 1",
+    ].join("\n");
 
 /** The cgroup of a process in a terminal's scope, outside any toli build scope. */
 export const TERMINAL_CGROUP = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/vte-spawn-1.scope\n";

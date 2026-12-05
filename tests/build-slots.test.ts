@@ -207,8 +207,8 @@ describe("build slots", () => {
 describe("each heavy build in its own systemd scope", () => {
     test("the scope argv: its unit, the memory cap (MemoryMax, no swap, no MemoryHigh; none at 0), then the command", () => {
         expect(buildScopeUnit(2, 4242)).toBe("toli-build-2-4242.scope");
-        expect(buildScopeArgv("/usr/bin/systemd-run", "toli-build-2-4242.scope", 4096, ["/bin/cargo", "-v"])).toEqual([
-            "/usr/bin/systemd-run",
+        expect(buildScopeArgv(["/bin/systemd-run"], "toli-build-2-4242.scope", 4096, ["/bin/cargo", "-v"])).toEqual([
+            "/bin/systemd-run",
             "--user",
             "--scope",
             "--collect",
@@ -222,7 +222,7 @@ describe("each heavy build in its own systemd scope", () => {
             "/bin/cargo",
             "-v",
         ]);
-        expect(buildScopeArgv("systemd-run", "toli-build-0-7.scope", 0, ["make"])).toEqual([
+        expect(buildScopeArgv(["systemd-run"], "toli-build-0-7.scope", 0, ["make"])).toEqual([
             "systemd-run",
             "--user",
             "--scope",
@@ -259,7 +259,7 @@ describe("each heavy build in its own systemd scope", () => {
         const capacity = capacityFor(machine, 12);
         expect(capacity).toMatchObject({ buildSlots: 2, cargoJobs: 6 });
         const cap = buildMemoryMaxMB(machine, 31_744);
-        const argv = buildScopeArgv("systemd-run", "toli-build-1-1.scope", cap, ["cargo"]);
+        const argv = buildScopeArgv(["systemd-run"], "toli-build-1-1.scope", cap, ["cargo"]);
         const limits = argv
             .map((arg) => /^Memory(?:High|Max)=(\d+)M$/.exec(arg))
             .flatMap((match) => (match === null ? [] : [Number(match[1])]));
@@ -330,7 +330,7 @@ describe("each heavy build in its own systemd scope", () => {
         // the build.
         const marker = `/bin/sh -c : > "$0" && exec "$@" ${join(box.root, "state", "build-slots")}/scope-`;
         const prefix =
-            /^--user --scope --collect --quiet --unit=toli-build-1-(\d+)\.scope -p MemoryMax=512M -p MemorySwapMax=0 -- /;
+            /^--expand-environment=no --user --scope --collect --quiet --unit=toli-build-1-(\d+)\.scope -p MemoryMax=512M -p MemorySwapMax=0 -- /;
         // build-slot resolves `cargo` on PATH (the shim, first there); the shim passes the real cargo.
         for (const [line, build] of [
             [first, `${join(paths.buildShimsDir(), "cargo")} build`],

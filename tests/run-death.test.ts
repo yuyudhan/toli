@@ -2,6 +2,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseJournalKill } from "../src/jawans/death.ts";
+import { SYSTEMD_RUN_VERSION } from "./build-slot-fixture.ts";
 import type { Sandbox } from "./helpers.ts";
 import { brief, coordinator, type Run, waitFor } from "./jawan-fixture.ts";
 
@@ -38,6 +39,7 @@ function linuxBox(): { box: Sandbox; env: Record<string, string>; scopes: string
     box.stub(
         "systemd-run",
         [
+            SYSTEMD_RUN_VERSION,
             `printf '%s\\n' "$*" >> "${scopes}"`,
             'while [ "$#" -gt 0 ]; do case "$1" in --*) shift ;; *) break ;; esac; done',
             'exec "$@"',
