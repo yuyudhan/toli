@@ -112,6 +112,42 @@ export function resourcesQueue(box: Sandbox): Record<string, unknown> {
     return resources.queue;
 }
 
+/** The sandbox machine's queue as `resources --json` publishes it at `now`. */
+export function queueAt(box: Sandbox, now: string): Record<string, unknown> {
+    const resources: { queue: Record<string, unknown> } = JSON.parse(
+        box.ok(["resources", "--json"], { env: ENV, now }),
+    );
+    return resources.queue;
+}
+
+/** What the omp extension writes for a running subagent (state/agents/<id>.json): its omp pid and last report. */
+export function agentReport(box: Sandbox, id: string, report: { pid: number; at: string; endedAt?: string }): void {
+    const dir = join(box.root, "state", "agents");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `${id}.json`), JSON.stringify(report));
+}
+
+/** What the omp extension writes when it watches omp `pid`'s subagents (state/agent-sessions/<pid>.json). */
+export function reportingSession(box: Sandbox, pid: number): void {
+    const dir = join(box.root, "state", "agent-sessions");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+        join(dir, `${pid}.json`),
+        JSON.stringify({ pid, startedAt: "2026-03-04T07:00:00.000Z", watches: true }),
+    );
+}
+
+/** Coordinator m1 with two jawan slots, project x cloned, and `tasks` queued tasks on it; m2's queue is empty. */
+export function twoSlots(tasks: number): Sandbox {
+    const box = fleet(
+        remoteSnapshot("m2", { queue: { queued: 0, active: 0, held: 0, jawansRunning: 0, jawansQueued: 0, depth: 0 } }),
+        { ...ROOMY, maxRuns: 2 },
+    );
+    withProject(box, "x");
+    for (let n = 1; n <= tasks; n++) box.ok(["task", "add", "x", `task ${n}`]);
+    return box;
+}
+
 /** Project `local-only`, cloned here with no git URL registered (another machine cannot clone it), and a task on it. */
 export function withLocalOnlyTask(box: Sandbox): void {
     withProject(box, "local-only");

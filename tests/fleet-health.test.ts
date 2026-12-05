@@ -202,6 +202,38 @@ describe("fleet work", () => {
         ]);
     });
 
+    test("a delegated task's native subagent runs only while its report says so (T5219)", () => {
+        const at = Date.parse(AT);
+        const ago = (minutes: number): string => new Date(at - minutes * 60_000).toISOString();
+        const delegated = (id: string, agent: string): Record<string, unknown> => ({
+            id,
+            project: "alpha",
+            title: `verify out ${id}`,
+            status: "active",
+            createdAt: ago(120),
+            dispatchedAt: ago(60),
+            agent,
+            delegatedTo: [`m2/${id}`],
+        });
+        const tasks =
+            parseTasks(
+                JSON.stringify([
+                    delegated("T1", "VerifySub"),
+                    delegated("T2", "DoneSub"),
+                    delegated("T3", "SilentSub"),
+                    delegated("T4", "UnreportedSub"),
+                ]),
+            ) ?? [];
+        const reports = new Map([
+            ["VerifySub", { pid: 1, at: ago(0.5) }],
+            ["DoneSub", { pid: 1, at: ago(20), endedAt: ago(20) }],
+            ["SilentSub", { pid: 1, at: ago(20) }],
+        ]);
+        expect(runningJawans(tasks, [], reports, at).map((jawan) => [jawan.id, jawan.task])).toEqual([
+            ["VerifySub", "T1"],
+        ]);
+    });
+
     test("reads every machine over ssh: lead, jawans with task and title, open tasks and unpushed commits", () => {
         const box = fleet(remoteSnapshot("m2"));
         stubFleetScripts(box);

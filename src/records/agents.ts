@@ -149,18 +149,20 @@ export function labelHolder(agent: string): string | null {
 }
 
 /**
- * Whether the task's agent is a native harness subagent of this machine: neither a `bin/toli spawn` run (`j-...`,
- * judged by its run record) nor a `bin/toli remote` run (`remote:<machine>:...`: the target counts it as its own
- * run, and only its record here ends it), not delegated to another machine, and not a label naming one.
+ * Whether agent id `agent` names a harness subagent: neither a `bin/toli spawn` run (`j-...`, judged by its run
+ * record) nor a `bin/toli remote` run (`remote:<machine>:...`: the target counts it as its own run, and only its record
+ * here ends it), nor a label naming another machine.
+ */
+function harnessAgent(agent: string): boolean {
+    return !agent.startsWith("j-") && !agent.startsWith("remote:") && labelHolder(agent) === null;
+}
+
+/**
+ * Whether the task's agent is a native harness subagent of this machine (`harnessAgent`), on work not delegated to
+ * another machine.
  */
 export function nativeAgent(task: Task): task is Task & { agent: string } {
-    return (
-        task.agent !== undefined &&
-        !task.agent.startsWith("j-") &&
-        !task.agent.startsWith("remote:") &&
-        !delegatedAway(task) &&
-        labelHolder(task.agent) === null
-    );
+    return task.agent !== undefined && harnessAgent(task.agent) && !delegatedAway(task);
 }
 
 /**
@@ -274,13 +276,17 @@ export function liveSubagent(task: Task, at: Date, graceMinutes: number): task i
  * Whether a native harness subagent works on `task` now: the task is active, its jawan a native agent (`nativeAgent`)
  * whose `agentState` is live, and it waits on nothing (`task wait`) or its own report says it runs (no end, fresh). A
  * jawan that notes what it waits on with `task wait` while it keeps working still runs; a wait no running report backs
- * (a lead parking a task whose subagent is done or silent) frees its slot. The signal capacity.maxRuns counts native
+ * (a lead parking a task whose subagent is done or silent) frees its slot. A task delegated to another machine (a
+ * verify it handed off) counts the same way, only on its subagent's running report: that machine holds the work, but a
+ * subagent still working here after the hand-off is this machine's running jawan (T5219: one dropped out of the count,
+ * and the fleet's idle and escalation checks read its machine as idle). The signal capacity.maxRuns counts native
  * subagents by (src/fleet/queue.ts subagentJawans); the release catch-up stands down for one on its project
  * (src/projects/catch-up.ts).
  */
 export function workingSubagent(task: Task, at: Date, graceMinutes: number): task is Task & { agent: string } {
-    if (task.status !== "active" || !nativeAgent(task) || agentState(task, at, graceMinutes).state !== "live")
-        return false;
+    if (task.status !== "active" || task.agent === undefined) return false;
+    if (delegatedAway(task)) return harnessAgent(task.agent) && agentReportRunning(task.agent, at, graceMinutes);
+    if (!nativeAgent(task) || agentState(task, at, graceMinutes).state !== "live") return false;
     if (task.waitingOn === undefined) return true;
     return agentReportRunning(task.agent, at, graceMinutes);
 }
